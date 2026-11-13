@@ -71,7 +71,7 @@ struct WalkthroughWelcomePage: View {
             WalkthroughAppIcon()
             Text("FLOWS").walkthroughTitleFont()
             Text("Forecasted Live Operational Weather System")
-                .walkthroughOptionFont()
+                .scaledFont(.caption, weight: .semibold)
                 .multilineTextAlignment(.center)
             Text(
                 "FLOWS plans your trip, watches the weather and the road "
@@ -109,13 +109,64 @@ struct WalkthroughTermsView: View {
     }
 }
 
+/// One question and its answer buttons on a single line: the question on the
+/// left, the options at the end. `note` is the small link in parentheses
+/// that follows the question.
+struct WalkthroughRow<Value: Hashable>: View {
+    let question: String
+    var linkTitle: String?
+    var linkAction: () -> Void = {}
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(question).walkthroughOptionFont().lineLimit(1).minimumScaleFactor(0.8)
+            if let linkTitle {
+                Button(action: linkAction) {
+                    Text("(\(linkTitle))")
+                        .walkthroughBodyFont()
+                        .underline()
+                        .foregroundStyle(.blue)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 4)
+            ForEach(options.indices, id: \.self) { index in
+                let option = options[index]
+                let on = selection == option.value
+                Button {
+                    selection = option.value
+                } label: {
+                    WalkthroughOptionLabel(title: option.title, on: on)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
 /// Page 2: the terms, the kind of driving, spoken turns, music and the
-/// notification switches. The same switch list Settings shows.
+/// switches. Every yes-or-no question is one line.
 struct WalkthroughSettingsPage: View {
     @Binding var draft: WalkthroughDraft
     @ObservedObject private var setup = LinkSetup.shared
     @State private var showTerms = false
-    @State private var connecting: LinkService?
+
+    private static let yesNo: [(value: Bool, title: String)] = [(true, "Yes"), (false, "No")]
+
+    /// Short words so a question never wraps; the full words are in Settings.
+    private static let shortTitles: [String: String] = [
+        "flows.notifyImminent": "Storm alerts just ahead",
+        "flows.notifyEscalation": "Warn if the route gets riskier",
+        "flows.voiceAlerts": "Speak alerts out loud",
+        "flows.notifyFuel": "Fuel reminders",
+        "flows.crashDetection": "Ask if I'm OK after a crash",
+        "flows.radioAutoSwitch": "Weather radio follows me as I listen",
+    ]
 
     private var termsChoice: Binding<Bool?> {
         Binding(get: { draft.terms }, set: { draft.terms = $0 })
@@ -129,67 +180,120 @@ struct WalkthroughSettingsPage: View {
         Binding(get: { draft.voiceTurnByTurn }, set: { draft.voiceTurnByTurn = $0 ?? true })
     }
 
-    private var musicChoice: Binding<WalkthroughMusic?> {
+    /// Music: nil until answered, No is `.none`, Yes is any service (Radio
+    /// until Spotify or Apple Music is picked).
+    private var musicYesNo: Binding<Bool?> {
         Binding(
-            get: { draft.music },
-            set: {
-                draft.music = $0
-                switch $0 {
-                case .appleMusic?: connecting = .appleMusic
-                case .spotify?: connecting = .spotify
-                default: connecting = nil
+            get: {
+                switch draft.music {
+                case nil: nil
+                case .none?: false
+                default: true
+                }
+            },
+            set: { yes in
+                if yes == true {
+                    if draft.music == nil || draft.music == WalkthroughMusic.none {
+                        draft.music = .radio
+                    }
+                } else {
+                    draft.music = WalkthroughMusic.none
                 }
             })
     }
 
+    private var screenLightChoice: Binding<Int?> {
+        Binding(
+            get: { draft.screenLight == nil ? 0 : (draft.screenLight == true ? 2 : 1) },
+            set: { draft.screenLight = $0 == 1 ? false : ($0 == 2 ? true : nil) })
+    }
+
+    private let screenLightOptions: [(value: Int, title: String)] = [
+        (0, "Follow the sun"), (1, "Light"), (2, "Dark"),
+    ]
+
+    private func switchChoice(_ key: String) -> Binding<Bool?> {
+        Binding(
+            get: { draft.switches[key] ?? true }, set: { draft.switches[key] = $0 ?? true })
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Your settings").walkthroughTitleFont()
-            question("Do you agree to the terms?")
-            WalkthroughChoice(
-                options: [(true, "Yes"), (false, "No")], selection: termsChoice)
-            Button {
-                showTerms = true
-            } label: {
-                WalkthroughOptionLabel(title: "Read the terms")
-            }
-            .buttonStyle(.plain)
+            WalkthroughRow(
+                question: "Agree to the terms", linkTitle: "read them",
+                linkAction: { showTerms = true }, options: Self.yesNo, selection: termsChoice)
             if draft.terms == false {
                 Text("FLOWS needs a Yes here to start.")
                     .walkthroughBodyFont()
                     .foregroundStyle(.red)
             }
-            question("How do you travel?")
-            WalkthroughChoice(
+            WalkthroughRow(
+                question: "How do you travel?",
                 options: [(false, "Road trip"), (true, "Trucker")], selection: drivingChoice)
-            question("Speak the turns out loud?")
-            WalkthroughChoice(
-                options: [(true, "Yes"), (false, "No")], selection: voiceChoice)
-            question("Which music do you want?")
-            WalkthroughChoice(
-                options: [
-                    (WalkthroughMusic.radio, "Radio"), (.appleMusic, "Apple Music"),
-                    (.spotify, "Spotify"), (.none, "None"),
-                ],
-                selection: musicChoice)
-            if let service = connecting {
-                connectBox(service)
+            WalkthroughRow(
+                question: "Speak the turns", options: Self.yesNo, selection: voiceChoice)
+            WalkthroughRow(
+                question: "Music", options: Self.yesNo, selection: musicYesNo)
+            if draft.music != nil, draft.music != WalkthroughMusic.none {
+                HStack(spacing: 8) {
+                    musicButton(.spotify, "Spotify")
+                    musicButton(.appleMusic, "Apple")
+                }
+                if let service = connecting {
+                    connectBox(service)
+                }
             }
-            question("Warnings and checks")
-            SettingsSwitchList(
-                trucker: draft.truckerMode,
-                binding: { row in
-                    Binding(
-                        get: { draft.switches[row.key] ?? true },
-                        set: { draft.switches[row.key] = $0 })
-                },
-                uniformFont: true)
+            ForEach(SettingsSwitchRow.all) { row in
+                WalkthroughRow(
+                    question: Self.shortTitles[row.key] ?? row.title(draft.truckerMode),
+                    options: Self.yesNo, selection: switchChoice(row.key))
+            }
+            WalkthroughRow(
+                question: "3D terrain", options: Self.yesNo,
+                selection: Binding(get: { draft.show3D }, set: { draft.show3D = $0 ?? true }))
+            WalkthroughRow(
+                question: "Police and fire calls", options: Self.yesNo,
+                selection: Binding(get: { draft.policeFire }, set: { draft.policeFire = $0 ?? true }))
+            Text("Screen light").walkthroughOptionFont()
+            WalkthroughChoice(
+                options: screenLightOptions,
+                selection: screenLightChoice)
         }
         .sheet(isPresented: $showTerms) { WalkthroughTermsView() }
     }
 
-    private func question(_ text: String) -> some View {
-        Text(text).walkthroughOptionFont()
+    /// The service whose connect box shows (the one picked).
+    private var connecting: LinkService? {
+        switch draft.music {
+        case .appleMusic?: .appleMusic
+        case .spotify?: .spotify
+        default: nil
+        }
+    }
+
+    /// Picked or connected turns the button green.
+    private func musicButton(_ choice: WalkthroughMusic, _ title: String) -> some View {
+        let service: LinkService = choice == .spotify ? .spotify : .appleMusic
+        var connected = false
+        if case .pass? = setup.results[service] { connected = true }
+        let on = draft.music == choice
+        return Button {
+            draft.music = on ? .radio : choice
+        } label: {
+            HStack(spacing: 6) {
+                if connected { Image(systemName: "checkmark.circle.fill") }
+                Text(title)
+            }
+            .walkthroughOptionFont()
+            .foregroundStyle(connected ? Color.white : (on ? Theme.onCTA : Color.primary))
+            .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+            .background(
+                connected ? Theme.riskGreen : (on ? Theme.cta : Color.primary.opacity(0.14)),
+                in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func connectBox(_ service: LinkService) -> some View {

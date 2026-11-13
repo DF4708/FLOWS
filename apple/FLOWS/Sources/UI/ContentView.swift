@@ -376,6 +376,8 @@ struct ContentView: View {
         var longTerm = false
     }
     @State private var hazardInfo: HazardTapInfo?
+    /// The hazard card the X shrank to its icon (a new tap is a new id).
+    @State private var hazardMinimisedID: UUID?
     /// A place on the map itself the driver tapped (Apple's own points of
     /// interest), waiting on "Add it to your trip?".
     @State private var pickedRaw: AnyHashable?
@@ -520,7 +522,23 @@ struct ContentView: View {
                     .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
             }
             if let info = hazardInfo {
-                hazardCard(info)
+                if hazardMinimisedID == info.id {
+                    Button {
+                        hazardMinimisedID = nil
+                    } label: {
+                        Image(systemName: info.kind.symbol)
+                            .scaledFont(size: 22, weight: .bold)
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(info.kind.color)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityLabel("Show the \(info.kind.cardTitle) card")
+                } else {
+                    hazardCard(info)
+                }
             }
             if model.showTowingCard {
                 TowingCard()
@@ -1893,7 +1911,7 @@ struct ContentView: View {
                 // Every grey road first, then the selected one, always last.
                 ForEach(drawn.filter { $0.id != model.highlightedRouteID }) { route in
                     MapPolyline(route.route.polyline)
-                        .stroke(Color.gray.opacity(0.55), lineWidth: 5)
+                        .stroke(Color.gray.opacity(0.35), lineWidth: 5)
                         .mapOverlayLevel(level: .aboveRoads)
                 }
                 ForEach(drawn.filter { $0.id == model.highlightedRouteID }) { route in
@@ -2657,14 +2675,15 @@ struct ContentView: View {
                 }
                 Spacer()
                 Button {
-                    hazardInfo = nil
+                    hazardMinimisedID = info.id
                 } label: {
                     CloseGlyph()
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Shrink to its icon")
             }
             .floatingCard()
-            .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
+            .frame(maxWidth: isCompact ? .infinity : max(golden.sideColumn, 340))
         }
     }
 
@@ -2812,6 +2831,10 @@ struct ContentView: View {
         }
     }
 
+    /// The drawn route is see-through enough for Apple's traffic colours to show
+    /// through it, and still reads in its risk colour.
+    private static let routeOpacity = 0.65
+
     /// A route drawn as risk-band-colored corridor segments once its weather
     /// has hydrated; a single band-colored stroke before that.
     @MapContentBuilder
@@ -2833,9 +2856,10 @@ struct ContentView: View {
             ForEach(route.riskSegments) { seg in
                 MapPolyline(coordinates: seg.coordinates)
                     .stroke(
-                        FlowsCore.riskBand(score: seg.risk).color,
-                        style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                .mapOverlayLevel(level: level)
+                        FlowsCore.riskBand(score: seg.risk).color.opacity(Self.routeOpacity),
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                    )
+                    .mapOverlayLevel(level: level)
             }
         } else {
             // Not checked yet (or the check failed) is dark slate, darker than the
@@ -2843,8 +2867,10 @@ struct ContentView: View {
             // route that was checked and found clear.
             MapPolyline(route.route.polyline)
                 .stroke(
-                    route.weatherScored ? route.riskBand.color : Color(white: 0.28),
-                    lineWidth: 7)
+                    (route.weatherScored ? route.riskBand.color : Color(white: 0.28))
+                        .opacity(Self.routeOpacity),
+                    lineWidth: 7
+                )
                 .mapOverlayLevel(level: level)
         }
     }

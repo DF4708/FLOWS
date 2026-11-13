@@ -67,6 +67,7 @@ struct NavigationHUD: View {
     private func setMenu(_ menu: DrivingMenu, _ on: Bool) {
         if on {
             openMenu = menu
+            model.showTowingCard = false  // one card at a time
             registry.openWindow(.cards)
         } else if openMenu == menu {
             openMenu = nil
@@ -2332,11 +2333,12 @@ struct NavigationHUD: View {
     private var towingButton: some View {
         Button {
             model.showTowingCard.toggle()
+            if model.showTowingCard { openMenu = nil }  // one card at a time
         } label: {
             TowingIcon(size: barButtonHeight * 0.36)
                 .frame(width: barButtonHeight, height: barButtonHeight)
-                .background(model.towingActive ? Color.brown : Theme.fill(0.06))
-                .foregroundStyle(model.towingActive ? .white : .primary)
+                .background(model.showTowingCard ? Color.brown : Theme.fill(0.06))
+                .foregroundStyle(model.showTowingCard ? .white : .primary)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)

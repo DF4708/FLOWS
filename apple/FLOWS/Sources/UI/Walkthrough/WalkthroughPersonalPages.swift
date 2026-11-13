@@ -52,6 +52,7 @@ struct WalkthroughPersonalPage: View {
         let current = textTouched ? Int(draft.textScale) : TextScale.index(of: systemTypeSize)
         return VStack(alignment: .leading, spacing: 12) {
             title("How big should the words be?", "Slide until it is easy to read.")
+                .dynamicTypeSize(TextScale.steps[max(0, min(current, TextScale.steps.count - 1))])
             HStack(spacing: 10) {
                 Text("A").scaledFont(size: 12, weight: .semibold)
                 Slider(
@@ -119,20 +120,45 @@ struct WalkthroughPlacesStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your favourite places").walkthroughTitleFont()
+            HStack {
+                Text("Your favourite places").walkthroughTitleFont()
+                Spacer()
+                Button {
+                    if let last = rows.last { remove(last.id) }
+                } label: {
+                    Image(systemName: "minus.circle.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                .disabled(rows.isEmpty)
+                .accessibilityLabel("Remove the last place")
+                Button {
+                    addRow()
+                } label: {
+                    Image(systemName: "plus.circle.fill").font(.title2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a place")
+            }
+            .foregroundStyle(Theme.cta)
             Text("Type an address and press Find. You can skip any of them.")
                 .walkthroughBodyFont().foregroundStyle(Color.primary.opacity(0.8))
             ForEach($rows) { $row in
                 rowView($row)
             }
-            Button {
-                rows.append(Row(name: "Favorite", symbolRaw: FavoriteAddress.Symbol.other.rawValue))
-            } label: {
-                WalkthroughOptionLabel(title: "Add a place", systemImage: "plus.circle.fill")
-            }
-            .buttonStyle(.plain)
         }
         .onAppear { if rows.isEmpty { rows = Self.start(from: draft.favourites) } }
+    }
+
+    /// The next suggestion (Home, Office, Secret hideout), then plain "Favorite".
+    private func addRow() {
+        let suggestions: [(String, FavoriteAddress.Symbol)] = [
+            ("Home", .home), ("Office", .office), ("Secret hideout", .other),
+        ]
+        let next = suggestions.first { name, _ in !rows.contains { $0.name == name } }
+        rows.append(
+            Row(
+                name: next?.0 ?? "Favorite",
+                symbolRaw: (next?.1 ?? .other).rawValue))
     }
 
     private static func start(from saved: [WalkthroughPlace]) -> [Row] {

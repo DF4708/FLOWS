@@ -35,8 +35,7 @@ struct SettingsSwitchRow: Identifiable {
             "Ask if I'm OK after a crash (iPhone)"
         },
         SettingsSwitchRow(key: "flows.radioAutoSwitch", path: \.radioAutoSwitch) { trucker in
-            "\(trucker ? "Trucker" : "Emergency") radio switches to the nearest weather "
-                + "station as you drive"
+            "While you listen to weather radio, it picks the closest station as you drive"
         },
     ]
 }

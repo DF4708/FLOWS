@@ -47,6 +47,11 @@ struct WalkthroughDraft: Equatable, Sendable {
     var emergencyContact = ""
     var textScale = 1.0
     var favourites: [WalkthroughPlace] = []
+    /// 3D terrain and Police and fire calls start on; the screen light follows
+    /// the sun (`nil`), else always light (`false`) or always dark (`true`).
+    var show3D = true
+    var policeFire = true
+    var screenLight: Bool?
 }
 
 /// The pages of the walkthrough, in order.

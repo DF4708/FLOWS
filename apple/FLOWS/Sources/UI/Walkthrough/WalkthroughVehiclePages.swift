@@ -101,30 +101,29 @@ struct WalkthroughVehiclePage: View {
     // MARK: - Icon and colour
 
     private var icon: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let shape = VehicleShape(rawValue: draft.vehicleShapeRaw ?? "") ?? .car
+        return VStack(alignment: .leading, spacing: 12) {
+            ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
+                .scaleEffect(1.6)
+                .frame(maxWidth: .infinity, minHeight: 64)
             title("Pick your picture", "This is how you look on the map.")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
-                ForEach(VehicleShape.allCases) { shape in
-                    let on = draft.vehicleShapeRaw == shape.rawValue
-                    Button {
-                        draft.vehicleShapeRaw = shape.rawValue
-                    } label: {
-                        VStack(spacing: 4) {
-                            ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
-                            Text(shape.title).walkthroughOptionFont().lineLimit(2).minimumScaleFactor(0.7)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(.vertical, 6).padding(.horizontal, 3)
-                        .frame(maxWidth: .infinity)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(on ? Theme.cta : Color.clear, lineWidth: 2))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+            Menu {
+                ForEach(VehicleShape.allCases) { option in
+                    Button(option.title) { draft.vehicleShapeRaw = option.rawValue }
                 }
+            } label: {
+                HStack {
+                    Text(shape.title).walkthroughOptionFont()
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").walkthroughOptionFont()
+                }
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                .background(Color.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
             }
+            .buttonStyle(.plain)
+            Text("Pick a colour").walkthroughOptionFont()
             HStack(spacing: 8) {
                 ForEach(AppModel.vehicleColorChoices, id: \.self) { name in
                     let on = draft.vehicleColourRaw == name
@@ -197,9 +196,12 @@ struct WalkthroughVehiclePage: View {
 
     private var smartcar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            title(
-                "Connect your car",
-                "A connected car tells FLOWS its real fuel and battery. You can skip this.")
+            Text("Connect your car").walkthroughTitleFont()
+            Text(
+                "A connected car tells FLOWS its real fuel and battery, through [Smartcar](https://smartcar.com). You can skip this."
+            )
+            .walkthroughBodyFont()
+            .tint(Theme.cta)
             LinkSetupView(service: .smartcar, title: "Connect with Smartcar", walkthroughLook: true)
         }
     }

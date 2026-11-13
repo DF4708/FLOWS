@@ -41,10 +41,12 @@ struct LinkSetupView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         if walkthroughLook {
-                            Text(step.text).scaledFont(.callout)
                             if let url = step.url {
-                                Link("Open the page", destination: url)
+                                Link(step.text, destination: url)
                                     .scaledFont(.callout, weight: .semibold)
+                                    .underline()
+                            } else {
+                                Text(step.text).scaledFont(.callout)
                             }
                         } else {
                             Text(step.text).scaledFont(.caption)
@@ -72,7 +74,8 @@ struct LinkSetupView: View {
                             .frame(minHeight: Theme.tapMinimum)
                             .background(
                                 enabled ? Theme.cta : Color.gray.opacity(0.18),
-                                in: RoundedRectangle(cornerRadius: 10))
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
                             .contentShape(RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)

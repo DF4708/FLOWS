@@ -19,7 +19,7 @@ struct WalkthroughView: View {
     @State private var state = WalkthroughState(draft: Self.startingDraft())
     @State private var textTouched = false
     @State private var cardHeight: CGFloat = 0
-    @State private var picture: PixelScenes.Picture?
+    @State private var frames = SceneFrameCache()
 
     /// A redo starts from what the last run saved.
     private static func startingDraft() -> WalkthroughDraft {
@@ -43,8 +43,14 @@ struct WalkthroughView: View {
         GeometryReader { geo in
             ZStack {
                 // The picture covers the whole window, whatever its size.
-                PixelSceneView(picture: picture, clearBottom: clearBottom)
-                    .ignoresSafeArea()
+                // A 5 second loop at 6 frames a second; Reduce Motion holds frame 0.
+                TimelineView(.animation(minimumInterval: 1.0 / Self.fps, paused: reduceMotion)) { context in
+                    let frame = reduceMotion ? 0 : Self.frameNumber(at: context.date)
+                    PixelSceneView(
+                        picture: frames.picture(scene, Self.sceneSeed, picks, frame: frame),
+                        clearBottom: clearBottom)
+                }
+                .ignoresSafeArea()
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     card(controlsOverlap: geo.size.width < Self.cardWidth + 2 * Self.cornerRoom)
@@ -70,8 +76,6 @@ struct WalkthroughView: View {
                 radio.start(station)
             }
         }
-        .onAppear { redraw() }
-        .onChange(of: SceneKey(scene: scene, picks: picks)) { redraw() }
         .onDisappear { radio.stop() }
     }
 
@@ -111,8 +115,13 @@ struct WalkthroughView: View {
         let picks: PixelScenes.Picks
     }
 
-    private func redraw() {
-        picture = PixelScenes.render(scene, seed: Self.sceneSeed, picks: picks)
+    private static let fps = 6.0
+    /// Frames in the loop (Rust's FRAMES).
+    private static let frameCount = 30
+
+    /// The loop frame for a moment: 6 a second, round and round the 30 frames.
+    private static func frameNumber(at date: Date) -> Int {
+        Int(date.timeIntervalSinceReferenceDate * fps) % frameCount
     }
 
     /// The garage car's body colour for each map colour name.
@@ -229,6 +238,9 @@ struct WalkthroughView: View {
         }
         Onboarding.apply(answers)
         applyVehicle(draft)
+        model.show3DMap = draft.show3D
+        model.scanner.enabled = draft.policeFire
+        model.appearanceOverride = draft.screenLight
         if textTouched { model.textSizeIndex = Int(draft.textScale) }
         radio.stop()
         Onboarding.markSeen()
@@ -262,5 +274,32 @@ struct WalkthroughView: View {
         UserDefaults.standard.set(draft.tireSensorBluetooth, forKey: "flows.vehicleLinkScanning")
         model.vehicleLink.scanning = draft.tireSensorBluetooth
         model.cameraZoomMode = draft.vehicleZoom ? .manual : .auto
+    }
+}
+
+/// The frames of the scene on show, kept so each is drawn once: a page change
+/// or a new pick starts a fresh set.
+@MainActor
+final class SceneFrameCache {
+    private struct Key: Equatable {
+        let scene: PixelScenes.Scene
+        let seed: Int
+        let picks: PixelScenes.Picks
+    }
+    private var key: Key?
+    private var pictures: [Int: PixelScenes.Picture] = [:]
+
+    func picture(
+        _ scene: PixelScenes.Scene, _ seed: Int, _ picks: PixelScenes.Picks, frame: Int
+    ) -> PixelScenes.Picture? {
+        let wanted = Key(scene: scene, seed: seed, picks: picks)
+        if key != wanted {
+            key = wanted
+            pictures = [:]
+        }
+        if let found = pictures[frame] { return found }
+        let drawn = PixelScenes.render(scene, seed: seed, picks: picks)  // frame: joins when A lands it
+        pictures[frame] = drawn
+        return drawn
     }
 }
