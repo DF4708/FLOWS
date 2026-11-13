@@ -23,6 +23,9 @@ extension BadgeClustering.Item where Kind == HazardKind {
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    /// The walkthrough's "seen" flag (`Onboarding.seen`), watched so that
+    /// "Redo Walkthrough" brings the walkthrough back at once.
+    @AppStorage("flows.onboarding.seen") private var walkthroughSeen = false
     // Cold start frames CONUS instead of a blank void; the first GPS fix
     // narrows to the user's area (see onReceive below).
     @State private var camera: MapCameraPosition = .region(
@@ -448,6 +451,13 @@ struct ContentView: View {
             mainStack
                 .environment(\.golden, GoldenScale(size: geo.size))
                 .environmentObject(registry)
+                .overlay {
+                    // The walkthrough shows again after "Redo Walkthrough".
+                    // The very first run shows it through WelcomeCard.
+                    if !walkthroughSeen && model.onboarded {
+                        WalkthroughView()
+                    }
+                }
                 .onChange(of: geo.size, initial: true) { _, size in
                     golden = GoldenScale(size: size)
                     // The chrome origin is the safe rect, so no extra insets.
@@ -3728,92 +3738,13 @@ struct TrayBadgeButton: View {
     }
 }
 
-/// Fuel preference + app settings. The fuel type chosen here (or at the
-/// first Gas press) is remembered and used for every future Gas request.
-/// First launch: ONE plain-words message covering every permission —
-/// what's asked now (location, the only one basic use needs) and what
-/// waits until its feature is first used. iOS never allows a single
-/// combined system dialog, so this card is the single explanation and
-/// the later prompts arrive one at a time, each already expected.
+/// First launch: the walkthrough replaces the old one-card permission
+/// explainer. Its welcome page, settings page and finish step say the same
+/// things in turn, and Finish runs `completeOnboarding()` (the single
+/// up-front location prompt, then the vehicle link).
 struct WelcomeCard: View {
-    @EnvironmentObject private var model: AppModel
-
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
-            // Scrolls in its card when the text is too large for the window
-            // (a phone held sideways at the largest text size) instead of
-            // running off both edges.
-            ScrollWhenTight {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Welcome to FLOWS", systemImage: "cloud.sun.fill")
-                        .scaledFont(size: 18, weight: .bold)
-                    Text(
-                        "One permission runs the whole app: your location. It "
-                            + "powers navigation, the weather-risk map around you, "
-                            + "and stops ahead. FLOWS asks for it right after this."
-                    )
-                    .scaledFont(.callout)
-                    Text(
-                        "Nothing else is asked up front — each of these asks "
-                            + "only the first time you use it:"
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    // Every later ask is listed, each named the way Settings
-                    // names its switch, so none arrives unannounced.
-                    permissionRow(
-                        "bell.fill",
-                        "Notifications — the first time you start a trip, "
-                            + "so warnings can reach you outside the app")
-                    permissionRow(
-                        "dot.radiowaves.right",
-                        "Bluetooth — right after this, to listen for tire "
-                            + "sensors and car plug-ins (turn it off in Settings "
-                            + "→ Vehicle link)")
-                    permissionRow(
-                        "music.note",
-                        "Music library — the first time you press play")
-                    permissionRow(
-                        "mic.fill",
-                        "Microphone and speech — the first time you "
-                            + "answer FLOWS by voice, or on iPhone at your "
-                            + "first trip, so FLOWS can hear you if it asks "
-                            + "after a crash")
-                    #if os(iOS)
-                        permissionRow(
-                            "person.wave.2.fill",
-                            "Personal Voice — only if you turn on “Speak "
-                                + "with your Personal Voice” in Settings")
-                    #endif
-                    Button {
-                        model.completeOnboarding()
-                    } label: {
-                        Text("Get started")
-                            .scaledFont(size: 15, weight: .bold)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.cta)
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: 440)
-            .background(Theme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: Theme.cardShadow, radius: 18, y: 6)
-            .padding(24)
-        }
-    }
-
-    private func permissionRow(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .scaledFont(size: 12, weight: .semibold)
-                .frame(width: 18)
-                .foregroundStyle(.secondary)
-            Text(text).scaledFont(.caption)
-        }
+        WalkthroughView()
     }
 }
 
@@ -5114,6 +5045,21 @@ struct SettingsSheet: View {
                     }
                     .scaledFont(size: 13, weight: .semibold)
                     .task { healthLines = await FlowsDiag.shared.recent(120) }
+
+                    Divider()
+
+                    // Redo Walkthrough: opens the first-run walkthrough again.
+                    // It starts from the answers saved last time.
+                    Button {
+                        Onboarding.reset()
+                        model.showSettings = false
+                    } label: {
+                        Label("Redo Walkthrough", systemImage: "arrow.counterclockwise")
+                            .scaledFont(size: 13, weight: .semibold)
+                            .frame(minHeight: Theme.tapMinimum, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
                 }
                 .padding(20)
             }

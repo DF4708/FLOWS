@@ -1,0 +1,216 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+import SwiftUI
+
+/// The first-run walkthrough (O1-O5): a pixel picture on top, one question
+/// card below it, Back and Next at the bottom. It replaces the old welcome
+/// card. Finish saves every answer, marks the walkthrough seen and runs the
+/// same completion the welcome card used (location and the vehicle link).
+struct WalkthroughView: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var radio = WalkthroughRadio.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var state = WalkthroughState(draft: Self.startingDraft())
+    @State private var textTouched = false
+
+    /// A redo starts from what the last run saved.
+    private static func startingDraft() -> WalkthroughDraft {
+        let saved = Onboarding.saved
+        var draft = WalkthroughDraft()
+        guard saved.termsAccepted else { return draft }
+        draft.truckerMode = saved.truckerMode
+        draft.voiceTurnByTurn = saved.voiceTurnByTurn
+        switch saved.music {
+        case .radio?: draft.music = .radio
+        case .appleMusic?: draft.music = .appleMusic
+        case .spotify?: draft.music = .spotify
+        case nil: break
+        }
+        draft.switches = saved.switches
+        draft.tripNeeds = saved.tripNeeds
+        return draft
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let sceneHeight = min(geometry.size.width * 9 / 16, geometry.size.height * 0.36)
+            ZStack {
+                Color.black.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    PixelSceneView(scene: scene)
+                        .frame(height: sceneHeight)
+                        .clipped()
+                    card
+                        .padding(.bottom, 4)
+                }
+                .ignoresSafeArea(edges: .top)
+                WalkthroughControls(
+                    isFirst: state.isFirstStep, isLast: state.isLastStep,
+                    canAdvance: state.canAdvance,
+                    radioAvailable: WalkthroughRadio.station(region: nil) != nil,
+                    muted: radio.isMuted,
+                    onBack: { move { _ = state.back() } },
+                    onForward: forward,
+                    onMute: { radio.setMuted(!radio.isMuted) })
+            }
+        }
+        .onAppear {
+            if let station = WalkthroughRadio.station(region: nil), radio.current == nil {
+                radio.start(station)
+            }
+        }
+        .onDisappear { radio.stop() }
+    }
+
+    // MARK: - Picture
+
+    private var scene: any PixelScene {
+        switch state.page {
+        case .welcome: CliffRoadScene()
+        case .settings: BeachScene()
+        case .vehicle:
+            GarageScene(tint: state.draft.vehicleColourRaw.map { PixelTint(rgb: Self.paint($0)) })
+        case .personal: CottageScene()
+        }
+    }
+
+    /// The garage car's body colour for each map colour name.
+    private static func paint(_ name: String) -> UInt32 {
+        switch name {
+        case "red": 0xC8302B
+        case "green": 0x2E9E4A
+        case "orange": 0xE8832A
+        case "purple": 0x7B4BB8
+        case "yellow": 0xE8C32A
+        case "gray": 0x8C9399
+        case "black": 0x2A2A30
+        default: 0x3B6FD0
+        }
+    }
+
+    // MARK: - Question card
+
+    private var card: some View {
+        ScrollWhenTight {
+            VStack(alignment: .leading, spacing: 12) {
+                stepView
+                    .id(state.position)
+                    .transition(.opacity)
+                // Room for the Back and Next buttons laid over the card.
+                Color.clear.frame(height: Theme.tapMinimum + 24)
+            }
+            .padding(16)
+        }
+        .frame(maxWidth: 520)
+        .background(Theme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private var stepView: some View {
+        switch state.page {
+        case .welcome: WalkthroughWelcomePage()
+        case .settings: WalkthroughSettingsPage(draft: $state.draft)
+        case .vehicle:
+            if let step = state.vehicleStep {
+                WalkthroughVehiclePage(step: step, draft: $state.draft)
+            }
+        case .personal:
+            if let step = state.personalStep {
+                WalkthroughPersonalPage(
+                    step: step, draft: $state.draft, textTouched: $textTouched)
+            }
+        }
+    }
+
+    private func move(_ change: () -> Void) {
+        if reduceMotion {
+            change()
+        } else {
+            withAnimation(.easeInOut(duration: 0.3)) { change() }
+        }
+    }
+
+    private func forward() {
+        var outcome = WalkthroughState.Outcome.blocked
+        move { outcome = state.forward() }
+        if outcome == .finished { finish() }
+    }
+
+    // MARK: - Finish
+
+    private func finish() {
+        let draft = state.draft
+        var answers = OnboardingAnswers()
+        answers.termsAccepted = draft.terms == true
+        answers.truckerMode = draft.truckerMode
+        answers.voiceTurnByTurn = draft.voiceTurnByTurn
+        switch draft.music {
+        case .radio?: answers.music = .radio
+        case .appleMusic?: answers.music = .appleMusic
+        case .spotify?: answers.music = .spotify
+        case .none?, nil: answers.music = nil
+        }
+        for row in SettingsSwitchRow.all {
+            answers.switches[row.key] = draft.switches[row.key] ?? true
+        }
+        answers.make = draft.make
+        answers.model = draft.model
+        answers.fuelType = draft.fuelType
+        answers.vehicleShapeRaw = draft.vehicleShapeRaw
+        answers.vehicleColourRaw = draft.vehicleColourRaw
+        answers.limits = draft.limits
+        answers.tireSensorBluetooth = draft.tireSensorBluetooth
+        answers.vehicleZoom = draft.vehicleZoom
+        answers.tripNeeds = draft.tripNeeds
+        answers.emergencyContact = draft.emergencyContact
+        answers.textScale = draft.textScale
+        answers.favourites = draft.favourites.map {
+            FavouritePlace(
+                name: $0.name, symbolRaw: $0.symbolRaw, latitude: $0.latitude,
+                longitude: $0.longitude)
+        }
+        Onboarding.apply(answers)
+        applyVehicle(draft)
+        if textTouched { model.textSizeIndex = Int(draft.textScale) }
+        radio.stop()
+        Onboarding.markSeen()
+        if !model.onboarded { model.completeOnboarding() }
+    }
+
+    /// What `Onboarding.apply` leaves to the screen: the vehicle's own
+    /// details, how the map zooms and whether Bluetooth listens.
+    private func applyVehicle(_ draft: WalkthroughDraft) {
+        if let spec = VehicleSpecs.spec(make: draft.make, model: draft.model) {
+            let fuel = FuelType(rawValue: draft.fuelType) ?? spec.fuelType
+            var profile = VehicleProfile(
+                make: spec.make, model: spec.model, year: nil, fuelType: fuel,
+                tankCapacityUnits: spec.tankUnits,
+                ratedMilesPerUnit: (spec.combinedMPU * 10).rounded() / 10)
+            profile.cityMilesPerUnit = spec.cityMPU
+            profile.highwayMilesPerUnit = spec.highwayMPU
+            profile.gvwrLbs = spec.gvwrLbs
+            profile.towCapacityLbs = spec.towCapacityLbs
+            profile.gcwrLbs = spec.gcwrLbs
+            model.vehicle.profile = profile
+            model.poi.fuelType = fuel
+            model.vehicleHeightFeet = (spec.heightFeet * 4).rounded() / 4
+        }
+        if let height = draft.limits["height"] { model.vehicleHeightFeet = (height * 4).rounded() / 4 }
+        if let grade = draft.limits["grade"] { model.maxGradeDegrees = grade }
+        if let raw = draft.vehicleShapeRaw, let shape = VehicleShape(rawValue: raw) {
+            model.vehicleShapeOverride = shape
+        }
+        if let colour = draft.vehicleColourRaw { model.vehicleColorName = colour }
+        UserDefaults.standard.set(draft.tireSensorBluetooth, forKey: "flows.vehicleLinkScanning")
+        model.vehicleLink.scanning = draft.tireSensorBluetooth
+        model.cameraZoomMode = draft.vehicleZoom ? .manual : .auto
+    }
+}
