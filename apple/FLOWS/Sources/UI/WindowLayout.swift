@@ -100,10 +100,6 @@ enum WindowLayout {
     /// Width of the right wall of driving instruments.
     static let instrumentWidth: CGFloat = 96
     static let popupMaxWidth: CGFloat = 480
-    /// The Settings panel: the share of the column height it opens to (1/phi) and
-    /// its floor, as the 3efb08a panel had.
-    static let settingsShare: CGFloat = 0.618
-    static let settingsMinHeight: CGFloat = 480
 
     /// Used when a window has not been measured yet.
     static let defaultHeights: [WindowSlot: CGFloat] = [
@@ -304,13 +300,12 @@ enum WindowLayout {
         // (not left of it), starting a gap below the strip's last icon.
         var stackTop = max(columnTop, (result.frames[.iconColumn]?.maxY).map { $0 + m.g } ?? columnTop)
         let stackWidth = min(m.card, max(bounds.maxX - (bounds.minX + leftUsed), 0))
-        // Settings (Mac, iPad) is m.card wide and as tall as the left menu, from
-        // the top of the screen: it covers the gear it opened from. The other
-        // cards make room by standing below it, or shrinking to their icons.
+        // Settings (Mac, iPad) is m.card wide and the full right-side height
+        // (owner): it covers the gear it opened from. The other cards make room
+        // by shrinking to their icons.
         if isOpen(.settings) {
             let top = bounds.minY
-            let menuHeight = result.frames[.leftMenu]?.height ?? (bounds.maxY - top)
-            let h = min(max(menuHeight, minWindowHeight), bounds.maxY - top)
+            let h = bounds.maxY - top
             result.frames[.settings] = CGRect(
                 x: bounds.maxX - m.card, y: top, width: m.card, height: h)
             stackTop = max(stackTop, top + h + m.g)

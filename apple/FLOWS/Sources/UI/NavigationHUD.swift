@@ -2337,8 +2337,8 @@ struct NavigationHUD: View {
         } label: {
             TowingIcon(size: barButtonHeight * 0.36)
                 .frame(width: barButtonHeight, height: barButtonHeight)
-                .background(model.showTowingCard ? Color.brown : Theme.fill(0.06))
-                .foregroundStyle(model.showTowingCard ? .white : .primary)
+                .background(model.towingActive ? Color.brown : Theme.fill(0.06))
+                .foregroundStyle(model.towingActive ? .white : .primary)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
