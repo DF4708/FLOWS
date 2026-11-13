@@ -468,6 +468,10 @@ enum PlacesAlongRoute {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = .pointOfInterest
+        // Without this the map treats the region as a hint and answers with the
+        // places nearest the phone for every stop, so only the start of the road
+        // ever had results.
+        request.regionPriority = .required
         request.region = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
             latitudinalMeters: searchRadiusMeters * 2, longitudinalMeters: searchRadiusMeters * 2)
