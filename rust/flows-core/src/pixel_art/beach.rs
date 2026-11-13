@@ -10,7 +10,7 @@
 //! palm, rocks, a pier and a lit hut, a sailboat and gulls.
 
 use super::canvas::{bayer, fbm, hash01, mix, Canvas, Mask, Ramp, Rng, H, W};
-use super::props::{clouds, ridge, sky, Light};
+use super::props::{clouds, sky, Light};
 
 const HORIZON: i32 = 112;
 
@@ -26,10 +26,8 @@ pub fn draw(c: &mut Canvas) {
     let cloud_ramp = Ramp::new(&[0x7C8FC0, 0xA8B4D8, 0xDCD4E0, 0xFFE8CC, 0xFFFFFF]);
     clouds(c, 12, 80, &cloud_ramp, light, 0.5, 1.5, 0x12);
 
-    // Far island, hazy.
-    ridge(c, 106.0, 9.0, 0.02, HORIZON + 1, 0x22, |_, _, d| {
-        mix(0x8FA4C8, 0x6C8AB0, (d as f32 / 8.0).min(1.0))
-    });
+    // Headlands, paler and bluer with distance.
+    headlands(c);
 
     // Sea: three bands of colour, swell lines, foam at the shore.
     let sea = Ramp::new(&[0x0C3A78, 0x14569A, 0x2278B8, 0x40A0CC, 0x7CCADA, 0xB8E8E0, 0xE8FAF0]);
@@ -58,7 +56,7 @@ pub fn draw(c: &mut Canvas) {
         }
         let d = y as f32 - edge;
         let ripple = ((x as f32 * 0.08 + fbm(x as f32 / 40.0, y as f32 / 3.0, seed ^ 0x44, 2) * 6.0 + y as f32 * 0.5).sin() * 0.5 + 0.5) * 0.12;
-        let grain = (hash01(x, y, seed ^ 0x45) - 0.5) * 0.2;
+        let grain = (hash01(x / 3, y / 2, seed ^ 0x45) - 0.5) * 0.14;
         let wet = (1.0 - d / 14.0).clamp(0.0, 1.0);
         let t = 0.72 - (y - 150) as f32 / 160.0 * 0.28 + ripple + grain - wet * 0.35;
         c.put(x, y, sand.dither(t, x, y));
@@ -106,8 +104,70 @@ pub fn draw(c: &mut Canvas) {
     // A warm lens wash.
     for y in 0..H {
         for x in 0..W {
-            if (x + y) & 1 == 0 {
-                c.tint(x, y, 0xFFD890, 0.05 + 0.08 * (1.0 - x as f32 / W as f32));
+            c.tint(x, y, 0xFFD890, 0.025 + 0.04 * (1.0 - x as f32 / W as f32));
+        }
+    }
+}
+
+/// Headlands on the horizon: each layer is a rounded hill (centre, half
+/// width, height) with a treeline of small pines. Farther layers are paler
+/// and bluer; the nearest one is the darkest and shows its trees.
+fn headlands(c: &mut Canvas) {
+    let seed = c.seed;
+    // (centre x, half width, height, colour, trees per 100 px)
+    let layers: [(f32, f32, f32, u32, u32); 4] = [
+        (58.0, 62.0, 9.0, 0xB6C8E2, 0),
+        (396.0, 130.0, 17.0, 0xA2B8D8, 0),
+        (440.0, 84.0, 25.0, 0x86A2C6, 22),
+        (474.0, 52.0, 31.0, 0x5C7DA4, 40),
+    ];
+    for (li, &(cx, hw, ht, col, trees)) in layers.iter().enumerate() {
+        let tag = 0x20 + li as u32;
+        let profile = |x: i32| -> f32 {
+            let u = ((x as f32 - cx).abs() / hw).min(1.0);
+            let hill = ht * (1.0 - u.powf(1.7));
+            if hill <= 0.0 {
+                return 0.0;
+            }
+            hill + (fbm(x as f32 / 9.0, li as f32 * 3.0, seed ^ tag, 3) - 0.5) * ht * 0.18
+        };
+        for x in 0..W {
+            let h = profile(x);
+            if h < 1.0 {
+                continue;
+            }
+            let top = HORIZON - h as i32;
+            for y in top..=HORIZON {
+                let d = y - top;
+                // Flat tone, a paler sunlit crest on the side facing the sun,
+                // and a bluer foot where the haze sits on the water.
+                let crest = if d <= 1 && x as f32 <= cx { 0.18 } else { 0.0 };
+                let foot = ((y - (HORIZON - 3)) as f32 / 4.0).clamp(0.0, 1.0) * 0.35;
+                let c0 = mix(mix(col, 0xFFE8C8, crest), 0xC4D4EC, foot);
+                c.put(x, y, c0);
+            }
+        }
+        if trees == 0 {
+            continue;
+        }
+        // Treeline: small pines standing on the crest.
+        let tree = mix(col, 0x14283C, 0.55);
+        let lit = mix(tree, 0xFFE8C8, 0.16);
+        let mut x = (cx - hw) as i32;
+        while x < (cx + hw) as i32 {
+            let h = profile(x);
+            if h > ht * 0.25 && hash01(x, li as i32, seed ^ 0x2F) * 100.0 < trees as f32 {
+                let th = 5 + (hash01(x, 7, seed ^ 0x30) * 4.0) as i32;
+                let base = HORIZON - h as i32 + 2;
+                for r in 0..th {
+                    let half = (r + 1) * 3 / (th + 2);
+                    for dx in -half..=half {
+                        c.put(x + dx, base - th + r, if dx < 0 { lit } else { tree });
+                    }
+                }
+                x += 2 + (hash01(x, 3, seed ^ 0x31) * 3.0) as i32;
+            } else {
+                x += 1;
             }
         }
     }
@@ -179,50 +239,81 @@ fn boat(c: &mut Canvas, x: i32, y: i32, light: Light) {
 fn palm(c: &mut Canvas, x: f32, base: f32, h: f32, light: Light) {
     let seed = c.seed;
     let bark = Ramp::new(&[0x2A1A10, 0x4A3220, 0x6E4A2C, 0x9A6C40, 0xC49660]);
-    // Shadow across the sand, away from the sun.
-    let mut sh = Mask::new(x as i32 - 10, base as i32 - 12, 220, 24);
-    sh.add_ellipse(x + 80.0 * -light.dx.signum() * -1.0 + 40.0, base + 2.0, 90.0, 4.0);
-    c.shadow(&sh, 0x3A2008, 0.28);
-    // Curved trunk.
+    let leaf = Ramp::new(&[0x0C2410, 0x16401C, 0x24662A, 0x3C8A38, 0x68B048, 0xA0D070]);
+    let trunk_at = |t: f32| -> (f32, f32) { (x - 16.0 * (t * 1.4).sin() - 10.0 * t * t, base - h * t) };
+    let top = trunk_at(1.0);
+    let spines: Vec<(f32, f32)> = (0..9)
+        .map(|k| (k as f32 / 9.0 * std::f32::consts::TAU + 0.2, 54.0 + 12.0 * ((k * 7) % 3) as f32))
+        .collect();
+
+    // Shadow on the sand, away from the sun: the trunk's long streak, then
+    // the crown's own outline (fronds as tapered blades), not a box.
+    let mut sh = Mask::new(x as i32 - 20, base as i32 - 6, 130, 40);
+    let (sx0, sy0) = (x + 3.0, base - 1.0);
+    let (sx1, sy1) = (x + 36.0, base + 7.0);
+    sh.add_poly(&[(sx0 - 3.0, sy0), (sx0 + 3.0, sy0), (sx1 + 1.5, sy1), (sx1 - 1.5, sy1)]);
+    for &(a, len) in &spines {
+        let (ca, sa) = (a.cos(), a.sin() * 0.28);
+        let tip = (sx1 + ca * len * 0.9, sy1 + sa * len * 0.9 + 2.0);
+        sh.add_poly(&[(sx1, sy1 - 2.5), (sx1, sy1 + 2.5), tip]);
+    }
+    sh.add_ellipse(sx1, sy1, 5.0, 2.5);
+    c.shadow(&sh, 0x3A2008, 0.32);
+
+    // Segmented trunk: lit on the sun side, a dark groove under each ring.
     let n = 160;
-    let mut top = (x, base);
     for i in 0..=n {
         let t = i as f32 / n as f32;
-        let px = x - 16.0 * (t * 1.4).sin() * 1.0 - 10.0 * t * t;
-        let py = base - h * t;
-        let w = 4.0 - 2.0 * t;
+        let (px, py) = trunk_at(t);
+        let w = 4.2 - 2.0 * t;
+        let ring = i % 12;
         for xx in (px - w) as i32..=(px + w) as i32 {
             let side = (xx as f32 - px) / w.max(1.0);
-            let ring = if i % 14 == 0 { -0.16 } else { 0.0 };
-            c.put(xx, py as i32, bark.dither(0.45 - side * light.dx * 0.4 + ring + (hash01(xx, i, seed ^ 0x61) - 0.5) * 0.15, xx, py as i32));
+            let mut v = 0.52 - side * 0.34 * -light.dx.signum();
+            if ring == 0 {
+                v -= 0.2;
+            } else if ring == 1 {
+                v += 0.1;
+            }
+            if side * light.dx.signum() > 0.55 {
+                v += 0.16;
+            }
+            let k = (hash01(xx / 2, i / 3, seed ^ 0x61) - 0.5) * 0.12;
+            c.put(xx, py as i32, bark.pick(v + k));
         }
-        top = (px, py);
     }
-    // Fronds: curved leaves with lit upper edge.
-    let leaf = Ramp::new(&[0x0C2410, 0x16401C, 0x24662A, 0x3C8A38, 0x68B048, 0xA0D070]);
-    for k in 0..9 {
-        let a0 = (k as f32 / 9.0) * std::f32::consts::TAU + 0.2;
-        let len = 40.0 + 10.0 * ((k * 7) % 3) as f32;
+    // Fronds: a spine bending down, leaflets either side; the upper side
+    // takes the light, the lower is shaded.
+    for &(a0, len) in &spines {
         let mut prev = top;
-        for s in 1..=14 {
-            let t = s as f32 / 14.0;
+        let steps = 16;
+        for s in 1..=steps {
+            let t = s as f32 / steps as f32;
             let dx = a0.cos() * len * t;
             let droop = t * t * 26.0 + a0.sin() * 10.0 * t;
             let p = (top.0 + dx, top.1 + droop - 10.0 * (1.0 - t));
-            let lit = if p.1 < prev.1 || a0.sin() < 0.0 { 0.72 } else { 0.4 };
-            c.line(prev.0 as i32, prev.1 as i32, p.0 as i32, p.1 as i32, leaf.dither(lit + (1.0 - t) * 0.1, p.0 as i32, p.1 as i32), 2);
-            // Leaflets.
-            if s % 2 == 0 {
-                c.line(p.0 as i32, p.1 as i32, p.0 as i32 - 1, p.1 as i32 + 5, leaf.tone(2), 1);
-                c.line(p.0 as i32, p.1 as i32, p.0 as i32 + 1, p.1 as i32 - 4, leaf.tone(4), 1);
-            }
+            let (tx, ty) = (p.0 - prev.0, p.1 - prev.1);
+            let tl = (tx * tx + ty * ty).sqrt().max(0.001);
+            let (nx, ny) = (-ty / tl, tx / tl);
+            let (ux, uy) = if ny > 0.0 { (-nx, -ny) } else { (nx, ny) };
+            c.line(prev.0 as i32, prev.1 as i32, p.0 as i32, p.1 as i32, leaf.tone(3), 2);
+            let ll = (12.0 * (1.0 - t * 0.7)).max(3.0);
+            let (fx, fy) = (tx / tl * 0.6, ty / tl * 0.6);
+            let up = (p.0 + (ux * 0.7 + fx) * ll, p.1 + (uy * 0.7 + fy) * ll);
+            let dn = (p.0 - (ux * 0.5 - fx) * ll, p.1 - (uy * 0.5 - fy) * ll + ll * 0.35);
+            c.line(p.0 as i32, p.1 as i32, up.0 as i32, up.1 as i32, leaf.tone(if t < 0.5 { 5 } else { 4 }), 1);
+            c.line(p.0 as i32, p.1 as i32, dn.0 as i32, dn.1 as i32, leaf.tone(if t < 0.5 { 1 } else { 2 }), 1);
             prev = p;
         }
+        c.put(prev.0 as i32, prev.1 as i32, leaf.tone(5));
     }
-    // Coconuts.
-    for dx in [-3, 0, 3] {
-        c.disc(top.0 + dx as f32, top.1 + 4.0, 2.2, 0x5A3A20);
-        c.put(top.0 as i32 + dx - 1, top.1 as i32 + 3, 0x9A6A40);
+    // Crown knot, then coconuts hanging under it with a lit spot.
+    c.disc(top.0, top.1, 4.0, bark.tone(1));
+    for &(dx, dy) in &[(-4.0f32, 5.0f32), (1.0, 7.0), (5.0, 4.0)] {
+        let (cx, cy) = (top.0 + dx, top.1 + dy);
+        c.disc(cx, cy, 3.2, 0x3A2412);
+        c.disc(cx - 0.6, cy - 0.6, 2.4, 0x5A3A20);
+        c.put(cx as i32 - 1, cy as i32 - 1, 0xA67A4A);
     }
 }
 

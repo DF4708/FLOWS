@@ -55,6 +55,9 @@ const BAYER: [[f32; 4]; 4] = [
     [15.0, 7.0, 13.0, 5.0],
 ];
 
+/// How much of each ramp step is dithered (the rest is flat tone).
+const DITHER_BAND: f32 = 0.34;
+
 #[must_use]
 pub fn bayer(x: i32, y: i32) -> f32 {
     (BAYER[(y & 3) as usize][(x & 3) as usize] + 0.5) / 16.0
@@ -107,14 +110,16 @@ impl Ramp {
         self.tones[i.min(n - 1)]
     }
 
-    /// `t` in 0..1 dithered between the two nearest tones by the Bayer
-    /// matrix at pixel (`x`, `y`).
+    /// `t` in 0..1 as flat tones, with Bayer dithering only in the narrow
+    /// band where two tones meet (the middle `DITHER_BAND` of each step), so
+    /// big areas stay clean and the checker shows only along tone edges.
     #[must_use]
     pub fn dither(&self, t: f32, x: i32, y: i32) -> Rgb {
         let n = self.tones.len();
         let s = t.clamp(0.0, 1.0) * (n - 1) as f32;
         let lo = s.floor();
-        let i = lo as usize + usize::from(s - lo > bayer(x, y));
+        let q = ((s - lo - 0.5) / DITHER_BAND + 0.5).clamp(0.0, 1.0);
+        let i = lo as usize + usize::from(q > bayer(x, y));
         self.tones[i.min(n - 1)]
     }
 
@@ -445,8 +450,11 @@ impl Canvas {
                 let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt() / r;
                 if d < 1.0 {
                     let k = (1.0 - d).powi(2) * strength;
-                    // Four steps, picked by the dither.
-                    let q = (k * 4.0 + bayer(x, y) - 0.5).floor().max(0.0) / 4.0;
+                    // Four flat steps, dithered only where two steps meet.
+                    let s = k * 4.0;
+                    let lo = s.floor();
+                    let band = ((s - lo - 0.5) / 0.34 + 0.5).clamp(0.0, 1.0);
+                    let q = (lo + if band > bayer(x, y) { 1.0 } else { 0.0 }) / 4.0;
                     if q > 0.0 {
                         self.tint(x, y, c, q.min(1.0));
                     }

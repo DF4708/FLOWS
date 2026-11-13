@@ -106,7 +106,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(-47.0, -37.0), (-34.0, -55.0), (-12.0, -59.0), (-12.0, -37.0)],
                 vec![(-6.0, -37.0), (-6.0, -59.0), (13.0, -58.0), (31.0, -37.0)],
             ],
-            wheels: vec![(-50.0, 16.0), (52.0, 16.0)],
+            wheels: vec![(-50.0, 12.5), (52.0, 12.5)],
             nose: 81.0,
             tail: -82.0,
             belt: -36.0,
@@ -132,7 +132,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(-26.0, -46.0), (-26.0, -68.0), (4.0, -69.0), (4.0, -46.0)],
                 vec![(10.0, -46.0), (10.0, -69.0), (22.0, -69.0), (40.0, -46.0)],
             ],
-            wheels: vec![(-52.0, 18.0), (54.0, 18.0)],
+            wheels: vec![(-52.0, 14.5), (54.0, 14.5)],
             nose: 86.0,
             tail: -87.0,
             belt: -45.0,
@@ -157,7 +157,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(-23.0, -51.0), (-19.0, -72.0), (6.0, -73.0), (6.0, -51.0)],
                 vec![(11.0, -51.0), (11.0, -73.0), (14.0, -73.0), (25.0, -51.0)],
             ],
-            wheels: vec![(-64.0, 19.0), (62.0, 19.0)],
+            wheels: vec![(-64.0, 15.0), (62.0, 15.0)],
             nose: 101.0,
             tail: -102.0,
             belt: -48.0,
@@ -180,7 +180,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(-70.0, -78.0), (-70.0, -56.0), (-24.0, -56.0), (-24.0, -78.0)],
                 vec![(-18.0, -79.0), (-18.0, -56.0), (16.0, -56.0), (16.0, -80.0)],
             ],
-            wheels: vec![(-60.0, 17.0), (58.0, 17.0)],
+            wheels: vec![(-60.0, 15.5), (58.0, 15.5)],
             nose: 95.0,
             tail: -97.0,
             belt: -50.0,
@@ -203,7 +203,7 @@ fn layout(kind: Kind) -> Layout {
                 ],
             ],
             glass: vec![vec![(42.0, -89.0), (66.0, -89.0), (88.0, -62.0), (42.0, -62.0)]],
-            wheels: vec![(-84.0, 20.0), (-58.0, 20.0), (66.0, 20.0)],
+            wheels: vec![(-74.0, 17.0), (66.0, 17.0)],
             nose: 99.0,
             tail: -118.0,
             belt: -62.0,
@@ -218,26 +218,29 @@ fn layout(kind: Kind) -> Layout {
         },
         Kind::Semi => Layout {
             body: vec![
-                vec![(-170.0, -34.0), (-170.0, -124.0), (58.0, -124.0), (58.0, -34.0)],
+                // The trailer, a separate box with its nose short of the cab.
+                vec![(-170.0, -38.0), (-170.0, -108.0), (10.0, -108.0), (10.0, -38.0)],
+                // The tractor: cab with sleeper and roof fairing.
                 vec![
-                    (62.0, -30.0), (62.0, -96.0), (74.0, -118.0), (104.0, -118.0), (134.0, -76.0),
-                    (140.0, -52.0), (138.0, -30.0),
+                    (28.0, -26.0), (28.0, -112.0), (36.0, -117.0), (70.0, -117.0), (86.0, -103.0),
+                    (92.0, -92.0), (92.0, -26.0),
                 ],
-                vec![(-170.0, -34.0), (-170.0, -24.0), (140.0, -24.0), (140.0, -34.0)],
+                // The long hood.
+                vec![(92.0, -26.0), (92.0, -72.0), (100.0, -77.0), (132.0, -75.0), (142.0, -62.0), (143.0, -26.0)],
             ],
-            glass: vec![vec![(76.0, -113.0), (101.0, -113.0), (124.0, -80.0), (76.0, -80.0)]],
-            wheels: vec![(-128.0, 20.0), (-100.0, 20.0), (22.0, 20.0), (50.0, 20.0), (112.0, 20.0)],
-            nose: 140.0,
+            glass: vec![vec![(46.0, -110.0), (70.0, -110.0), (84.0, -98.0), (88.0, -84.0), (46.0, -84.0)]],
+            wheels: vec![(-132.0, 16.0), (-104.0, 16.0), (40.0, 16.0), (68.0, 16.0), (118.0, 16.0)],
+            nose: 143.0,
             tail: -170.0,
-            belt: -80.0,
-            seams: vec![(60.0, -124.0, -30.0), (-70.0, -124.0, -34.0)],
-            handles: vec![(84.0, -68.0)],
-            head: (134.0, -44.0),
-            taillamp: (-168.0, -30.0),
-            mirror: (122.0, -84.0),
-            roof: (-150.0, 40.0, -124.0),
-            port: (-150.0, -30.0),
-            stack: Some((68.0, -108.0)),
+            belt: -84.0,
+            seams: vec![(44.0, -112.0, -30.0), (92.0, -92.0, -30.0), (-150.0, -106.0, -40.0), (-20.0, -106.0, -40.0)],
+            handles: vec![(56.0, -76.0)],
+            head: (137.0, -46.0),
+            taillamp: (-168.0, -52.0),
+            mirror: (88.0, -100.0),
+            roof: (30.0, 76.0, -117.0),
+            port: (36.0, -52.0),
+            stack: Some((96.0, -78.0)),
         },
         Kind::Motorcycle => Layout {
             body: vec![
@@ -246,14 +249,14 @@ fn layout(kind: Kind) -> Layout {
                 vec![(-46.0, -50.0), (-30.0, -44.0), (-12.0, -44.0), (-12.0, -52.0), (-36.0, -52.0)],
             ],
             glass: vec![vec![(26.0, -66.0), (34.0, -58.0), (32.0, -56.0), (24.0, -62.0)]],
-            wheels: vec![(-44.0, 20.0), (44.0, 20.0)],
+            wheels: vec![(-44.0, 19.0), (44.0, 19.0)],
             nose: 52.0,
             tail: -64.0,
             belt: -44.0,
             seams: vec![],
             handles: vec![],
             head: (38.0, -52.0),
-            taillamp: (-60.0, -50.0),
+            taillamp: (-61.0, -48.0),
             mirror: (22.0, -68.0),
             roof: (-30.0, 0.0, -52.0),
             port: (-10.0, -48.0),
@@ -261,8 +264,8 @@ fn layout(kind: Kind) -> Layout {
         },
         Kind::Bus => Layout {
             body: vec![vec![
-                (-142.0, -16.0), (-144.0, -100.0), (-138.0, -108.0), (116.0, -108.0), (136.0, -96.0),
-                (142.0, -40.0), (140.0, -16.0),
+                (-142.0, -19.0), (-144.0, -100.0), (-138.0, -108.0), (116.0, -108.0), (136.0, -96.0),
+                (142.0, -40.0), (140.0, -19.0),
             ]],
             glass: vec![
                 vec![(-130.0, -94.0), (-130.0, -62.0), (-100.0, -62.0), (-100.0, -94.0)],
@@ -273,7 +276,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(50.0, -94.0), (50.0, -62.0), (80.0, -62.0), (80.0, -94.0)],
                 vec![(100.0, -94.0), (112.0, -94.0), (130.0, -90.0), (132.0, -50.0), (100.0, -50.0)],
             ],
-            wheels: vec![(-92.0, 20.0), (84.0, 20.0)],
+            wheels: vec![(-92.0, 19.0), (84.0, 19.0)],
             nose: 142.0,
             tail: -144.0,
             belt: -60.0,
@@ -389,17 +392,24 @@ pub fn draw(
         t += (hash01(x, y, seed ^ 0x31) - 0.5) * 0.05;
         Some(body_ramp.dither(t, x, y))
     });
-    // The arch rims: a dark ring then the inner well.
+    // The wheel wells: each arch is dark inside, with a darker lip on the
+    // body around it, and the tyre sits low in it.
+    let full = mask_of(&body_polys);
     for &(wx, r) in &lay.wheels {
-        c.ellipse(cxf + wx, gy - r, r + 4.0, r + 4.0, |x, y| {
-            if (y as f32) < gy - r + 1.0 && m.inside(x, y) {
-                None
-            } else if (y as f32) < gy - r - 2.0 {
-                None
-            } else {
-                None
+        let (ax, ay, ar) = (cxf + wx, gy - r, r + 4.5);
+        let (x0, x1) = ((ax - ar - 2.0) as i32, (ax + ar + 2.0) as i32);
+        let (y0, y1) = ((ay - ar - 2.0) as i32, ay as i32 + 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let d = ((x as f32 + 0.5 - ax).powi(2) + (y as f32 + 0.5 - ay).powi(2)).sqrt();
+                if d <= ar && full.inside(x, y) {
+                    // Darker toward the top of the well.
+                    c.put(x, y, mix(0x050507, 0x15151C, ((y as f32 - (ay - ar)) / ar).clamp(0.0, 1.0)));
+                } else if d <= ar + 1.4 && m.inside(x, y) {
+                    c.tint(x, y, 0x050507, 0.55);
+                }
             }
-        });
+        }
     }
 
     // Glass: the sky it reflects, a glare streak, a frame.
@@ -463,9 +473,12 @@ pub fn draw(
         c.rect(nx, (gy - 38.0) as i32 + k * 4, 6, 1, 0x0B0B10);
     }
 
+    if kind == Kind::Semi {
+        semi_parts(c, cxf, gy, st, &chrome);
+    }
     // Wheels.
     for &(wx, r) in &lay.wheels {
-        wheel(c, cxf + wx, gy - r, r, &tyre, &chrome, st, extras & 4 != 0);
+        wheel(c, cxf + wx, gy - r, r, &tyre, &chrome, st, extras & 4 != 0, if kind == Kind::Motorcycle { 0.74 } else { 0.62 }, if kind == Kind::Motorcycle { 10 } else { 5 });
     }
 
     // Lamps.
@@ -482,7 +495,7 @@ pub fn draw(
             c.glow(px as f32, py as f32, 9.0, 0x66E0FF, 0.7);
         }
         _ => {
-            if kind != Kind::Bus {
+            if kind != Kind::Bus && kind != Kind::Semi {
                 let ex = (cxf + lay.tail - 3.0) as i32;
                 c.rect(ex, (gy - 8.0) as i32, 5, 3, chrome.tone(1));
                 c.rect(ex, (gy - 8.0) as i32, 5, 1, chrome.tone(4));
@@ -519,6 +532,73 @@ pub fn draw(
     }
 }
 
+/// What makes the 18 wheeler read as a tractor pulling a trailer: the
+/// trailer's ribs, underside and landing gear, the fifth wheel plate in the
+/// gap, the air lines across it, the chassis rail, the sleeper window and
+/// the tall grille.
+fn semi_parts(c: &mut Canvas, cx: f32, gy: f32, st: &Style, chrome: &Ramp) {
+    let ix = |v: f32| (cx + v) as i32;
+    let iy = |v: f32| (gy + v) as i32;
+    // Trailer ribs and a dark skirt along its lower edge.
+    for k in 0..15 {
+        let x = ix(-160.0 + k as f32 * 11.5);
+        for y in iy(-104.0)..iy(-48.0) {
+            c.tint(x, y, 0x000000, 0.14);
+            c.tint(x + 1, y, 0xFFFFFF, 0.05);
+        }
+    }
+    c.rect(ix(-170.0), iy(-47.0), 180, 9, shade(st.body, 0.5));
+    c.rect(ix(-170.0), iy(-47.0), 180, 1, shade(st.body, 0.8));
+    // The trailer's underside beam, and landing gear legs with a foot.
+    c.rect(ix(-166.0), iy(-38.0), 172, 5, 0x14151B);
+    c.rect(ix(-166.0), iy(-38.0), 172, 1, 0x3A3C46);
+    for lx in [-30.0, -22.0] {
+        c.rect(ix(lx), iy(-33.0), 3, 29, chrome.tone(1));
+        c.rect(ix(lx), iy(-33.0), 1, 29, chrome.tone(3));
+    }
+    c.rect(ix(-34.0), iy(-5.0), 16, 3, chrome.tone(1));
+    c.rect(ix(-34.0), iy(-5.0), 16, 1, chrome.tone(3));
+    // Mudflaps behind the trailer wheels.
+    c.rect(ix(-86.0), iy(-30.0), 3, 22, 0x0B0B10);
+    // The tractor's chassis rail and the fifth wheel plate that carries the
+    // trailer across the gap.
+    c.rect(ix(28.0), iy(-26.0), 115, 6, 0x14151B);
+    c.rect(ix(28.0), iy(-26.0), 115, 1, 0x3A3C46);
+    c.rect(ix(-12.0), iy(-37.0), 48, 7, chrome.tone(1));
+    c.rect(ix(-12.0), iy(-37.0), 48, 1, chrome.tone(4));
+    c.rect(ix(6.0), iy(-41.0), 22, 4, chrome.tone(2));
+    // Air lines hanging across the gap, one red and one blue.
+    for (col, drop) in [(0xC03A2A, 7.0_f32), (0x2A6AC0, 11.0)] {
+        let mut prev = (ix(10.0), iy(-92.0));
+        for s in 1..=12 {
+            let t = s as f32 / 12.0;
+            let p = (ix(10.0 + 18.0 * t), iy(-92.0 + (t * std::f32::consts::PI).sin() * drop));
+            c.line(prev.0, prev.1, p.0, p.1, col, 1);
+            prev = p;
+        }
+    }
+    // Sleeper window and marker lights along the trailer top.
+    c.rect(ix(32.0), iy(-102.0), 8, 14, 0x1A2230);
+    c.rect(ix(32.0), iy(-102.0), 8, 1, st.glass_top);
+    for k in 0..6 {
+        c.rect(ix(-160.0 + k as f32 * 32.0), iy(-107.0), 3, 2, 0xFFA030);
+    }
+    // Tall grille on the hood.
+    let (gx, gtop) = (ix(131.0), iy(-72.0));
+    c.fill(gx, gtop, 11, 44, |x, y| {
+        if y == gtop || y == gtop + 43 || x == gx || x == gx + 10 {
+            chrome.tone(5)
+        } else if (x - gx) % 2 == 0 {
+            chrome.tone(3)
+        } else {
+            0x0B0B10
+        }
+    });
+    // Front bumper and a headlamp bezel.
+    c.rect(ix(130.0), iy(-24.0), 14, 6, chrome.tone(3));
+    c.rect(ix(130.0), iy(-24.0), 14, 1, chrome.tone(6));
+}
+
 fn rack(c: &mut Canvas, lay: &Layout, cx: f32, gy: f32, chrome: &Ramp) {
     let (a, b, y) = lay.roof;
     let (xa, xb, yy) = ((cx + a + 6.0) as i32, (cx + b - 6.0) as i32, (gy + y) as i32);
@@ -533,47 +613,55 @@ fn rack(c: &mut Canvas, lay: &Layout, cx: f32, gy: f32, chrome: &Ramp) {
     }
 }
 
+/// One wheel: a dark sidewall tyre with a lit edge, then a rim with a bright
+/// lip, a dark dished face, spokes and a hub. `rim_k` is the rim's share of
+/// the radius; `spokes` how many.
 #[allow(clippy::too_many_arguments)]
-fn wheel(c: &mut Canvas, cx: f32, cy: f32, r: f32, tyre: &Ramp, chrome: &Ramp, st: &Style, sensor: bool) {
-    // The dark well behind the tyre.
-    c.disc(cx, cy, r + 1.5, 0x050507);
-    // Tyre: lit on the side facing the light.
+fn wheel(c: &mut Canvas, cx: f32, cy: f32, r: f32, tyre: &Ramp, chrome: &Ramp, st: &Style, sensor: bool, rim_k: f32, spokes: i32) {
+    let (ldx, ldy) = (st.light.dx, st.light.dy);
+    // Tyre: flat tones. The outer tread is the darkest, the sidewall a
+    // touch lighter on the side facing the light.
     c.ellipse(cx, cy, r, r, |x, y| {
         let nx = (x as f32 + 0.5 - cx) / r;
         let ny = (y as f32 + 0.5 - cy) / r;
-        let t = 0.35 + (nx * st.light.dx + ny * st.light.dy) * 0.28;
-        Some(tyre.dither(t, x, y))
+        let rad = (nx * nx + ny * ny).sqrt();
+        let lit = nx * ldx + ny * ldy;
+        let t = if rad > 0.9 {
+            0.05
+        } else if rad > rim_k + 0.04 && rad < rim_k + 0.13 && lit > 0.2 {
+            0.78
+        } else {
+            0.22 + lit * 0.12
+        };
+        Some(tyre.pick(t))
     });
-    // Sidewall highlight ring and tread notches on the edge.
-    for a in 0..48 {
-        let ang = a as f32 / 48.0 * std::f32::consts::TAU;
-        if a % 2 == 0 {
-            c.put((cx + ang.cos() * (r - 0.5)) as i32, (cy + ang.sin() * (r - 0.5)) as i32, 0x2E2E38);
-        }
-    }
     // The rim.
-    let rr = r * 0.64;
+    let rr = r * rim_k;
     c.ellipse(cx, cy, rr, rr, |x, y| {
         let nx = (x as f32 + 0.5 - cx) / rr;
         let ny = (y as f32 + 0.5 - cy) / rr;
-        let t = 0.5 + (nx * st.light.dx + ny * st.light.dy) * 0.42;
-        Some(chrome.dither(t, x, y))
+        let rad = (nx * nx + ny * ny).sqrt();
+        let lit = nx * ldx + ny * ldy;
+        let t = if rad > 0.8 {
+            0.52 + lit * 0.34
+        } else if rad > 0.28 {
+            0.16 + lit * 0.07 + (1.0 - rad) * 0.1
+        } else {
+            0.4 - lit * 0.1
+        };
+        Some(chrome.pick(t))
     });
-    c.ellipse(cx, cy, rr * 0.8, rr * 0.8, |x, y| {
-        let nx = (x as f32 + 0.5 - cx) / rr;
-        let ny = (y as f32 + 0.5 - cy) / rr;
-        let t = 0.25 - (nx * st.light.dx + ny * st.light.dy) * 0.12;
-        Some(chrome.dither(t, x, y))
-    });
-    // Five spokes.
-    for k in 0..5 {
-        let ang = k as f32 / 5.0 * std::f32::consts::TAU + 0.3;
-        let (ex, ey) = (cx + ang.cos() * rr * 0.92, cy + ang.sin() * rr * 0.92);
-        let lit = ang.cos() * st.light.dx + ang.sin() * st.light.dy;
-        c.line(cx as i32, cy as i32, ex as i32, ey as i32, chrome.pick(0.55 + lit * 0.3), 2);
+    // Spokes from the hub to the lip.
+    let width = if rr >= 9.0 { 2 } else { 1 };
+    for k in 0..spokes {
+        let ang = k as f32 / spokes as f32 * std::f32::consts::TAU + 0.31;
+        let (ex, ey) = (cx + ang.cos() * rr * 0.84, cy + ang.sin() * rr * 0.84);
+        let lit = ang.cos() * ldx + ang.sin() * ldy;
+        c.line(cx as i32, cy as i32, ex as i32, ey as i32, chrome.pick(0.5 + lit * 0.28), width);
     }
-    c.disc(cx, cy, r * 0.17, chrome.tone(2));
-    c.disc(cx - st.light.dx * 0.5, cy - st.light.dy * 0.5, r * 0.09, chrome.tone(5));
+    // Hub cap with a bright dot toward the light.
+    c.disc(cx, cy, (rr * 0.26).max(1.5), chrome.tone(2));
+    c.put((cx - ldx * 0.8) as i32, (cy - ldy * 0.8) as i32, chrome.tone(6));
     if sensor {
         // The tyre sensor: a small blue light on the valve.
         let vx = cx + r * 0.5;
@@ -612,6 +700,22 @@ fn lamp(c: &mut Canvas, x: f32, y: f32, rx: f32, ry: f32, on: bool, front: bool)
     }
 }
 
+/// A fender arc over a wheel: `from`..`to` in degrees (0 = right, 90 = down).
+#[allow(clippy::too_many_arguments)]
+fn fender(c: &mut Canvas, cx: f32, cy: f32, r: f32, from: f32, to: f32, col: Rgb, hi: Rgb) {
+    let steps = 24;
+    let mut prev: Option<(i32, i32)> = None;
+    for i in 0..=steps {
+        let a = (from + (to - from) * i as f32 / steps as f32).to_radians();
+        let q = ((cx + a.cos() * r) as i32, (cy + a.sin() * r) as i32);
+        if let Some(p) = prev {
+            c.line(p.0, p.1, q.0, q.1, col, 2);
+            c.line(p.0, p.1 - 1, q.0, q.1 - 1, hi, 1);
+        }
+        prev = Some(q);
+    }
+}
+
 fn motorcycle(c: &mut Canvas, lay: &Layout, cx: i32, ground: i32, st: &Style, extras: u32) -> Drawn {
     let (cxf, gy) = (cx as f32, ground as f32);
     let chrome = Ramp::new(&CHROME);
@@ -621,81 +725,138 @@ fn motorcycle(c: &mut Canvas, lay: &Layout, cx: i32, ground: i32, st: &Style, ex
     let (lsx, lsy) = st.light.step();
     let seed = c.seed;
     let p = |x: f32, y: f32| ((cxf + x) as i32, (gy + y) as i32);
+    let rod = |c: &mut Canvas, a: P, b: P, col: Rgb, w: i32| {
+        let (a, b) = (p(a.0, a.1), p(b.0, b.1));
+        c.line(a.0, a.1, b.0, b.1, col, w);
+    };
 
-    // Swingarm, frame and fork.
-    let (rx, ry) = p(-44.0, -20.0);
-    let (fx, fy) = p(44.0, -20.0);
-    let (a, b) = p(-4.0, -24.0);
-    c.line(rx, ry, a, b, dark.tone(3), 4);
-    let (ex, ey) = p(-12.0, -42.0);
-    c.line(a, b, ex, ey, dark.tone(2), 4);
-    let (hx, hy) = p(28.0, -62.0);
-    c.line(fx, fy, hx, hy, chrome.tone(3), 3);
-    c.line(fx + 2, fy, hx + 2, hy, chrome.tone(5), 1);
-    c.line(hx, hy, hx - 12, hy - 7, dark.tone(3), 3);
-    let (gx, gyy) = p(8.0, -40.0);
-    c.line(gx, gyy, hx, hy + 6, dark.tone(2), 4);
+    // Wheels first; the frame and fork sit in front of their hubs.
+    for &(wx, r) in &lay.wheels {
+        wheel(c, cxf + wx, gy - r, r, &tyre, &chrome, st, extras & 4 != 0, 0.74, 10);
+    }
+    let (rw, fw) = ((cxf - 44.0, gy - 19.0), (cxf + 44.0, gy - 19.0));
+    fender(c, rw.0, rw.1, 22.5, 232.0, 336.0, shade(st.body, 0.62), shade(st.body, 1.1));
+    fender(c, fw.0, fw.1, 22.5, 204.0, 290.0, shade(st.body, 0.62), shade(st.body, 1.1));
 
-    // Engine block with cooling fins.
-    let mut engine = Mask::new(cx - 16, ground - 44, 36, 30);
-    engine.add_poly(&shift(&[(-12.0, -40.0), (16.0, -40.0), (16.0, -16.0), (-10.0, -18.0)], cxf, gy));
-    c.paint(&engine, |x, y, m| {
-        let mut t = 0.3 + (x as f32 - cxf) * 0.012 + (hash01(x, y, seed) - 0.5) * 0.06;
-        if (y % 4) == 0 {
-            t += 0.25;
+    // Frame: swingarm from the rear axle to the pivot, the rear frame up to
+    // the seat, the backbone to the steering head, the downtube and cradle.
+    rod(c, (-14.0, -27.0), (-44.0, -19.0), dark.tone(3), 4);
+    rod(c, (-14.0, -28.0), (-44.0, -20.0), dark.tone(4), 1);
+    rod(c, (-14.0, -48.0), (-14.0, -27.0), dark.tone(2), 4);
+    rod(c, (-14.0, -48.0), (-44.0, -46.0), dark.tone(2), 3);
+    rod(c, (31.0, -58.0), (-14.0, -48.0), dark.tone(2), 3);
+    rod(c, (30.0, -56.0), (14.0, -24.0), dark.tone(2), 3);
+    rod(c, (14.0, -24.0), (-14.0, -27.0), dark.tone(2), 3);
+    // Rear shock, with its spring.
+    rod(c, (-34.0, -45.0), (-24.0, -26.0), chrome.tone(1), 3);
+    for k in 0..5 {
+        let t = 0.15 + k as f32 * 0.16;
+        let (sx, sy) = p(-34.0 + 10.0 * t, -45.0 + 19.0 * t);
+        c.rect(sx - 2, sy, 5, 1, 0xC8A030);
+    }
+
+    // Engine block: cooling fins on the cylinder, a round clutch cover on
+    // the crankcase, lit along its top edge.
+    let eng = [(-2.0, -46.0), (18.0, -44.0), (22.0, -28.0), (20.0, -18.0), (-6.0, -20.0), (-10.0, -32.0)];
+    let em = mask_of(&[shift(&eng, cxf, gy)]);
+    c.paint(&em, |x, y, m| {
+        let mut t = 0.32 + (x as f32 - cxf) * 0.006 + (hash01(x / 2, y / 2, seed) - 0.5) * 0.1;
+        if (y as f32) < gy - 31.0 {
+            // Fins: alternate rows.
+            t += if (y % 3) == 0 { 0.3 } else { -0.06 };
         }
         if m.depth(x, y, lsx, lsy, 3) <= 1 {
             t += 0.3;
         }
         Some(dark.dither(t, x, y))
     });
-    c.rect(cx - 4, ground - 30, 14, 3, chrome.tone(3));
-    c.disc(cxf + 3.0, gy - 22.0, 4.0, chrome.tone(3));
+    let (ccx, ccy) = p(6.0, -25.0);
+    c.disc(ccx as f32, ccy as f32, 6.5, dark.tone(1));
+    c.disc(ccx as f32, ccy as f32, 5.5, chrome.tone(2));
+    c.disc(ccx as f32 + 0.5, ccy as f32 + 0.5, 3.0, chrome.tone(1));
+    c.put(ccx - 2, ccy - 3, chrome.tone(6));
+    c.rect(cx - 10, ground - 20, 30, 2, dark.tone(1));
 
-    // Exhaust.
-    let (e0x, e0y) = p(-8.0, -22.0);
-    let (e1x, e1y) = p(-56.0, -27.0);
-    c.line(e0x, e0y, e1x, e1y, chrome.tone(2), 5);
-    c.line(e0x, e0y - 2, e1x, e1y - 2, chrome.tone(5), 1);
+    // Exhaust: a pipe down from the cylinder and back under the engine to a
+    // tapered muffler.
+    let pipe = [(20.0, -42.0), (25.0, -32.0), (23.0, -22.0), (12.0, -17.0), (-20.0, -19.0), (-36.0, -26.0)];
+    for w in pipe.windows(2) {
+        rod(c, w[0], w[1], chrome.tone(2), 4);
+        rod(c, (w[0].0, w[0].1 - 1.0), (w[1].0, w[1].1 - 1.0), chrome.tone(5), 1);
+    }
+    let muff = [(-34.0, -31.0), (-64.0, -36.0), (-64.0, -29.0), (-34.0, -23.0)];
+    let mm = mask_of(&[shift(&muff, cxf, gy)]);
+    c.paint(&mm, |_x, y, _| {
+        let f = (y as f32 - (gy - 36.0)) / 13.0;
+        Some(chrome.pick(0.88 - f * 0.7))
+    });
+    let (mx0, my0) = p(-64.0, -33.0);
+    c.disc(mx0 as f32, my0 as f32, 3.2, 0x0B0B10);
 
-    // Tank, seat, fender painted/dark.
-    let polys: Vec<Vec<P>> = lay.body.iter().map(|q| shift(q, cxf, gy)).collect();
-    let m = mask_of(&polys);
-    let (_, by0, _, by1) = bounds(&polys);
-    c.paint(&m, |x, y, m| {
-        let f = (y as f32 - by0) / (by1 - by0).max(1.0);
-        let is_seat = (x as f32) < cxf - 12.0;
-        let ramp = if is_seat { &dark } else { &body_ramp };
-        let mut t = 0.85 - f * 0.6;
+    // Fork: two legs down from the head to the front axle, chrome sliders.
+    rod(c, (32.0, -58.0), (44.0, -19.0), dark.tone(3), 4);
+    rod(c, (33.5, -58.0), (45.5, -19.0), chrome.tone(5), 1);
+    rod(c, (38.0, -40.0), (44.0, -19.0), chrome.tone(3), 4);
+    let (ax, ay) = p(44.0, -19.0);
+    c.disc(ax as f32, ay as f32, 2.4, chrome.tone(4));
+
+    // Tank, painted: a rounded shape lit along its top.
+    let tank = [(-6.0, -62.0), (12.0, -68.0), (26.0, -63.0), (31.0, -56.0), (16.0, -50.0), (-8.0, -52.0)];
+    let tm = mask_of(&[shift(&tank, cxf, gy)]);
+    let (_, ty0, _, ty1) = bounds(&[shift(&tank, cxf, gy)]);
+    c.paint(&tm, |x, y, m| {
+        let f = (y as f32 - ty0) / (ty1 - ty0).max(1.0);
+        let mut t = 0.88 - f * 0.62;
         let d = m.depth(x, y, lsx, lsy, 4);
         if d <= 1 {
-            t += 0.4;
+            t += 0.34;
         } else if d <= 2 {
-            t += 0.15;
+            t += 0.12;
         }
-        Some(ramp.dither(t, x, y))
+        Some(body_ramp.dither(t, x, y))
     });
-    // Rear fender and tail.
-    let (fa, fb) = p(-60.0, -46.0);
-    c.line(fa, fb, fa + 18, fb + 8, shade(st.body, 0.6), 4);
+    // Seat: dark leather, a bright top edge, and a tail cowl behind it.
+    let seat = [(-46.0, -52.0), (-30.0, -54.0), (-8.0, -55.0), (-7.0, -50.0), (-28.0, -47.0), (-47.0, -48.0)];
+    let sm = mask_of(&[shift(&seat, cxf, gy)]);
+    c.paint(&sm, |x, y, m| {
+        let mut t = 0.38 - (y as f32 - (gy - 55.0)) * 0.02;
+        if m.depth(x, y, lsx, lsy, 3) <= 1 {
+            t += 0.34;
+        }
+        Some(dark.dither(t, x, y))
+    });
+    let cowl = [(-62.0, -50.0), (-46.0, -55.0), (-46.0, -45.0), (-58.0, -43.0)];
+    let cm = mask_of(&[shift(&cowl, cxf, gy)]);
+    c.paint(&cm, |x, y, m| {
+        let mut t = 0.7 - (y as f32 - (gy - 55.0)) * 0.04;
+        if m.depth(x, y, lsx, lsy, 3) <= 1 {
+            t += 0.3;
+        }
+        Some(body_ramp.dither(t, x, y))
+    });
 
-    // Headlight, windscreen, mirror.
+    // Handlebar: a stem, the bar back toward the rider, a grip, a mirror.
+    rod(c, (31.0, -60.0), (28.0, -70.0), dark.tone(3), 3);
+    rod(c, (28.0, -70.0), (14.0, -73.0), dark.tone(3), 3);
+    rod(c, (15.0, -73.0), (9.0, -73.0), 0x0B0B10, 4);
+    rod(c, (24.0, -72.0), (20.0, -82.0), dark.tone(3), 1);
+    let (mx, my) = p(20.0, -84.0);
+    c.disc(mx as f32, my as f32, 3.0, chrome.tone(4));
+    c.put(mx - 1, my - 1, chrome.tone(6));
+
+    // Headlight, windscreen, taillamp.
+    rod(c, (32.0, -56.0), (37.0, -52.0), dark.tone(3), 2);
     let glass_ramp = Ramp::new(&[shade(st.glass_top, 0.4), st.glass_top, mix(st.glass_top, st.glass_low, 0.6), st.glass_low]);
     let gm = mask_of(&[shift(&lay.glass[0], cxf, gy)]);
     c.paint(&gm, |x, y, _| Some(glass_ramp.dither(((y as f32 - gy + 66.0) / 10.0).clamp(0.0, 1.0), x, y)));
     lamp(c, cxf + lay.head.0, gy + lay.head.1, 6.0, 5.5, st.lamps, true);
     lamp(c, cxf + lay.taillamp.0, gy + lay.taillamp.1, 3.0, 3.0, st.lamps, false);
-    let (mx, my) = p(20.0, -68.0);
-    c.line(hx - 4, hy - 6, mx, my, dark.tone(3), 2);
-    c.disc(mx as f32, my as f32, 3.0, chrome.tone(4));
+    // A footpeg.
+    c.rect(cx - 6, ground - 18, 9, 2, chrome.tone(3));
 
-    // Wheels: spoked.
-    for &(wx, r) in &lay.wheels {
-        wheel(c, cxf + wx, gy - r, r, &tyre, &chrome, st, extras & 4 != 0);
-    }
     // Top case (roof rack pick) and a rear hitch bar.
     if extras & 1 != 0 {
-        let (tx, ty) = p(-60.0, -62.0);
+        let (tx, ty) = p(-62.0, -72.0);
         let mut case = Mask::new(tx - 2, ty - 2, 34, 22);
         case.add_rect(tx, ty, 30, 16);
         c.paint(&case, |x, y, m| {
@@ -706,6 +867,7 @@ fn motorcycle(c: &mut Canvas, lay: &Layout, cx: i32, ground: i32, st: &Style, ex
             Some(body_ramp.dither(t, x, y))
         });
         c.rect(tx, ty + 16, 30, 2, chrome.tone(3));
+        c.rect(tx + 12, ty + 18, 3, 8, chrome.tone(2));
     }
     if extras & 2 != 0 {
         let (tx, ty) = p(-72.0, -22.0);
@@ -716,7 +878,7 @@ fn motorcycle(c: &mut Canvas, lay: &Layout, cx: i32, ground: i32, st: &Style, ex
     Drawn {
         left: cx - 66,
         right: cx + 66,
-        top: ground - 75,
+        top: ground - 90,
         bottom: ground,
         port: (cx - 10, ground - 48),
     }

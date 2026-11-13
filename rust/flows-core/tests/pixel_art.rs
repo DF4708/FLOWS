@@ -196,3 +196,37 @@ fn png(px: &[u32]) -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+
+/// Share of 4x4 windows that are a perfect two-colour checker (every pixel
+/// differs from its left and upper neighbour inside the window).
+fn checker_share(out: &[u32]) -> f32 {
+    let at = |x: i32, y: i32| out[(y * W + x) as usize];
+    // Colours closer than this are the same tone (smooth tints differ by a few levels).
+    let same = |a: u32, b: u32| (0..3).all(|k| ((a >> (8 * k)) & 0xFF).abs_diff((b >> (8 * k)) & 0xFF) < 10);
+    let (mut hits, mut total) = (0u32, 0u32);
+    for y in (0..H - 4).step_by(2) {
+        for x in (0..W - 4).step_by(2) {
+            total += 1;
+            let mut all = true;
+            for dy in 0..4 {
+                for dx in 0..4 {
+                    if (dx > 0 && same(at(x + dx, y + dy), at(x + dx - 1, y + dy))) || (dy > 0 && same(at(x + dx, y + dy), at(x + dx, y + dy - 1))) {
+                        all = false;
+                    }
+                }
+            }
+            hits += u32::from(all);
+        }
+    }
+    hits as f32 / total as f32
+}
+
+#[test]
+fn no_scene_is_covered_in_a_fifty_percent_checker() {
+    for s in SCENES {
+        for shape in [0, 5, 6] {
+            let share = checker_share(&render(s, 7, &picks(shape, -1, 0, 0))[..N]);
+            assert!(share < 0.01, "scene {s} shape {shape}: {share} of windows are a pure checker (only the thin band where two tones meet may be)");
+        }
+    }
+}

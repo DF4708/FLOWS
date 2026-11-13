@@ -106,7 +106,7 @@ fn floor(c: &mut Canvas, light: Light) {
         let f = (y - FLOOR) as f32 / (H - FLOOR) as f32;
         let k = 1.0 - ((x as f32 - 236.0).abs() / 280.0).min(1.0);
         let n = fbm(x as f32 / 6.0, y as f32 / 3.0, seed ^ 0x82, 4) - 0.5;
-        let grain = hash01(x, y, seed ^ 0x83) - 0.5;
+        let grain = hash01(x / 2, y / 2, seed ^ 0x83) - 0.5;
         // Perspective: nearer is darker at the edges, lit pool under lamp.
         concrete.dither(0.22 + k * 0.5 + (1.0 - f) * 0.05 + n * 0.22 + grain * 0.1, x, y)
     });

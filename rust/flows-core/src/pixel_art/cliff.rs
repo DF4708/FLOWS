@@ -120,10 +120,7 @@ pub fn draw(c: &mut Canvas) -> i32 {
     // A warm wash over everything from the low sun, strongest on the right.
     for y in 0..H {
         for x in 0..W {
-            let k = 0.05 + 0.1 * (x as f32 / W as f32);
-            if (x + y) & 1 == 0 {
-                c.tint(x, y, 0xFFB070, k);
-            }
+            c.tint(x, y, 0xFFB070, 0.025 + 0.05 * (x as f32 / W as f32));
         }
     }
     let _ = (lsx, lsy);

@@ -24,15 +24,15 @@ pub fn draw(c: &mut Canvas) {
     c.fill(0, 0, W, FLOOR, |x, y| {
         let d = ((x as f32 - lamp.0).powi(2) + (y as f32 - lamp.1).powi(2)).sqrt();
         let warm = (1.0 - d / 260.0).clamp(0.0, 1.0);
-        let stripe = if x % 16 < 2 { 0.05 } else { 0.0 };
-        let n = fbm(x as f32 / 5.0, y as f32 / 9.0, seed ^ 0x91, 3) - 0.5;
-        wall.dither(0.15 + warm * 0.6 + stripe + n * 0.1, x, y)
+        let stripe = if x % 16 < 2 { 0.02 } else { 0.0 };
+        let n = fbm(x as f32 / 16.0, y as f32 / 16.0, seed ^ 0x91, 3) - 0.5;
+        wall.dither(0.15 + warm * 0.6 + stripe + n * 0.06, x, y)
     });
     // Wainscot and a picture rail.
     let wood = Ramp::new(&[0x160E0C, 0x2A1A14, 0x44301E, 0x664A2E, 0x8C6A40]);
     c.fill(0, 132, W, FLOOR - 132, |x, y| {
         let d = ((x as f32 - lamp.0).abs() / 300.0).min(1.0);
-        wood.dither(0.5 - d * 0.35 + if (x % 22) < 1 { -0.14 } else { 0.0 } + (hash01(x, y, seed ^ 0x92) - 0.5) * 0.08, x, y)
+        wood.dither(0.5 - d * 0.35 + if (x % 22) < 1 { -0.14 } else { 0.0 } + (hash01(x / 2, y / 2, seed ^ 0x92) - 0.5) * 0.08, x, y)
     });
     c.rect(0, 130, W, 3, wood.tone(4));
     c.rect(0, 133, W, 1, 0x0A0604);
@@ -60,7 +60,7 @@ pub fn draw(c: &mut Canvas) {
         let ny = (y as f32 - 238.0) / 22.0;
         let r = (nx * nx + ny * ny).sqrt();
         let ring = ((r * 7.0) as i32) % 2 == 0;
-        let t = 0.35 + if ring { 0.2 } else { -0.05 } + (hash01(x, y, seed ^ 0x95) - 0.5) * 0.1 + (nx * 0.1);
+        let t = 0.35 + if ring { 0.2 } else { -0.05 } + (hash01(x / 2, y / 2, seed ^ 0x95) - 0.5) * 0.1 + (nx * 0.1);
         Some(rug.dither(if r > 0.92 { 0.7 } else { t }, x, y))
     });
 
@@ -98,9 +98,7 @@ pub fn draw(c: &mut Canvas) {
             let dx = (x as f32 - 240.0).abs() / 240.0;
             let dy = (y as f32 - 135.0).abs() / 135.0;
             let v = (dx.powi(3) * 0.5 + dy.powi(3) * 0.3).min(0.6);
-            if (x + y) & 1 == 0 || v > 0.3 {
-                c.tint(x, y, 0x080610, v * 0.8);
-            }
+            c.tint(x, y, 0x080610, v * (0.4 + 0.4 * (v / 0.6)));
         }
     }
     let _ = shade(0, 1.0);
@@ -185,12 +183,27 @@ fn bookshelf(c: &mut Canvas, x: i32, y: i32) {
 fn bed(c: &mut Canvas, x: i32, light: Light, lamp: (f32, f32)) {
     let seed = c.seed;
     let frame = Ramp::new(&[0x140C0A, 0x2A1A12, 0x44301E, 0x664A2E, 0x8C6A40]);
-    // Headboard, with rim light from the lamp side.
-    c.fill(x, 112, 8, 80, |px, py| frame.dither(0.4 + (hash01(px, py, seed ^ 0xA1) - 0.5) * 0.2, px, py));
-    c.rect(x, 108, 10, 6, frame.tone(3));
+    // Where the feet stand: a little in front of the wall line.
+    let feet = FLOOR + 14;
+    let (bx, by, bw, bh) = (x + 8, 150, 150, 36);
+    // The bed's shadow on the floor, under the frame and out the far side.
+    let mut sh = Mask::new(x - 10, feet - 8, 196, 22);
+    sh.add_ellipse(x as f32 + 82.0, feet as f32 + 1.0, 92.0, 6.0);
+    c.shadow(&sh, 0x05040A, 0.55);
+    let mut under = Mask::new(bx, FLOOR + 6, bw, feet - FLOOR - 4);
+    under.add_rect(bx, feet - 6, bw, 6);
+    c.shadow(&under, 0x05040A, 0.45);
+    // Headboard against the wall: a tall panel with a cap and a finial, its
+    // legs reaching the floor; a dark seam where it meets the wall.
+    c.fill(x, 116, 10, feet - 116, |px, py| frame.pick(0.42 + (px - x) as f32 * 0.025 - (py - 116) as f32 * 0.001 + (hash01(px / 2, py / 3, seed ^ 0xA1) - 0.5) * 0.12));
+    c.rect(x - 1, 112, 12, 5, frame.tone(3));
+    c.rect(x - 1, 112, 12, 1, frame.tone(4));
+    c.disc(x as f32 + 5.0, 109.0, 3.0, frame.tone(3));
+    c.rect(x + 1, 128, 8, 1, frame.tone(1));
+    c.rect(x + 1, 150, 8, 1, frame.tone(1));
+    c.rect(x - 1, 116, 1, feet - 116, 0x05040A);
     // Mattress and quilt: a patchwork of squares with soft shading.
     let quilt = [0xC8504A, 0xE8B04A, 0x4A88B8, 0x8A5AA8, 0x58A870, 0xE8E0D0];
-    let (bx, by, bw, bh) = (x + 8, 150, 150, 36);
     let mut m = Mask::new(bx, by - 4, bw, bh + 8);
     m.add_rect(bx, by, bw, bh);
     c.paint(&m, |px, py, _| {
@@ -201,30 +214,36 @@ fn bed(c: &mut Canvas, x: i32, light: Light, lamp: (f32, f32)) {
         let k = 0.78 - toward * 0.35 + fold * 0.35 + if (px - bx) % 10 == 0 || (py - by) % 9 == 0 { -0.18 } else { 0.0 };
         Some(shade(base, k.clamp(0.25, 1.1)))
     });
-    // Quilt edge highlight and a fold shadow below it.
     c.rect(bx, by, bw, 1, 0xFFE8C0);
+    // Side rail under the mattress, with the quilt's fold shadow on it.
+    c.fill(bx, by + bh, bw, 7, |px, py| frame.pick(0.5 - (py - by - bh) as f32 * 0.05 + (px - bx) as f32 * 0.0006));
+    c.rect(bx, by + bh, bw, 1, frame.tone(4));
     for px in bx..bx + bw {
-        c.tint(px, by + bh, 0x080408, 0.6);
-        c.tint(px, by + bh + 1, 0x080408, 0.4);
+        c.tint(px, by + bh + 1, 0x080408, 0.55);
+        c.tint(px, by + bh + 2, 0x080408, 0.3);
     }
-    // Pillow with a rim.
+    // Pillow resting on the mattress, with a dent shadow under it.
     let pillow = Ramp::new(&[0x6A6A8C, 0x9A9AB8, 0xC8C8DC, 0xEEEEF8, 0xFFFFFF]);
-    let mut pm = Mask::new(bx - 2, 132, 40, 26);
-    pm.add_ellipse(bx as f32 + 22.0, 146.0, 20.0, 10.0);
+    let mut dent = Mask::new(bx, by - 2, 48, 14);
+    dent.add_ellipse(bx as f32 + 24.0, by as f32 + 3.0, 22.0, 4.0);
+    c.shadow(&dent, 0x180810, 0.4);
+    let mut pm = Mask::new(bx - 2, 130, 52, 28);
+    pm.add_ellipse(bx as f32 + 24.0, 144.0, 20.0, 9.0);
     c.paint(&pm, |px, py, m| {
-        let mut t = 0.5 + (px as f32 - (bx + 22) as f32) * 0.012 * light.dx - (py - 146) as f32 * 0.02;
+        let mut t = 0.5 + (px as f32 - (bx + 24) as f32) * 0.012 * light.dx - (py - 144) as f32 * 0.02;
         if m.depth(px, py, 1, -1, 3) <= 1 {
             t += 0.25;
         }
-        Some(pillow.dither(t, px, py))
+        Some(pillow.pick(t))
     });
-    // Footboard and legs.
-    c.rect(x + 150, 144, 8, 48, frame.tone(2));
-    c.rect(x + 150, 144, 8, 1, frame.tone(4));
-    // The bed's shadow on the floor, away from the lamp.
-    let mut sh = Mask::new(x - 10, 186, 190, 18);
-    sh.add_ellipse(x as f32 + 70.0, 192.0, 90.0, 6.0);
-    c.shadow(&sh, 0x05040A, 0.55);
+    // Footboard in front of the mattress end, legs to the floor.
+    c.fill(x + 150, 140, 10, feet - 140, |px, py| frame.pick(0.62 + (px - x - 150) as f32 * 0.02 + (hash01(px / 2, py / 3, seed ^ 0xA3) - 0.5) * 0.1));
+    c.rect(x + 149, 137, 12, 4, frame.tone(3));
+    c.rect(x + 149, 137, 12, 1, frame.tone(4));
+    c.rect(x + 151, 156, 8, 1, frame.tone(1));
+    // The two feet of each end sit on the floor with a dark contact line.
+    c.rect(x, feet - 1, 10, 2, frame.tone(0));
+    c.rect(x + 150, feet - 1, 10, 2, frame.tone(0));
 }
 
 fn nightstand(c: &mut Canvas, x: i32, lamp: (f32, f32)) {
