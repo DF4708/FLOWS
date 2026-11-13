@@ -53,7 +53,7 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
 
     // The radio on the sand to the left of the towel, with its notes.
     radio(c, 128, 224, frame);
-    notes(c, 150, 190, frame, &[0xFFE066, 0xFF8AB8, 0x7AE0FF]);
+    notes(c, 150, 190, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
 
     crab(c, frame);
 }

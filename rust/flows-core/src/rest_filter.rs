@@ -69,9 +69,11 @@ fn is_truck_stop(name: &str, tags: &str) -> bool {
 /// A Buc-ee's: restrooms and a place to stretch for the rest list only. Its
 /// lots do not allow overnight parking and it has no driver showers.
 fn is_bucees(name: &str, tags: &str) -> bool {
-    if tag(tags, "amenity") != Some("fuel") {
-        return false;
-    }
+    tag(tags, "amenity") == Some("fuel") && named_bucees(name, tags)
+}
+
+/// Whether the name, brand or operator says Buc-ee's, whatever the amenity.
+fn named_bucees(name: &str, tags: &str) -> bool {
     let text = format!("{} {} {}", name, tag(tags, "brand").unwrap_or(""), tag(tags, "operator").unwrap_or(""));
     words(&text).join(" ").contains("buc ee")
 }
@@ -137,7 +139,7 @@ pub fn classify(name: &str, tags: &str) -> [f64; 3] {
             return [1.0, KIND_TRUCK_STOP, chain_note(&lower)];
         }
         // Buc-ee's lots allow no overnight parking: not truck parking.
-        Some("parking") if is_bucees(name, tags) => return drop,
+        Some("parking") if named_bucees(name, tags) => return drop,
         _ => {}
     }
     // The rest list also takes the big travel centers (Love's, Buc-ee's):

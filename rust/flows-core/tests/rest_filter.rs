@@ -11,6 +11,9 @@ fn bucees_is_a_rest_stop_only() {
     let rest = classify("Buc-ee's", BUCEES);
     assert_eq!(rest[0], 1.0);
     assert_eq!(rest[1], KIND_SERVICES);
+    // A Buc-ee's lot tagged as parking is not truck parking either.
+    let lot = classify("Buc-ee's", "amenity=parking;hgv=yes;want=parking");
+    assert_eq!(lot[0], 0.0);
     // Showers and truck parking: never (no shower, overnight parking not allowed).
     for want in ["want=shower", "want=parking"] {
         let tags = format!("{BUCEES};{want}");

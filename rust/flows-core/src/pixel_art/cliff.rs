@@ -150,7 +150,7 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     };
     vehicles::draw(c, Kind::Car, CAR_X, CAR_ROW, &st, 0, 0);
     occupants(c, CAR_X, CAR_ROW - 34, frame);
-    notes(c, CAR_X - 12, CAR_ROW - 60, frame, &[0xFFE066, 0xFF8AB8, 0x7AE0FF]);
+    notes(c, CAR_X + 50, CAR_ROW - 38, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
 }
 
 /// The grass strip's flowers and tufts, as a tile `STRIP_PERIOD` wide.
@@ -294,10 +294,13 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     c.rect(mx + 13, belt - 20, 2, 12, 0x14141A);
     // Near arm: upper arm down to an elbow on the door top, forearm resting
     // along it, the hand lifting and dropping on every beat (10 a loop).
-    let lift = if pulse > 0.9 { 4 } else if pulse > 0.4 { 2 } else { 0 };
-    c.line(mx - 3, belt - 15, mx - 9, belt - 3, 0x2A8CA8, 4);
-    c.line(mx - 9, belt - 3, mx + 1, belt - 3, skin.tone(3), 3);
-    c.rect(mx + 1, belt - 5 - lift, 5, 3, skin.tone(3));
-    c.rect(mx + 6, belt - 5 - lift, 2, 2, skin.tone(4));
+    let lift = if pulse > 0.9 { 2 } else if pulse > 0.4 { 1 } else { 0 };
+    c.line(mx + 1, belt - 17, mx - 6, belt - 5, 0x14101C, 6);
+    c.line(mx + 1, belt - 17, mx - 6, belt - 5, 0x4AB4CC, 4);
+    c.rect(mx - 7, belt - 6, 15, 5, 0x14101C);
+    c.rect(mx - 6, belt - 5, 14, 3, skin.tone(4));
+    c.rect(mx + 8, belt - 7 - lift, 6, 5, 0x14101C);
+    c.rect(mx + 8, belt - 6 - lift, 5, 3, skin.tone(4));
+    c.rect(mx + 8, belt - 4 - lift, 5, 1, skin.tone(2));
     let _ = (mix(0, 0, 0.0), fbm(0.0, 0.0, 0, 1));
 }

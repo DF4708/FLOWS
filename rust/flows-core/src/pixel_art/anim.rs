@@ -39,33 +39,39 @@ fn dot(c: &mut Canvas, x: i32, y: i32, col: Rgb, a: f32) {
     c.tint(x, y, col, a.clamp(0.0, 1.0));
 }
 
-const HEAD: [(i32, i32); 9] = [(-2, 0), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1), (-1, -1), (0, -1)];
-const FLAG: [(i32, i32); 5] = [(2, -9), (3, -8), (4, -7), (4, -6), (3, -5)];
+const HEAD: [(i32, i32); 18] = [
+    (-1, -1), (0, -1), (1, -1), (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1),
+    (-1, 2), (0, 2), (1, 2), (-2, 2), (2, 2),
+];
+const FLAG: [(i32, i32); 8] = [(4, -12), (5, -11), (6, -10), (6, -9), (6, -8), (5, -7), (4, -6), (4, -11)];
 
 /// One note (an eighth note, or two joined by a beam), drawn with a dark edge
 /// so it reads on any picture, faded by `a`.
 pub fn note(c: &mut Canvas, x: i32, y: i32, col: Rgb, double: bool, a: f32) {
     let mut cells: Vec<(i32, i32)> = HEAD.to_vec();
-    for s in 1..=9 {
-        cells.push((1, -s));
+    for s in 0..=12 {
+        cells.push((2, -s));
+        cells.push((3, -s));
     }
     if double {
         for &(dx, dy) in &HEAD {
-            cells.push((dx + 6, dy));
+            cells.push((dx + 8, dy));
         }
-        for s in 1..=9 {
-            cells.push((7, -s));
+        for s in 0..=12 {
+            cells.push((10, -s));
+            cells.push((11, -s));
         }
-        for dx in 1..=7 {
-            cells.push((dx, -9));
-            cells.push((dx, -8));
+        for dx in 2..=11 {
+            cells.push((dx, -12));
+            cells.push((dx, -11));
+            cells.push((dx, -10));
         }
     } else {
         cells.extend(FLAG);
     }
     for &(dx, dy) in &cells {
         for (ex, ey) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-            dot(c, x + dx + ex, y + dy + ey, 0x1A1020, a * 0.55);
+            dot(c, x + dx + ex, y + dy + ey, 0x14101C, a);
         }
     }
     for &(dx, dy) in &cells {
@@ -76,16 +82,16 @@ pub fn note(c: &mut Canvas, x: i32, y: i32, col: Rgb, double: bool, a: f32) {
 /// Three notes at a time, each popping in, rising about 24 pixels while it
 /// sways, and fading out over half a loop; `(x, y)` is where they start.
 pub fn notes(c: &mut Canvas, x: i32, y: i32, frame: u32, cols: &[Rgb]) {
-    let xs = [-9, 3, 13];
-    for s in 0..3u32 {
-        let age = (frame % FRAMES + FRAMES - s * 10) % FRAMES;
+    let xs = [-14, -2, 10, 22];
+    for s in 0..4u32 {
+        let age = (frame % FRAMES + FRAMES - s * 8) % FRAMES;
         if age >= 15 || cols.is_empty() {
             continue;
         }
         let u = age as f32 / 15.0;
         let pop = ((age + 1) as f32 / 3.0).min(1.0);
         let fade = (1.0 - u).powf(0.8) * pop;
-        let rise = u * 24.0;
+        let rise = u * 34.0;
         let sway = (std::f32::consts::TAU * u + s as f32 * 2.0).sin() * 3.0;
         note(
             c,

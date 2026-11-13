@@ -459,9 +459,9 @@ enum PlacesAlongRoute {
                 name: h.name, latitude: h.latitude, longitude: h.longitude,
                 detail: detail, warning: nil, icon: icon,
                 website: h.website, categoryRaw: h.categoryRaw,
-                // The "public restroom" search, or a map row in the restroom category.
-                isPublicToilet: query.lowercased().contains("restroom")
-                    || h.categoryRaw == MKPointOfInterestCategory.restroom.rawValue)
+                // A map row in the restroom category, or one named for restrooms or toilets.
+                isPublicToilet: h.categoryRaw == MKPointOfInterestCategory.restroom.rawValue
+                    || h.name.lowercased().contains("restroom") || h.name.lowercased().contains("toilet"))
         }
     }
 
