@@ -137,7 +137,6 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     c.line(tx0, ty0, tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, 0x07080E, 2);
     c.line(tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, tx1, ty1, 0x07080E, 2);
 
-    woman(c, frame);
     // The green glow of the screen over the desk and the room.
     let flick = 0.38 + 0.1 * wave(frame, 5.0, 0.0) + 0.03 * wave(frame, 7.0, 0.3);
     c.glow_solid(420.0, 156.0, 90.0, GREEN, flick * 0.7);
@@ -147,6 +146,9 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
         c.tint(x, 177, GREEN, 0.22 * flick / 0.38);
         c.tint(x, 178, GREEN, 0.14 * flick / 0.38);
     }
+    // She is drawn after the room glow so her colours come only from her own
+    // lighting (green on the side facing the screen), never a green wash.
+    woman(c, frame);
     screen(c, frame);
     let _ = u;
 }
@@ -299,16 +301,20 @@ fn sleeper(c: &mut Canvas, lift: f32) {
             c.put(x, y, shade(quilt(x, y + 4, seed), shade_k.clamp(0.4, 1.2)));
         }
     }
-    // His arm lies flat on the quilt from the shoulder, the hand resting on it.
-    for x in bx + 40..bx + 58 {
+    // His arm lies flat on the quilt: shoulder at the top edge beside the head,
+    // upper arm then forearm along the surface, the hand resting on it. Every
+    // pixel sits at or below the quilt's top line at its column.
+    for x in bx + 32..bx + 64 {
         let t = (x - x0) as f32 / (x1 - x0) as f32;
         let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp() + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp() + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
         let rise = (prof + lift * (prof / 17.0)).round() as i32;
         let top = by - rise + 1;
-        let hand = x >= bx + 54;
-        let sleeve = x < bx + 47;
-        c.rect(x, top - 3, 1, 4, if hand { 0xC89070 } else if sleeve { 0x8A8AA8 } else { 0x9A6244 });
-        c.put(x, top - 3, if hand { 0xE0A880 } else if sleeve { 0xB4B4D0 } else { 0xC68A62 });
+        let hand = x >= bx + 60;
+        let sleeve = x < bx + 44;
+        let (body, edge) = if hand { (0xC89070, 0xE0A880) } else if sleeve { (0x8A8AA8, 0xB4B4D0) } else { (0x9A6244, 0xC68A62) };
+        c.rect(x, top, 1, 4, body);
+        c.put(x, top, edge);
+        c.tint(x, top + 4, 0x08060C, 0.4);
     }
 }
 
@@ -416,9 +422,9 @@ fn woman(c: &mut Canvas, frame: u32) {
             return col;
         }
         // Far side darker, a green rim only on the front facing the screen.
-        let toward = ((x - 336) as f32 / 26.0).clamp(0.0, 1.0);
+        let toward = ((x - 336) as f32 / 28.0).clamp(0.0, 1.0).powi(2);
         let dim = mix(col, 0x0A0818, 0.3 * (1.0 - toward));
-        mix(dim, GREEN, ((0.03 + 0.3 * toward) * (flick / 0.34)).clamp(0.0, 0.34))
+        mix(dim, GREEN, ((0.03 + 0.32 * toward) * (flick / 0.34)).clamp(0.0, 0.36))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.
@@ -440,6 +446,18 @@ fn woman(c: &mut Canvas, frame: u32) {
     c.put(hx as i32 + 4, hy as i32 - 1, 0x14141A);
     c.put(hx as i32 + 7, hy as i32 + 2, lit(skin.tone(1), 364, 142));
     c.rect(hx as i32 + 2, hy as i32 + 4, 3, 1, 0xB05060);
+    // A brighter green rim on the edges that face the screen: the face's front
+    // and the chest.
+    let rim = (0.5 * (flick / 0.34)).clamp(0.0, 0.6);
+    for y in (hy as i32 - 6)..=(hy as i32 + 6) {
+        let dy = (y as f32 - hy) / 8.0;
+        let x = (hx + 7.0 * (1.0 - dy * dy).max(0.0).sqrt()).floor() as i32;
+        c.put(x, y, mix(skin.tone(2), GREEN, rim));
+    }
+    for y in 156..190 {
+        let x = 358 - (y - 156) * 6 / 40;
+        c.put(x, y, mix(0x8A72C0, GREEN, rim * 0.8));
+    }
     // Arms: each reaches from the shoulder to the keys and taps on its turn.
     let (sx, sy) = (350, 160);
     for (i, kx) in [388, 398].into_iter().enumerate() {
