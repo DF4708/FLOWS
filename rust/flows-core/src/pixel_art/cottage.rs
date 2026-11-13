@@ -138,10 +138,16 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     c.line(tx0 + 5 + (2.0 * tail) as i32, ty0 - 7, tx1, ty1, 0x07080E, 3);
 
     woman(c, frame);
-    screen(c, frame);
     // The green glow of the screen over the desk and the room.
     let flick = 0.38 + 0.1 * wave(frame, 5.0, 0.0) + 0.03 * wave(frame, 7.0, 0.3);
     c.glow_solid(420.0, 156.0, 90.0, GREEN, flick * 0.7);
+    // A soft green spill on the wall around the monitor and on the desk top.
+    c.glow_solid(420.0, 150.0, 62.0, GREEN, flick * 0.55);
+    for x in 330..460 {
+        c.tint(x, 177, GREEN, 0.22 * flick / 0.38);
+        c.tint(x, 178, GREEN, 0.14 * flick / 0.38);
+    }
+    screen(c, frame);
     let _ = u;
 }
 
@@ -396,13 +402,13 @@ fn woman(c: &mut Canvas, frame: u32) {
     // Green light as a tint, on the side facing the screen and only on the top
     // half; the colour underneath stays her own.
     let lit = move |col: u32, x: i32, y: i32| -> u32 {
-        if y >= 168 {
+        if y >= 182 {
             return col;
         }
         // Far side darker, a green rim only on the front facing the screen.
-        let toward = ((x - 340) as f32 / 24.0).clamp(0.0, 1.0);
+        let toward = ((x - 336) as f32 / 26.0).clamp(0.0, 1.0);
         let dim = mix(col, 0x0A0818, 0.3 * (1.0 - toward));
-        mix(dim, GREEN, ((0.02 + 0.17 * toward * toward) * (flick / 0.34)).clamp(0.0, 0.2))
+        mix(dim, GREEN, ((0.03 + 0.3 * toward) * (flick / 0.34)).clamp(0.0, 0.34))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.
@@ -419,7 +425,7 @@ fn woman(c: &mut Canvas, frame: u32) {
     let (hx, hy) = (357.0, 140.0);
     c.rect(354, 146, 5, 8, lit(skin.tone(2), 356, 150));
     c.ellipse(hx, hy, 7.0, 8.0, |x, y| Some(lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x, y)));
-    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, y| Some(mix(0x3A2418, 0x1A1008, 0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)))));
+    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, _y| Some(mix(0x3A2418, 0x1A1008, 0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)))));
     c.disc(hx - 8.0, hy - 5.0, 3.5, 0x2A1A10);
     c.put(hx as i32 + 4, hy as i32 - 1, 0x14141A);
     c.put(hx as i32 + 7, hy as i32 + 2, lit(skin.tone(1), 364, 142));
@@ -499,5 +505,4 @@ fn screen(c: &mut Canvas, frame: u32) {
             c.tint(xx, yy, 0x000000, 0.12);
         }
     }
-    c.glow_solid((sx + sw / 2) as f32, (sy + sh / 2) as f32, 34.0, GREEN, 0.25);
 }

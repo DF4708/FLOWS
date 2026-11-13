@@ -321,7 +321,7 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
 
     // The woman on the same front bench, just behind the driver's shoulder
     // and partly hidden by him, at the same body size.
-    let wx = cx - 13;
+    let wx = cx - 17;
     c.poly(
         &[
             ((wx - 8) as f32, belt as f32),

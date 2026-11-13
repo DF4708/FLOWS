@@ -120,11 +120,23 @@ fn couple(c: &mut Canvas, frame: u32) {
     back(c, wx, 10, wt, 0.6);
     c.rect(wx - 2, wt - 3, 5, 4, sk.tone(3));
     c.disc(wx as f32, (wt - 8) as f32, 6.0, sk.tone(3));
-    c.ellipse(wx as f32 - 0.5, (wt - 8) as f32, 7.0, 6.5, |_, _| Some(0xC88A3C));
-    for k in 0..12 {
-        let sway = (wave(frame, 2.0, k as f32 * 0.05) * 1.0).round() as i32;
-        c.rect(wx - 6 + sway, wt - 5 + k * 2, 12, 2, if k % 3 == 0 { 0xE0A850 } else { 0xC88A3C });
-    }
+    // Hair: a dark outline round a rounded crown, then a long shaded fall down
+    // her back that ends in a soft curve and sways at the tip.
+    let hair = Ramp::new(&[0x7A4A1E, 0xB87830, 0xE0A850, 0xF4CC80]);
+    c.ellipse(wx as f32, (wt - 8) as f32, 7.6, 7.2, |_, _| Some(0x6A3E18));
+    c.ellipse(wx as f32 - 0.5, (wt - 8) as f32, 6.6, 6.2, |x, y| Some(hair.dither(0.6 + (x - wx) as f32 * 0.05 - (y - wt + 8) as f32 * 0.03, x, y)));
+    let sway = (wave(frame, 2.0, 0.3) * 1.0).round() as i32;
+    let tip = wt + 8;
+    c.poly(
+        &[
+            ((wx - 5) as f32, (wt - 6) as f32),
+            ((wx + 5) as f32, (wt - 6) as f32),
+            ((wx + 3 + sway) as f32, tip as f32),
+            ((wx - 3 + sway) as f32, tip as f32),
+        ],
+        |x, y| Some(hair.dither(0.55 + (x - wx) as f32 * 0.04 + (((x - wx).rem_euclid(4) == 0) as i32 as f32) * -0.18, x, y)),
+    );
+    c.ellipse((wx + sway) as f32, tip as f32, 3.4, 1.8, |x, y| Some(hair.dither(0.45 + (x - wx) as f32 * 0.04, x, y)));
     c.rect(wx + 5, wt - 11, 2, 4, 0xFFD8A0);
     c.rect(wx - 10, wt + 8, 20, 2, 0xFF6A5A);
     c.line(wx - 7, wt + 4, wx - 4, wt + 8, 0xFF6A5A, 1);
