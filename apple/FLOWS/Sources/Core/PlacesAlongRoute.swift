@@ -41,7 +41,8 @@ enum PlaceList: Equatable, Sendable {
 
 /// Places along a planned route. MapKit answers fuel, food, hotels, tourist
 /// sights and weigh stations; Overpass answers showers, rest stops and truck
-/// parking (through the mirror ladder). Which of them lie within reach of the
+/// parking (through the mirror ladder); rest stops and truck parking also take
+/// the rows of the federal Truck Stop Parking survey (FederalTruckParking). Which of them lie within reach of the
 /// road, how far off and how far along, is decided in
 /// rust/flows-core/src/places_along.rs; what a rest stop or parking element
 /// must be to be offered is in rust/flows-core/src/rest_filter.rs.
@@ -217,6 +218,7 @@ enum PlacesAlongRoute {
         let tags: String
         let lat: Double
         let lon: Double
+        let detail: String?
     }
 
     private static func overpassCandidates(_ kind: PlaceKind, flat: [Double]) async -> [Candidate]? {
@@ -261,7 +263,31 @@ enum PlacesAlongRoute {
             guard let lat, let lon else { continue }
             let joined = tags.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
                 .joined(separator: ";")
-            rows.append(Row(name: tags["name"] ?? "", tags: joined, lat: lat, lon: lon))
+            rows.append(Row(name: tags["name"] ?? "", tags: joined, lat: lat, lon: lon, detail: nil))
+        }
+        // The federal survey adds its public rest areas to rest stops and
+        // truck parking; each row says "Check that it is open" (rest_filter.rs).
+        if kind == .rest || kind == .truckParking {
+            let lats = stride(from: 0, to: flat.count, by: 2).map { flat[$0] }
+            let lons = stride(from: 1, to: flat.count, by: 2).map { flat[$0] }
+            if let south = lats.min(), let north = lats.max(), let west = lons.min(), let east = lons.max() {
+                let margin = 0.2
+                let mapped = rows
+                for s in FederalTruckParking.within(
+                    minLatitude: south - margin, maxLatitude: north + margin,
+                    minLongitude: west - margin, maxLongitude: east + margin)
+                {
+                    // The same place already found on the map (within about 200 m) is not listed twice.
+                    if mapped.contains(where: { abs($0.lat - s.latitude) < 0.002 && abs($0.lon - s.longitude) < 0.002 })
+                    {
+                        continue
+                    }
+                    rows.append(
+                        Row(
+                            name: s.name, tags: "source=federal", lat: s.latitude, lon: s.longitude,
+                            detail: s.detail.isEmpty ? nil : s.detail))
+                }
+            }
         }
         guard !rows.isEmpty else { return [] }
         let names = RustTextColumn(rows.map(\.name))
@@ -301,7 +327,7 @@ enum PlacesAlongRoute {
                 Candidate(
                     name: row.name.isEmpty ? fallback : row.name,
                     latitude: row.lat, longitude: row.lon,
-                    detail: nil, warning: warning, icon: icon))
+                    detail: row.detail, warning: warning, icon: icon))
         }
         return out
     }
