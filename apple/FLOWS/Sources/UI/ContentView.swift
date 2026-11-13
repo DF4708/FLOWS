@@ -23,6 +23,8 @@ extension BadgeClustering.Item where Kind == HazardKind {
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    /// Places a Food search found: drawn as green stars (D-Q).
+    @ObservedObject private var foodStars = FoodSearchStars.shared
     /// The walkthrough's "seen" flag (`Onboarding.seen`), watched so that
     /// "Redo Walkthrough" brings the walkthrough back at once.
     @AppStorage("flows.onboarding.seen") private var walkthroughSeen = false
@@ -1953,6 +1955,16 @@ struct ContentView: View {
                 coordinate: ranked.item.placemark.coordinate
             ) {
                 poiPin(ranked)
+            }
+        }
+
+        ForEach(foodStars.places) { place in
+            Annotation(place.name, coordinate: place.coordinate) {
+                Image(systemName: "star.fill")
+                    .scaledFont(size: 18, weight: .bold)
+                    .foregroundStyle(Theme.riskGreen)
+                    .shadow(radius: 2)
+                    .accessibilityLabel("Food: \(place.name)")
             }
         }
     }

@@ -46,18 +46,46 @@ struct FoodSearchBlock: View {
     @EnvironmentObject private var model: AppModel
     let route: PlannedRoute
     @State private var text = ""
+    /// The words last sent to look along the road.
+    @State private var asked = ""
+    @State private var listening = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search food on this road", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .scaledFont(.caption)
-            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            HStack(spacing: 6) {
+                TextField("Search food on this road", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .scaledFont(.caption)
+                    .onSubmit { asked = text.trimmingCharacters(in: .whitespaces) }
+                    .onChange(of: text) { _, new in
+                        if new.trimmingCharacters(in: .whitespaces).isEmpty { asked = "" }
+                    }
+                #if os(iOS)
+                    Button {
+                        guard !listening else { return }
+                        listening = true
+                        VoiceReply.shared.listenForDictation { transcript in
+                            listening = false
+                            guard let transcript, !transcript.isEmpty else { return }
+                            text = transcript
+                            asked = transcript.trimmingCharacters(in: .whitespaces)
+                        }
+                    } label: {
+                        Image(systemName: listening ? "mic.fill" : "mic")
+                            .foregroundStyle(listening ? Theme.cta : Color.secondary)
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Say what to eat")
+                #endif
+            }
+            if asked.isEmpty {
                 CuisineButtons { category in
-                    Task { await model.poi.chooseFood(category, aheadOf: model.effectivePosition) }
+                    text = category.rawValue
+                    asked = category.rawValue
                 }
             }
-            PlaceListView(kind: .food, route: route, filter: text)
+            PlaceListView(kind: .food, route: route, search: asked)
         }
     }
 }

@@ -2171,7 +2171,7 @@ struct RouteChoicesView: View {
                     TripOptionsGrid(
                         route: model.routeChoices.first { $0.id == stage.routeID })
                     // Room under the list for the GO button.
-                    Color.clear.frame(height: GoButton.size(golden) + 16)
+                    Color.clear.frame(height: GoButton.size(golden) + golden.padCard * 2 + 16)
                 }
             } else {
                 ScrollView {

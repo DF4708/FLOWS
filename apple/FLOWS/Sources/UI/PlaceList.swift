@@ -12,17 +12,29 @@ import SwiftUI
 /// The places along the chosen road for one Trip Options button (P7, P12,
 /// W12). It asks once for each (kind, road, refresh) and keeps the answer,
 /// so moving the map never reloads it. Nothing here reads the camera.
+/// The places a Food search found, kept for the map to draw as green stars
+/// (D-Q). Cleared when the list goes away.
+@MainActor
+final class FoodSearchStars: ObservableObject {
+    static let shared = FoodSearchStars()
+    @Published var places: [AlongPlace] = []
+}
+
 struct PlaceListView: View {
     @EnvironmentObject private var model: AppModel
     let kind: PlaceKind
     let route: PlannedRoute
     /// Words that must be in a name (Food search); empty shows all.
     var filter = ""
+    /// Food search (D-Q): words looked for along the whole road. Empty shows
+    /// the kind's usual list.
+    var search = ""
 
     private struct Key: Hashable {
         let kind: PlaceKind
         let routeID: UUID
         let refresh: Int
+        let search: String
     }
 
     @State private var list: PlaceList?
@@ -42,10 +54,18 @@ struct PlaceListView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.fill(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .task(id: Key(kind: kind, routeID: route.id, refresh: refresh)) {
+        .task(id: Key(kind: kind, routeID: route.id, refresh: refresh, search: search)) {
             list = nil
-            list = await PlacesAlongRoute.list(kind, route: route, refresh: refresh > 0)
+            if search.isEmpty {
+                list = await PlacesAlongRoute.list(kind, route: route, refresh: refresh > 0)
+            } else {
+                FoodSearchStars.shared.places = []
+                let found = await PlacesAlongRoute.search(search, route: route)
+                list = found
+                if case .ready(let places) = found { FoodSearchStars.shared.places = places }
+            }
         }
+        .onDisappear { if !search.isEmpty { FoodSearchStars.shared.places = [] } }
     }
 
     @ViewBuilder private var content: some View {
@@ -60,7 +80,7 @@ struct PlaceListView: View {
                 ForEach(shown(places)) { place in row(place) }
             }
         case .empty(let why)?:
-            emptyState("\(why).")
+            emptyState(search.isEmpty ? "\(why)." : "No \(search) on this road")
         case .failed(let why)?:
             emptyState(why)
         }
