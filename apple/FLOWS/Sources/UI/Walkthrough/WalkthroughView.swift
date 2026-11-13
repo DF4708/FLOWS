@@ -19,6 +19,7 @@ struct WalkthroughView: View {
     @State private var state = WalkthroughState(draft: Self.startingDraft())
     @State private var textTouched = false
     @State private var cardHeight: CGFloat = 0
+    @State private var picture: PixelScenes.Picture?
 
     /// A redo starts from what the last run saved.
     private static func startingDraft() -> WalkthroughDraft {
@@ -42,7 +43,7 @@ struct WalkthroughView: View {
         GeometryReader { _ in
             ZStack {
                 // The picture covers the whole window, whatever its size.
-                PixelSceneView(scene: scene, lift: lift)
+                PixelSceneView(picture: picture, clearBottom: clearBottom)
                     .ignoresSafeArea()
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -69,28 +70,49 @@ struct WalkthroughView: View {
                 radio.start(station)
             }
         }
+        .onAppear { redraw() }
+        .onChange(of: SceneKey(scene: scene, picks: picks)) { redraw() }
         .onDisappear { radio.stop() }
     }
 
     // MARK: - Picture
 
-    /// The road scene keeps its car above the card, whatever the window size.
-    private var lift: PixelLift? {
-        guard state.page == .welcome, cardHeight > 0 else { return nil }
-        // The card's own top padding and bottom gap, and a little air.
-        return PixelLift(
-            focusRow: CliffRoadScene.carBottomRow,
-            clearBottom: cardHeight + 4 + 10)
+    /// The seed for every scene (one fixed picture per page and pick).
+    private static let sceneSeed = 7
+
+    /// The card's own top padding and bottom gap, and a little air.
+    private var clearBottom: CGFloat { cardHeight > 0 ? cardHeight + 4 + 10 : 0 }
+
+    private var scene: PixelScenes.Scene {
+        switch state.page {
+        case .welcome: .cliffRoad
+        case .settings: .beach
+        case .vehicle: .garage
+        case .personal: .cottage
+        }
     }
 
-    private var scene: any PixelScene {
-        switch state.page {
-        case .welcome: CliffRoadScene()
-        case .settings: BeachScene()
-        case .vehicle:
-            GarageScene(tint: state.draft.vehicleColourRaw.map { PixelTint(rgb: Self.paint($0)) })
-        case .personal: CottageScene()
+    /// The garage picks from the draft, so changing one redraws the garage.
+    private var picks: PixelScenes.Picks {
+        guard state.page == .vehicle else { return PixelScenes.Picks() }
+        let draft = state.draft
+        var picks = PixelScenes.Picks()
+        picks.shape = draft.vehicleShapeRaw.flatMap { raw in
+            VehicleShape.allCases.firstIndex { $0.rawValue == raw }
         }
+        picks.colour = draft.vehicleColourRaw.map { Int(Self.paint($0)) }
+        picks.fuel = FuelType(rawValue: draft.fuelType).flatMap { FuelType.allCases.firstIndex(of: $0) }
+        if draft.tireSensorBluetooth { picks.extras |= PixelScenes.Picks.tireSensor }
+        return picks
+    }
+
+    private struct SceneKey: Equatable {
+        let scene: PixelScenes.Scene
+        let picks: PixelScenes.Picks
+    }
+
+    private func redraw() {
+        picture = PixelScenes.render(scene, seed: Self.sceneSeed, picks: picks)
     }
 
     /// The garage car's body colour for each map colour name.
