@@ -2648,7 +2648,8 @@ final class AppModel: ObservableObject {
     /// which step never returned.
     func plan(
         from: CLLocationCoordinate2D, fromName: String,
-        to: CLLocationCoordinate2D, toName: String
+        to: CLLocationCoordinate2D, toName: String,
+        via: (coordinate: CLLocationCoordinate2D, name: String)? = nil
     ) async throws -> [PlannedRoute] {
         // Cache warmer at the ONE choke point every planning path passes
         // through — planner submit, favorite tap, the walk↔drive replan, and
@@ -2672,6 +2673,16 @@ final class AppModel: ObservableObject {
         // NEW destination — a later filter toggle then appended routes to the
         // wrong destination into the visible list.
         var varietyNotice: String?
+        // A stop asked for on the way: the roads go through it (head and tail).
+        if let via, !walking {
+            let joined = try await router.planVia(
+                from: from, fromName: fromName, via: via.coordinate, to: to, toName: toName)
+            try superseded()
+            plannerNotice = nil
+            lastPlanEndpoints = (from, fromName, to, toName)
+            recents.record(name: toName, coordinate: to)
+            return joined
+        }
         var routes = try await router.planRoutes(
             from: from, fromName: fromName, to: to, toName: toName,
             includeTollFree: routeFilters.contains(.noTolls),

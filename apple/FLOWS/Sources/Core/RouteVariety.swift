@@ -237,4 +237,42 @@ extension RouteService {
         joined.tail = rest
         return joined
     }
+
+    /// A stop the driver asked for on the way: the road to it and the road on
+    /// from it, each asked with alternates, then joined pair by pair (best
+    /// with best, up to three roads) as head and tail. Throws when either
+    /// half has no road, so a stop with no road to it never plans silently
+    /// without it.
+    func planVia(
+        from: CLLocationCoordinate2D, fromName: String,
+        via: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toName: String
+    ) async throws -> [PlannedRoute] {
+        isPlanning = true
+        defer { isPlanning = false }
+        @Sendable func request(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D)
+            -> MKDirections.Request
+        {
+            let r = MKDirections.Request()
+            r.source = MKMapItem(placemark: MKPlacemark(coordinate: a))
+            r.destination = MKMapItem(placemark: MKPlacemark(coordinate: b))
+            r.transportType = .automobile
+            r.requestsAlternateRoutes = true
+            r.departureDate = Date()
+            return r
+        }
+        async let first = Self.calculate(
+            { request(from, via) }, seconds: Deadline.otherDirectionsSeconds)
+        async let second = Self.calculate(
+            { request(via, to) }, seconds: Deadline.otherDirectionsSeconds)
+        guard let heads = await first, let rests = await second else { throw RouteError.tookTooLong }
+        let pairs = min(heads.count, rests.count, RouteVariety.want)
+        guard pairs > 0 else { throw RouteError.noRoute }
+        return (0..<pairs).map { i in
+            var joined = PlannedRoute(
+                route: heads[i].route, sourceName: fromName, destinationName: toName,
+                planKind: .standard)
+            joined.tail = rests[i]
+            return joined
+        }
+    }
 }

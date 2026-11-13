@@ -67,8 +67,10 @@ final class PlanRun: ObservableObject {
     }
 
     /// Plan `from` to `to`. A run already going is not started twice.
-    /// Stops on the way (`via`) are looked up so a bad name fails here, and
-    /// are added once the trip is planned.
+    /// The first stop on the way (`via`) is looked up and the roads are
+    /// planned through it (head and tail); a bad name or a stop with no road
+    /// fails here. FLOWS plans one stop on the way, so any more are named in
+    /// the notice, never dropped without a word.
     static func run(
         from: PlannerEndpoint, to: PlannerEndpoint, via: [PlannerEndpoint] = []
     ) async -> PlanOutcome {
@@ -112,13 +114,28 @@ final class PlanRun: ObservableObject {
             let start = try await resolve(model: model, from)
             FlowsDiag.log(.info, "plan", "run: start resolved, resolving destination")
             let end = try await resolve(model: model, to)
-            for stop in via { _ = try await resolve(model: model, stop) }
+            var stop: (coordinate: CLLocationCoordinate2D, name: String)?
+            if let first = via.first {
+                guard !model.walkingMode else {
+                    return .failed("A stop on the way is planned for driving. Switch to driving and try again.")
+                }
+                let (point, name) = try await resolve(model: model, first)
+                stop = (point, name)
+            }
+            // Every extra stop is looked up too, so a bad name fails here.
+            var unplanned: [String] = []
+            for extra in via.dropFirst() { unplanned.append(try await resolve(model: model, extra).1) }
             FlowsDiag.log(.info, "plan", "run: destination resolved, routing")
             let routes = try await model.plan(
-                from: start.0, fromName: start.1, to: end.0, toName: end.1)
+                from: start.0, fromName: start.1, to: end.0, toName: end.1, via: stop)
             if Task.isCancelled { return nil }
             FlowsDiag.log(.info, "plan", "run: routed \(routes.count)")
-            let notice = model.plannerNotice
+            var notice = model.plannerNotice
+            if !unplanned.isEmpty {
+                let more = "FLOWS plans one stop on the way. Not on this route: "
+                    + unplanned.joined(separator: ", ") + ". Add them from the route screen."
+                notice = [notice, more].compactMap { $0 }.joined(separator: " ")
+            }
             return .routes(routes, notice)
         } catch is CancellationError {
             return nil
