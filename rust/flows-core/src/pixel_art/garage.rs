@@ -126,8 +126,8 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
         }
     }
 
-    radio(c, 22, TABLE_TOP, frame);
-    notes(c, 43, TABLE_TOP - 34, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
+    radio(c, 62, TABLE_TOP, frame);
+    notes(c, 83, TABLE_TOP - 34, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
 
     // The mechanic's arm: shoulder at the edge of his chest, forearm turning a
     // wrench up under the car's floor.

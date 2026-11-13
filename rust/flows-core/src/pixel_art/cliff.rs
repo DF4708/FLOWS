@@ -386,5 +386,4 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     c.rect(mx - 5, belt - 3, 13, 1, skin.tone(1));
     c.rect(mx + 8, belt - 7 - lift, 5, 4, skin.tone(3));
     c.rect(mx + 9, belt - 3 - lift, 4, 1, skin.tone(1));
-    let _ = (mix(0, 0, 0.0), fbm(0.0, 0.0, 0, 1));
 }

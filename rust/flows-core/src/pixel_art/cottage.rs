@@ -131,11 +131,11 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     // The cat on the sill, its tail swishing.
     cat(c);
     let tail = wave(frame, 2.0, 0.0);
-    let (tx0, ty0) = (266, 134);
-    let tx1 = tx0 + 6 + (4.0 * tail) as i32;
-    let ty1 = ty0 - 14;
-    c.line(tx0, ty0, tx0 + 5 + (2.0 * tail) as i32, ty0 - 7, 0x07080E, 3);
-    c.line(tx0 + 5 + (2.0 * tail) as i32, ty0 - 7, tx1, ty1, 0x07080E, 3);
+    let (tx0, ty0) = (262, 134);
+    let tx1 = tx0 + 3 + (2.0 * tail) as i32;
+    let ty1 = ty0 - 8;
+    c.line(tx0, ty0, tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, 0x07080E, 2);
+    c.line(tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, tx1, ty1, 0x07080E, 2);
 
     woman(c, frame);
     // The green glow of the screen over the desk and the room.
@@ -143,7 +143,7 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     c.glow_solid(420.0, 156.0, 90.0, GREEN, flick * 0.7);
     // A soft green spill on the wall around the monitor and on the desk top.
     c.glow_solid(420.0, 150.0, 62.0, GREEN, flick * 0.55);
-    for x in 330..460 {
+    for x in 362..460 {
         c.tint(x, 177, GREEN, 0.22 * flick / 0.38);
         c.tint(x, 178, GREEN, 0.14 * flick / 0.38);
     }
@@ -300,10 +300,16 @@ fn sleeper(c: &mut Canvas, lift: f32) {
         }
     }
     // His arm lies flat on the quilt from the shoulder, the hand resting on it.
-    let l = lift.round() as i32;
-    c.line(bx + 41, by - 16 - l, bx + 52, by - 12 - l, 0x7A4A36, 3);
-    c.line(bx + 41, by - 17 - l, bx + 52, by - 13 - l, 0xA87050, 2);
-    c.rect(bx + 52, by - 14 - l, 4, 3, 0xC89070);
+    for x in bx + 40..bx + 58 {
+        let t = (x - x0) as f32 / (x1 - x0) as f32;
+        let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp() + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp() + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
+        let rise = (prof + lift * (prof / 17.0)).round() as i32;
+        let top = by - rise + 1;
+        let hand = x >= bx + 54;
+        let sleeve = x < bx + 47;
+        c.rect(x, top - 3, 1, 4, if hand { 0xC89070 } else if sleeve { 0x8A8AA8 } else { 0x9A6244 });
+        c.put(x, top - 3, if hand { 0xE0A880 } else if sleeve { 0xB4B4D0 } else { 0xC68A62 });
+    }
 }
 
 /// A dog curled at the foot of the bed, breathing twice a loop.
@@ -311,11 +317,15 @@ fn dog(c: &mut Canvas, breath: f32) {
     let fur = Ramp::new(&[0x4A2E1A, 0x7A5030, 0xA87848, 0xD0A06A]);
     let (cx, cy) = (150.0, 150.0 - 0.8 * breath);
     c.ellipse(cx, cy, 15.0, 6.0 + 0.5 * breath, |x, y| Some(fur.pick(0.65 - (y as f32 - cy) * 0.07 + (x as f32 - cx) * 0.005)));
-    c.ellipse(cx + 14.0, cy + 1.0, 6.0, 5.0, |x, y| Some(fur.pick(0.7 - (y as f32 - cy) * 0.05 - (x as f32 - cx - 14.0) * 0.01)));
-    c.ellipse(cx + 12.0, cy - 4.0, 2.5, 4.0, |_, _| Some(fur.tone(1)));
-    c.put(cx as i32 + 17, cy as i32 + 3, 0x14100E);
-    c.put(cx as i32 + 15, cy as i32, 0x14100E);
-    c.line(cx as i32 - 14, cy as i32 + 2, cx as i32 - 19, cy as i32 + 5, fur.tone(2), 2);
+    c.ellipse(cx + 14.0, cy + 1.0, 5.5, 5.0, |x, y| Some(fur.pick(0.7 - (y as f32 - cy) * 0.05 - (x as f32 - cx - 14.0) * 0.01)));
+    // A long muzzle with a dark nose, and a floppy ear hanging beside the cheek.
+    c.ellipse(cx + 20.0, cy + 3.0, 5.0, 2.8, |_, _| Some(fur.tone(3)));
+    c.rect(cx as i32 + 23, cy as i32 + 2, 3, 2, 0x14100E);
+    c.ellipse(cx + 12.0, cy + 3.0, 2.5, 4.5, |_, _| Some(fur.tone(0)));
+    c.put(cx as i32 + 17, cy as i32, 0x14100E);
+    // A tail lifted off the quilt behind him.
+    c.line(cx as i32 - 14, cy as i32 + 1, cx as i32 - 20, cy as i32 - 3, fur.tone(2), 2);
+    c.rect(cx as i32 - 21, cy as i32 - 4, 2, 2, fur.tone(3));
 }
 
 fn nightstand(c: &mut Canvas, x: i32) {
@@ -345,13 +355,13 @@ fn nightstand(c: &mut Canvas, x: i32) {
 fn desk(c: &mut Canvas) {
     let wood = Ramp::new(&[0x0C0808, 0x1C120C, 0x32241A, 0x4E3824, 0x6E5030]);
     // Legs and a drawer unit, then the top.
-    c.rect(322, DESK_TOP, 8, 54, wood.tone(1));
+    c.rect(384, DESK_TOP, 8, 54, wood.tone(1));
     c.rect(458, DESK_TOP, 8, 54, wood.tone(1));
     c.rect(430, DESK_TOP + 5, 28, 40, wood.tone(2));
     c.rect(432, DESK_TOP + 9, 24, 14, wood.tone(1));
     c.rect(440, DESK_TOP + 14, 8, 2, 0xC8A060);
-    c.rect(318, DESK_TOP, 152, 5, wood.tone(3));
-    c.rect(318, DESK_TOP, 152, 1, wood.tone(4));
+    c.rect(362, DESK_TOP, 108, 5, wood.tone(3));
+    c.rect(362, DESK_TOP, 108, 1, wood.tone(4));
     // The CRT: a beige case, a dark bezel, a neck and a keyboard.
     let case = Ramp::new(&[0x6A5E44, 0x948762, 0xB8AA84, 0xD8CCA4]);
     c.fill(392, 136, 56, 42, |px, py| case.dither(0.7 - (py - 136) as f32 * 0.01 - (px - 392) as f32 * 0.004, px, py));
@@ -365,8 +375,8 @@ fn desk(c: &mut Canvas) {
         c.rect(383 + k * 4, 174, 3, 1, key.tone(2));
     }
     // A mug and a stack of papers.
-    c.rect(340, DESK_TOP - 8, 7, 8, 0xE8E0D0);
-    c.rect(347, DESK_TOP - 6, 2, 4, 0xE8E0D0);
+    c.rect(368, DESK_TOP - 8, 7, 8, 0xE8E0D0);
+    c.rect(375, DESK_TOP - 6, 2, 4, 0xE8E0D0);
     c.rect(452, DESK_TOP - 4, 14, 4, 0xE8E0C8);
 }
 
@@ -385,10 +395,10 @@ fn cat(c: &mut Canvas) {
     // moon; a thin moon-lit rim on the side that faces it.
     let ink = 0x07080E;
     let mut m = Mask::new(240, 78, 40, 62);
-    m.add_ellipse(257.0, 122.0, 11.0, 14.0);
-    m.add_ellipse(257.0, 102.0, 8.0, 8.0);
-    m.add_poly(&[(249.0, 99.0), (250.0, 86.0), (256.0, 96.0)]);
-    m.add_poly(&[(258.0, 96.0), (264.0, 86.0), (265.0, 99.0)]);
+    m.add_ellipse(257.0, 129.0, 6.0, 7.0);
+    m.add_ellipse(257.0, 120.0, 4.5, 4.5);
+    m.add_poly(&[(253.0, 118.0), (253.0, 111.0), (257.0, 116.0)]);
+    m.add_poly(&[(257.0, 116.0), (261.0, 111.0), (261.0, 118.0)]);
     c.paint(&m, |x, y, m| {
         let rim = (!m.inside(x + 1, y) || !m.inside(x, y - 1)) && x >= 255;
         Some(if rim { 0x8CA4E0 } else { ink })
@@ -412,9 +422,9 @@ fn woman(c: &mut Canvas, frame: u32) {
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.
-    c.line(346, 196, 366, 194, lit(0x2A2A4A, 366, 194), 7);
-    c.line(366, 196, 368, 226, lit(0x2A2A4A, 366, 210), 5);
-    c.rect(364, 226, 10, 4, 0x1A1218);
+    c.line(346, 196, 372, 194, lit(0x2A2A4A, 366, 194), 7);
+    c.line(372, 196, 373, 226, lit(0x2A2A4A, 366, 210), 5);
+    c.rect(369, 226, 10, 4, 0x1A1218);
     // Torso, leaning a little to the keys.
     let torso = [(334.0, 196.0), (352.0, 196.0), (358.0, 156.0), (344.0, 150.0)];
     c.poly(&torso, |x, y| {
