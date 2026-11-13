@@ -3818,6 +3818,41 @@ struct WelcomeCard: View {
 }
 
 struct SettingsSheet: View {
+    /// Kept out of the long Settings body so the type checker reads it as
+    /// plain strings.
+    private static let musicHelp: String =
+        "The little player in the drive bar uses this app. AM/FM radio plays right "
+        + "here in FLOWS, no account needed. Apple Music plays here too, and so does "
+        + "Spotify: on a Mac right away, on iPhone once a Spotify token is added under "
+        + "\u{201C}Keys for extra info\u{201D}. No other music service lets outside apps "
+        + "control it, so the rest open in their own app. The same rule drives the "
+        + "Siri and CarPlay buttons."
+
+    private var appearanceHelp: String {
+        if model.appearanceOverride == nil {
+            let sun: String =
+                "Bright by day and dark by night, on the sunset and sunrise where you are, "
+                + "not on a set hour. Dusk in Miami in June and dusk in Fairbanks in "
+                + "December are hours apart."
+            return sun
+        }
+        return "Pinned. Pick \"Follow the sun\" to have it change on its own at dusk and dawn."
+    }
+
+    private var scannerHelp: String {
+        let source: String =
+            model.scanner.available
+            ? ", and from the police and fire radio set up for this device."
+            : "."
+        let head: String =
+            "Police calls show on the map as small blue police icons, red for medical, "
+            + "orange for fire, near you and along your route, and fade out over time. "
+            + "A gun, a robbery or a fire within about a mile is also said out loud. "
+            + "They come from the 911 lists cities publish for free (San Francisco "
+            + "police and Seattle fire so far, a few minutes behind)"
+        return head + source + " Treat them as a heads-up, not a fact."
+    }
+
     /// Body shape for the map marker — "Match my vehicle" reads it from the
     /// make, model and weight already on file.
     private var vehicleShapePicker: some View {
@@ -4183,6 +4218,711 @@ struct SettingsSheet: View {
             : "\((meters / 1609.344).fixed(1)) mi up"
     }
 
+    private var settingsPart1: some View {
+        Group {
+            Divider()
+            Text("Music")
+                .scaledFont(size: 14, weight: .semibold)
+            Picker("Music app", selection: $model.musicProvider) {
+                ForEach(MusicProvider.allCases) { provider in
+                    Label(provider.displayName, systemImage: provider.symbol)
+                        .tag(provider)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(Theme.riskGreen)
+            Text(Self.musicHelp)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Police and fire calls on the map")
+                .scaledFont(size: 14, weight: .semibold)
+            Toggle(
+                "Show calls heard nearby",
+                isOn: Binding(
+                    get: { model.scanner.enabled },
+                    set: { model.scanner.enabled = $0 })
+            )
+            .scaledFont(.caption)
+            Text(scannerHelp)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(
+                [model.openDispatch.status, model.scanner.status].compactMap { $0 },
+                id: \.self
+            ) { status in
+                Text(status).scaledFont(.caption2).foregroundStyle(.secondary)
+            }
+
+            Divider()
+            Text("Your vehicle on the map")
+                .scaledFont(size: 14, weight: .semibold)
+            vehicleShapeRow
+            vehicleColorRow
+            Text(
+                "The marker is drawn from the angle the camera is looking "
+                    + "from — the roof flat on the map, the back when following "
+                    + "behind. Shape starts from the vehicle you entered."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Screen light")
+                .scaledFont(size: 14, weight: .semibold)
+            Picker(
+                "Screen light",
+                selection: Binding(
+                    get: { model.appearanceOverride },
+                    set: { model.appearanceOverride = $0 })
+            ) {
+                Text("Follow the sun").tag(Bool?.none)
+                Text("Always light").tag(Bool?.some(false))
+                Text("Always dark").tag(Bool?.some(true))
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            Text(appearanceHelp)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Vehicle limits")
+                .scaledFont(size: 14, weight: .semibold)
+            HStack {
+                Text("Height " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet))
+                    .scaledFont(.caption)
+                    .frame(width: 90, alignment: .leading)
+                Slider(
+                    value: $model.vehicleHeightFeet,
+                    in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
+            }
+            HStack {
+                Text(String("Max grade \(model.maxGradeDegrees.fixed(1))°"))
+                    .scaledFont(.caption)
+                    .frame(width: 90, alignment: .leading)
+                Slider(value: $model.maxGradeDegrees, in: 2...15, step: 0.5)
+            }
+            HStack(spacing: 8) {
+                Text(
+                    "Preset from your vehicle — the slope where you'd really "
+                        + "want the parking brake. Towing or a heavy rig lowers it. "
+                        + "Move the slider to pick your own."
+                )
+                .scaledFont(.caption2)
+                .foregroundStyle(.secondary)
+                Button("Use my vehicle's number") {
+                    model.applyVehicleMaxGradeDefault(force: true)
+                }
+                .buttonStyle(.plain)
+                .scaledFont(.caption2, weight: .bold)
+                .foregroundStyle(.blue)
+                .fixedSize()
+            }
+
+        }
+    }
+
+    private var settingsPart2: some View {
+        Group {
+            Divider()
+            Text("Notifications")
+                .scaledFont(size: 14, weight: .semibold)
+            Toggle(isOn: $model.notifyImminent) {
+                Text("Storm and emergency warnings just ahead").scaledFont(.caption)
+            }
+            Toggle(isOn: $model.notifyEscalation) {
+                Text("Warn me when my route gets riskier").scaledFont(.caption)
+            }
+            Toggle(isOn: $model.voiceAlerts) {
+                Text(
+                    "Speak alerts and faster-route offers out loud "
+                        + "(answer with a plain yes or no)"
+                ).scaledFont(.caption)
+            }
+            Toggle(isOn: $model.speakTurns) {
+                Text("Turn-by-turn voice directions").scaledFont(.caption)
+            }
+            Toggle(isOn: $model.notifyFuel) {
+                Text("Remind me when to get fuel").scaledFont(.caption)
+            }
+            Toggle(isOn: $model.crashDetectionEnabled) {
+                Text("Ask if I'm OK after a crash (iPhone)").scaledFont(.caption)
+            }
+            Toggle(isOn: $model.radioAutoSwitch) {
+                // Named as the drive bar names the radio; only weather
+                // stations move — AM/FM music stays on its station.
+                Text(
+                    "\(model.truckerUI ? "Trucker" : "Emergency") radio switches to the "
+                        + "nearest weather station as you drive"
+                ).scaledFont(.caption)
+            }
+            // Part of the fuel reminders: with those off it asks nothing,
+            // so it greys out rather than show an ON that does nothing.
+            Toggle(isOn: $model.refuelCheckInsEnabled) {
+                Text("After I stop at a gas station, ask if I filled up")
+                    .scaledFont(.caption)
+            }
+            .disabled(!model.notifyFuel)
+            // Last in the section, with what turning it off does right under
+            // it (owner, 2026-10-01).
+            Toggle(isOn: $model.notifyTraffic) {
+                Text("Show traffic jams and road work").scaledFont(.caption)
+            }
+            Text(
+                "Off hides them, and FLOWS stops asking about faster roads. "
+                    + "It still takes a faster road on its own when it is just "
+                    + "as safe."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            voiceSection
+
+            Divider()
+            Text("Text size")
+                .scaledFont(size: 14, weight: .semibold)
+            HStack(spacing: 10) {
+                Text("A").scaledFont(size: 12, weight: .semibold)
+                Slider(
+                    value: Binding(
+                        get: {
+                            Double(
+                                model.textSizeIndex >= 0
+                                    ? min(model.textSizeIndex, model.textSizeMaxIndex)
+                                    : min(
+                                        TextScale.index(of: systemTypeSize),
+                                        model.textSizeMaxIndex))
+                        },
+                        set: { model.textSizeIndex = Int($0.rounded()) }),
+                    in: 0...Double(max(model.textSizeMaxIndex, 1)),
+                    step: 1
+                )
+                .accessibilityLabel("Text size")
+                Text("A").scaledFont(size: 22, weight: .semibold)
+            }
+            if model.textSizeIndex >= 0 {
+                Button("Match the phone's text size") { model.textSizeIndex = -1 }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+                    .scaledFont(.caption, weight: .bold)
+            }
+            Text(
+                "Bigger or smaller words, your pick. The top end is capped "
+                    + "to this screen's size, so words never warp or fall off "
+                    + "the edge. Until you move the slider, FLOWS follows the "
+                    + "phone's own text-size setting."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Accessibility")
+                .scaledFont(size: 14, weight: .semibold)
+            Toggle(isOn: $model.wordFindingHelp) {
+                Text("Word-finding help (stays on the phone)").scaledFont(.caption)
+            }
+            Text(
+                "When FLOWS asks you a question out loud (which stop, which "
+                    + "station) and can't make out your answer, the phone's own "
+                    + "helper matches your words to the choices — \"the one with "
+                    + "the tacos\" finds Taco Bell. Nothing you say leaves the "
+                    + "phone. Needs Apple Intelligence; off or unsupported, FLOWS "
+                    + "just asks again."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+            // Whether it works HERE, and a way to see it work: it only ever
+            // acts inside a spoken question, so there was nothing to check.
+            HStack(spacing: 8) {
+                Text(IntentClarifier.statusText)
+                    .scaledFont(.caption2, weight: .semibold)
+                Spacer(minLength: 4)
+                Button(wordFindingTrying ? "Trying…" : "Try it") {
+                    wordFindingTrying = true
+                    Task {
+                        let options = ["Starbucks", "Taco Bell", "Shell"]
+                        let pick = await IntentClarifier.pick(
+                            reply: "the one with the tacos",
+                            options: options)
+                        wordFindingTrying = false
+                        wordFindingResult =
+                            pick.map {
+                                "\"The one with the tacos\" → \(options[$0]). It's working."
+                            } ?? "It couldn't pick one here, so FLOWS would ask again."
+                    }
+                }
+                .buttonStyle(.plain)
+                .scaledFont(.caption, weight: .bold)
+                .foregroundStyle(.blue)
+                .disabled(wordFindingTrying)
+            }
+            if let wordFindingResult {
+                Text(wordFindingResult)
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            #if os(iOS)
+                // iPhone only: the Mac never switched voices, so its switch
+                // turned on and changed nothing.
+                Toggle(isOn: $model.personalVoiceAnnouncements) {
+                    Text("Speak with your Personal Voice").scaledFont(.caption)
+                }
+                Text(
+                    "If you've made a Personal Voice (phone Settings → "
+                        + "Accessibility → Personal Voice), FLOWS can speak its "
+                        + "alerts and directions with it. The phone asks once for "
+                        + "permission."
+                )
+                .scaledFont(.caption2)
+                .foregroundStyle(.secondary)
+            #endif
+            Toggle(isOn: $model.hapticAlerts) {
+                Text("Vibration tap with every spoken alert").scaledFont(.caption)
+            }
+            Text(
+                "A felt tap lands with each alert and faster-route offer — "
+                    + "for drivers who can't hear the voice, the tap IS the "
+                    + "announcement, and the banner carries the words."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+            Text(
+                "More help from the phone itself: Vocal Shortcuts (phone "
+                    + "Settings → Accessibility) can trigger any FLOWS Siri "
+                    + "command with any sound you can make — made for people "
+                    + "who find talking hard. Type to Siri types those same commands. "
+                    + "Live Speech can speak a typed reply out loud when FLOWS "
+                    + "asks a question."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+            Button {
+                showDemoGallery = true
+            } label: {
+                Label("Preview alerts & notifications", systemImage: "eye")
+                    .scaledFont(.caption, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.blue)
+
+        }
+    }
+
+    private var settingsPart3: some View {
+        Group {
+            Divider()
+            Text("Emergency")
+                .scaledFont(size: 14, weight: .semibold)
+            HStack(spacing: 8) {
+                // A name and a number are kept as typed: autocorrect offered
+                // "Smithsonian" for Smithson, and one tap on the space bar
+                // would have sent the crash text to the wrong name.
+                TextField("Contact name", text: $model.emergencyContactName)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                    #endif
+                TextField("Contact phone", text: $model.emergencyContactPhone)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                        .textContentType(.telephoneNumber)
+                        .keyboardType(.phonePad)
+                    #endif
+                #if os(iOS)
+                    // iOS never exposes Medical ID contacts to apps — the
+                    // Contacts picker is the sanctioned import path.
+                    Button {
+                        showContactPicker = true
+                    } label: {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+                #endif
+            }
+            // Short enough to show whole on a phone; the words under it say
+            // who reads the notes.
+            TextField(
+                "Medical notes (allergies, health problems)",
+                text: $model.medicalNotes
+            )
+            .textFieldStyle(.roundedBorder)
+            Text(
+                "After a crash FLOWS asks out loud if you need help, and "
+                    + "keeps asking until you answer or close it. If you say "
+                    + "yes: one tap calls 911 (a phone never lets an app call "
+                    + "on its own). With a contact's phone number saved, a "
+                    + "ready-to-send text tells them where you are (map spot, "
+                    + "address, time, vehicle, notes), and one more tap calls "
+                    + "them. Apps can't read the Medical ID in the Health app, "
+                    + "so the notes here go in the text instead."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Toggle(isOn: $model.truckerUI) {
+                Label("Trucker mode", systemImage: "truck.box.fill")
+                    .scaledFont(size: 14, weight: .semibold)
+            }
+            // The truck route badge shows for everyone (truckerRouteID), so it
+            // is not listed as something this switch adds.
+            Text(
+                "Adds showers, legal truck parking, truck-friendly motels, and "
+                    + "diesel-by-cost. The drive-bar radio works for everyone — "
+                    + "this just renames it trucker radio."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Vehicle")
+                .scaledFont(size: 14, weight: .semibold)
+            HStack(spacing: 8) {
+                if let v = model.vehicle.profile {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(v.displayName.isEmpty ? "My vehicle" : v.displayName)
+                            .scaledFont(.caption, weight: .semibold)
+                        // "left now", not "range": the editor's rated range
+                        // is tank times mileage, and this one follows how
+                        // the car is driven — two "range" numbers for one
+                        // truck read as a mistake.
+                        Text(
+                            String(
+                                "\(v.tankCapacityUnits.fixed(0)) \(v.fuelType == .electric ? "kWh" : "gal") tank · \(v.ratedMilesPerUnit.fixed(0)) mi/\(v.fuelType == .electric ? "kWh" : "gal") · about \((model.vehicle.expectedRangeMiles ?? v.ratedRangeMiles).fixed(0)) mi left now"
+                            )
+                        )
+                        .scaledFont(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("No vehicle on file — add one for range tracking + fuel timing.")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(model.vehicle.profile == nil ? "Add vehicle" : "Edit") {
+                    model.showSettings = false
+                    model.showVehicleEditor = true
+                }
+                .scaledFont(.caption, weight: .bold)
+                .buttonStyle(.plain)
+                .foregroundStyle(.blue)
+            }
+
+            Divider()
+            Text("Map zoom while driving")
+                .scaledFont(size: 14, weight: .semibold)
+            Picker("Map zoom", selection: $model.cameraZoomMode) {
+                ForEach(AppModel.CameraZoomMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            if model.cameraZoomMode == .manual {
+                HStack {
+                    Text(zoomLabel(model.manualZoomMeters))
+                        .scaledFont(.caption)
+                        .frame(width: 90, alignment: .leading)
+                    // Log scale: the useful range spans street level to
+                    // continent, and a linear slider spends most of its
+                    // travel in the far end nobody drives at.
+                    Slider(
+                        value: Binding(
+                            get: { log10(model.manualZoomMeters) },
+                            set: { model.manualZoomMeters = pow(10, $0) }),
+                        in: log10(150)...log10(200_000))
+                }
+            }
+            Text(
+                "Automatic follows the road: close together in town where "
+                    + "turns come fast, farther out on a highway between exits, "
+                    + "and tight on the turn itself. Walking always stays close. "
+                    + "Flying stays far until the airport. Pick another option to "
+                    + "hold one view — handy for seeing the walking and flying "
+                    + "views without walking or flying."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Toggle(isOn: $model.show3DMap) {
+                Label("3D terrain", systemImage: "mountain.2.fill")
+                    .scaledFont(size: 14, weight: .semibold)
+            }
+            Text(
+                "Shows hills and mountains in 3D and tilts the map so you "
+                    + "can see them. Signs mark the steepest stretches of the "
+                    + "route you pick or drive with their slope."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Trip needs")
+                .scaledFont(size: 14, weight: .semibold)
+            Toggle(isOn: $model.tripNeedsEnabled) {
+                Text("Schedule recurring stops")
+                    .scaledFont(.caption)
+            }
+            if model.tripNeedsEnabled {
+                HStack {
+                    Text(String("Rest every \(model.tripRestMinutes.fixed(0)) min"))
+                        .scaledFont(.caption)
+                        .frame(width: 130, alignment: .leading)
+                    Slider(value: $model.tripRestMinutes, in: 60...240, step: 15)
+                }
+                HStack {
+                    // %g keeps the half hour: the 3.5 h default read "4 h".
+                    Text(String("Food every \((model.tripFoodMinutes / 60).general) h"))
+                        .scaledFont(.caption)
+                        .frame(width: 130, alignment: .leading)
+                    Slider(value: $model.tripFoodMinutes, in: 90...360, step: 30)
+                }
+                HStack {
+                    Text(
+                        model.derivedFuelIntervalMiles.map {
+                            (model.vehicle.profile?.fuelType == .electric
+                                ? "Charge every ~" : "Fuel every ~") + "\($0.fixed(0)) mi"
+                        } ?? "Fuel: add a vehicle"
+                    )
+                    .scaledFont(.caption)
+                    .frame(width: 130, alignment: .leading)
+                    if model.vehicle.profile != nil {
+                        Slider(
+                            value: Binding(
+                                get: {
+                                    model.tripFuelMilesOverride
+                                        ?? model.derivedFuelIntervalMiles ?? 300
+                                },
+                                set: { model.tripFuelMilesOverride = $0 }),
+                            in: 50...1200, step: 25)
+                    }
+                }
+                // Once moved, the slider had no way back to the vehicle's
+                // own number — even after the vehicle changed.
+                if model.tripFuelMilesOverride != nil, model.vehicle.profile != nil {
+                    Button("Use my vehicle's number") { model.tripFuelMilesOverride = nil }
+                        .buttonStyle(.plain)
+                        .scaledFont(.caption2, weight: .bold)
+                        .foregroundStyle(.blue)
+                }
+            }
+            Text(
+                "Where these start: a rest stop about every 2 hours or 100 "
+                    + "miles keeps you alert, as road-safety experts advise. Food "
+                    + "about every 3½ hours stays ahead of the 30-minute break truck "
+                    + "drivers must take by hour 8. Fuel when about three-quarters "
+                    + "of your tank (or battery) is used, the way you drive — "
+                    + "sooner when towing. Change any of them here."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Favorites")
+                .scaledFont(size: 14, weight: .semibold)
+            if model.favorites.favorites.isEmpty {
+                Text("Star a destination in the planner to save it here.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(model.favorites.favorites) { fav in
+                HStack(spacing: 8) {
+                    Image(systemName: fav.symbol.systemImage)
+                        .foregroundStyle(.secondary)
+                    Text(fav.name).scaledFont(.caption)
+                    Spacer()
+                    Button {
+                        model.favorites.remove(fav)
+                    } label: {
+                        Image(systemName: "trash").scaledFont(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                }
+            }
+
+        }
+    }
+
+    private var settingsPart4: some View {
+        Group {
+            Divider()
+            // Key setup is for the few who want it: folded, so the drive's
+            // own settings aren't buried under developer steps and web
+            // addresses. The name stays: the music note and the stop list
+            // point at it.
+            DisclosureGroup(isExpanded: $keysOpen) {
+                keyFields
+            } label: {
+                Text("Keys for extra info")
+                    .scaledFont(size: 14, weight: .semibold)
+            }
+
+            Divider()
+            Text("Connected vehicle (cloud — Smartcar)")
+                .scaledFont(size: 14, weight: .semibold)
+            // The car's status, Refresh data and Disconnect stay in plain
+            // view: a driver whose sign-in ran out must find them.
+            smartcarStatusRow
+            DisclosureGroup(
+                isExpanded: Binding(
+                    get: {
+                        smartcarSetupOpen
+                            ?? (model.smartcar.connectURL == nil && !model.smartcar.connected)
+                    },
+                    set: { smartcarSetupOpen = $0 })
+            ) {
+                smartcarSetup
+            } label: {
+                Text("Set up (one time)").scaledFont(.caption, weight: .semibold)
+            }
+
+            Divider()
+            Text("Vehicle link (Bluetooth)")
+                .scaledFont(size: 14, weight: .semibold)
+            Toggle(
+                isOn: Binding(
+                    get: { model.vehicleLink.scanning },
+                    set: {
+                        model.vehicleLink.scanning = $0
+                        // Persisted: on by default, and a driver who turns it off
+                        // keeps it off on later launches.
+                        UserDefaults.standard.set($0, forKey: "flows.vehicleLinkScanning")
+                    })
+            ) {
+                Text("Listen for tire sensors and car plug-ins").scaledFont(.caption)
+            }
+            Text(model.vehicleLink.status).scaledFont(.caption2).foregroundStyle(.secondary)
+            if !model.vehicleLink.tirePressuresPsi.isEmpty {
+                Text(
+                    model.vehicleLink.tirePressuresPsi
+                        .sorted { $0.key < $1.key }
+                        .map { "\($0.key) \($0.value.fixed(0)) psi" }
+                        .joined(separator: " · ")
+                )
+                .font(.caption.monospacedDigit())
+            }
+            Text(
+                "Bluetooth tire-pressure caps send each tire's pressure. A "
+                    + "Bluetooth reader plugged in under the dashboard (such as "
+                    + "OBDLink or Veepeak) sends the real fuel level."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Data sources & refresh")
+                .scaledFont(size: 14, weight: .semibold)
+            Text(
+                "Weather alerts: the National Weather Service, checked "
+                    + "every 4 minutes while you drive. Risk map: 20 years of "
+                    + "storm records from the national weather agency (NOAA). "
+                    + "Hills: height data from the U.S. map agency (USGS), "
+                    + "looked up for each trip. Low bridges: OpenStreetMap, "
+                    + "looked up for each trip. Flood areas: flood maps from "
+                    + "the national disaster agency (FEMA), looked up for each "
+                    + "trip. Missing data never rules out a route."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            // The risk map's vintage. The text above used to point at a
+            // "generated time in Map Filter" that nothing ever displayed —
+            // the value was published and never read. It was then shown as
+            // the raw stamp ("2026-07-04T11:39:45Z"), which read like stale
+            // live data; it is a long-term pattern, and says so.
+            if let built = model.riskField.generatedUTC.flatMap({
+                RiskFieldService.builtDate($0)
+            }) {
+                Text(
+                    "Risk map built \(built) from 20 years of storm records — "
+                        + "a long-term pattern, not live weather. Live warnings "
+                        + "come from the Weather Service."
+                )
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Divider()
+            Text("Your everyday area")
+                .scaledFont(size: 14, weight: .semibold)
+            Text(
+                String(
+                    "Stops you use often within ~\(EverydayPlaces.shared.radiusMiles.fixed(0)) miles of "
+                        + "home are remembered on this device for instant results. "
+                        + "The area is learned from your trips and "
+                        + "never leaves your phone.")
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Attribution & licenses")
+                .scaledFont(size: 14, weight: .semibold)
+            Text(
+                "Maps, routing, search and traffic: Apple Maps — "
+                    + "© Apple Inc. and its data providers. The Apple logo and "
+                    + "Legal link on the map are required by Apple's terms and "
+                    + "cannot be removed by an app; tapping Legal there opens "
+                    + "Apple's full notices.\n"
+                    + "Places (fuel, food, lodging, medical, transit): Foursquare "
+                    + "Open Source Places, © Foursquare Labs, Inc., licensed under "
+                    + "Apache License 2.0.\n"
+                    + "Low-bridge clearances, weight limits, posted speed limits "
+                    + "and lane guidance: © OpenStreetMap contributors, available "
+                    + "under the Open Database License (ODbL) — "
+                    + "openstreetmap.org/copyright.\n"
+                    + "Train, bus and ferry times and fares: Amtrak and each city's "
+                    + "own bus, rail and ferry service, from the schedules and fares "
+                    + "they publish, found through MobilityData's free list of "
+                    + "transit schedules. Each service's own terms apply.\n"
+                    + "Ferries without a published timetable: the U.S. Bureau of "
+                    + "Transportation Statistics' National Census of Ferry Operators, "
+                    + "public domain.\n"
+                    + "Airports: OurAirports, public domain.\n"
+                    + "Average gas and diesel prices: U.S. Energy Information "
+                    + "Administration (EIA), weekly, public domain.\n"
+                    + "Police and fire calls: the City of San Francisco and the "
+                    + "City of Seattle's public 911 lists, public domain.\n"
+                    + "Chain logos: Brandfetch. Every logo and brand name belongs "
+                    + "to its owner; FLOWS is not affiliated with them.\n"
+                    + "Town locations for rental car links: U.S. Census Bureau, USGS "
+                    + "Geographic Names Information System, Natural Earth and NGA "
+                    + "GEOnet Names Server, public domain.\n"
+                    + "Government feeds (NWS, USGS, FEMA, SPC, NOAA, Census TIGER, "
+                    + "EPA, DOT WZDx, ECCC, SMN) are public-domain or open government "
+                    + "data. FLOWS is not affiliated with any of these agencies."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+
+            Divider()
+            // The rental partnership, said where anyone looking at the app's
+            // sources and terms will find it — with the partner program's own
+            // link, under FLOWS's code (the owner's rule for every disclosure).
+            Text("Partner links")
+                .scaledFont(size: 14, weight: .semibold)
+            Text(RentalCars.partnerDisclosure)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            if let program = RentalCars.partnerProgramURL {
+                Link("DiscoverCars partner program", destination: program)
+                    .scaledFont(.caption, weight: .semibold)
+            }
+
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // The header stays put while everything under it scrolls: the close
@@ -4240,717 +4980,10 @@ struct SettingsSheet: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
 
-                    Divider()
-                    Text("Music")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker("Music app", selection: $model.musicProvider) {
-                        ForEach(MusicProvider.allCases) { provider in
-                            Label(provider.displayName, systemImage: provider.symbol)
-                                .tag(provider)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .tint(Theme.riskGreen)
-                    Text(
-                        "The little player in the drive bar uses this app. AM/FM "
-                            + "radio plays right here in FLOWS — no account needed. "
-                            + "Apple Music plays here too, and so does Spotify: on a "
-                            + "Mac right away, on iPhone once a Spotify token is added "
-                            + "under “Keys for extra info”. No other music service lets "
-                            + "outside apps control it, so the rest open in their own "
-                            + "app. The same rule drives the Siri and CarPlay buttons."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Police and fire calls on the map")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(
-                        "Show calls heard nearby",
-                        isOn: Binding(
-                            get: { model.scanner.enabled },
-                            set: { model.scanner.enabled = $0 })
-                    )
-                    .scaledFont(.caption)
-                    Text(
-                        "Police calls show on the map as small blue police icons "
-                            + "— red for medical, orange for fire — near you and along "
-                            + "your route, and fade out over time. A gun, a robbery or a "
-                            + "fire within about a mile is also said out loud. They come "
-                            + "from the 911 lists cities publish for free (San Francisco "
-                            + "police and Seattle fire so far, a few minutes behind)"
-                            + (model.scanner.available
-                                ? ", and from the police and fire radio set up for this device."
-                                : ".")
-                            + " Treat them as a heads-up, not a fact."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    ForEach(
-                        [model.openDispatch.status, model.scanner.status].compactMap { $0 },
-                        id: \.self
-                    ) { status in
-                        Text(status).scaledFont(.caption2).foregroundStyle(.secondary)
-                    }
-
-                    Divider()
-                    Text("Your vehicle on the map")
-                        .scaledFont(size: 14, weight: .semibold)
-                    vehicleShapeRow
-                    vehicleColorRow
-                    Text(
-                        "The marker is drawn from the angle the camera is looking "
-                            + "from — the roof flat on the map, the back when following "
-                            + "behind. Shape starts from the vehicle you entered."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Screen light")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker(
-                        "Screen light",
-                        selection: Binding(
-                            get: { model.appearanceOverride },
-                            set: { model.appearanceOverride = $0 })
-                    ) {
-                        Text("Follow the sun").tag(Bool?.none)
-                        Text("Always light").tag(Bool?.some(false))
-                        Text("Always dark").tag(Bool?.some(true))
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    Text(
-                        model.appearanceOverride == nil
-                            ? "Bright by day and dark by night, on the sunset and sunrise "
-                                + "where you are — not on a set hour. Dusk in Miami in June "
-                                + "and dusk in Fairbanks in December are hours apart."
-                            : "Pinned. Pick \"Follow the sun\" to have it change on its own "
-                                + "at dusk and dawn."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Vehicle limits")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack {
-                        Text("Height " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet))
-                            .scaledFont(.caption)
-                            .frame(width: 90, alignment: .leading)
-                        Slider(
-                            value: $model.vehicleHeightFeet,
-                            in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
-                    }
-                    HStack {
-                        Text(String("Max grade \(model.maxGradeDegrees.fixed(1))°"))
-                            .scaledFont(.caption)
-                            .frame(width: 90, alignment: .leading)
-                        Slider(value: $model.maxGradeDegrees, in: 2...15, step: 0.5)
-                    }
-                    HStack(spacing: 8) {
-                        Text(
-                            "Preset from your vehicle — the slope where you'd really "
-                                + "want the parking brake. Towing or a heavy rig lowers it. "
-                                + "Move the slider to pick your own."
-                        )
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
-                        Button("Use my vehicle's number") {
-                            model.applyVehicleMaxGradeDefault(force: true)
-                        }
-                        .buttonStyle(.plain)
-                        .scaledFont(.caption2, weight: .bold)
-                        .foregroundStyle(.blue)
-                        .fixedSize()
-                    }
-
-                    Divider()
-                    Text("Notifications")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.notifyImminent) {
-                        Text("Storm and emergency warnings just ahead").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.notifyEscalation) {
-                        Text("Warn me when my route gets riskier").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.voiceAlerts) {
-                        Text(
-                            "Speak alerts and faster-route offers out loud "
-                                + "(answer with a plain yes or no)"
-                        ).scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.speakTurns) {
-                        Text("Turn-by-turn voice directions").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.notifyFuel) {
-                        Text("Remind me when to get fuel").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.crashDetectionEnabled) {
-                        Text("Ask if I'm OK after a crash (iPhone)").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.radioAutoSwitch) {
-                        // Named as the drive bar names the radio; only weather
-                        // stations move — AM/FM music stays on its station.
-                        Text(
-                            "\(model.truckerUI ? "Trucker" : "Emergency") radio switches to the "
-                                + "nearest weather station as you drive"
-                        ).scaledFont(.caption)
-                    }
-                    // Part of the fuel reminders: with those off it asks nothing,
-                    // so it greys out rather than show an ON that does nothing.
-                    Toggle(isOn: $model.refuelCheckInsEnabled) {
-                        Text("After I stop at a gas station, ask if I filled up")
-                            .scaledFont(.caption)
-                    }
-                    .disabled(!model.notifyFuel)
-                    // Last in the section, with what turning it off does right under
-                    // it (owner, 2026-10-01).
-                    Toggle(isOn: $model.notifyTraffic) {
-                        Text("Show traffic jams and road work").scaledFont(.caption)
-                    }
-                    Text(
-                        "Off hides them, and FLOWS stops asking about faster roads. "
-                            + "It still takes a faster road on its own when it is just "
-                            + "as safe."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    voiceSection
-
-                    Divider()
-                    Text("Text size")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 10) {
-                        Text("A").scaledFont(size: 12, weight: .semibold)
-                        Slider(
-                            value: Binding(
-                                get: {
-                                    Double(
-                                        model.textSizeIndex >= 0
-                                            ? min(model.textSizeIndex, model.textSizeMaxIndex)
-                                            : min(
-                                                TextScale.index(of: systemTypeSize),
-                                                model.textSizeMaxIndex))
-                                },
-                                set: { model.textSizeIndex = Int($0.rounded()) }),
-                            in: 0...Double(max(model.textSizeMaxIndex, 1)),
-                            step: 1
-                        )
-                        .accessibilityLabel("Text size")
-                        Text("A").scaledFont(size: 22, weight: .semibold)
-                    }
-                    if model.textSizeIndex >= 0 {
-                        Button("Match the phone's text size") { model.textSizeIndex = -1 }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.blue)
-                            .scaledFont(.caption, weight: .bold)
-                    }
-                    Text(
-                        "Bigger or smaller words, your pick. The top end is capped "
-                            + "to this screen's size, so words never warp or fall off "
-                            + "the edge. Until you move the slider, FLOWS follows the "
-                            + "phone's own text-size setting."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Accessibility")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.wordFindingHelp) {
-                        Text("Word-finding help (stays on the phone)").scaledFont(.caption)
-                    }
-                    Text(
-                        "When FLOWS asks you a question out loud (which stop, which "
-                            + "station) and can't make out your answer, the phone's own "
-                            + "helper matches your words to the choices — \"the one with "
-                            + "the tacos\" finds Taco Bell. Nothing you say leaves the "
-                            + "phone. Needs Apple Intelligence; off or unsupported, FLOWS "
-                            + "just asks again."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    // Whether it works HERE, and a way to see it work: it only ever
-                    // acts inside a spoken question, so there was nothing to check.
-                    HStack(spacing: 8) {
-                        Text(IntentClarifier.statusText)
-                            .scaledFont(.caption2, weight: .semibold)
-                        Spacer(minLength: 4)
-                        Button(wordFindingTrying ? "Trying…" : "Try it") {
-                            wordFindingTrying = true
-                            Task {
-                                let options = ["Starbucks", "Taco Bell", "Shell"]
-                                let pick = await IntentClarifier.pick(
-                                    reply: "the one with the tacos",
-                                    options: options)
-                                wordFindingTrying = false
-                                wordFindingResult =
-                                    pick.map {
-                                        "\"The one with the tacos\" → \(options[$0]). It's working."
-                                    } ?? "It couldn't pick one here, so FLOWS would ask again."
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .scaledFont(.caption, weight: .bold)
-                        .foregroundStyle(.blue)
-                        .disabled(wordFindingTrying)
-                    }
-                    if let wordFindingResult {
-                        Text(wordFindingResult)
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    #if os(iOS)
-                        // iPhone only: the Mac never switched voices, so its switch
-                        // turned on and changed nothing.
-                        Toggle(isOn: $model.personalVoiceAnnouncements) {
-                            Text("Speak with your Personal Voice").scaledFont(.caption)
-                        }
-                        Text(
-                            "If you've made a Personal Voice (phone Settings → "
-                                + "Accessibility → Personal Voice), FLOWS can speak its "
-                                + "alerts and directions with it. The phone asks once for "
-                                + "permission."
-                        )
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
-                    #endif
-                    Toggle(isOn: $model.hapticAlerts) {
-                        Text("Vibration tap with every spoken alert").scaledFont(.caption)
-                    }
-                    Text(
-                        "A felt tap lands with each alert and faster-route offer — "
-                            + "for drivers who can't hear the voice, the tap IS the "
-                            + "announcement, and the banner carries the words."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    Text(
-                        "More help from the phone itself: Vocal Shortcuts (phone "
-                            + "Settings → Accessibility) can trigger any FLOWS Siri "
-                            + "command with any sound you can make — made for people "
-                            + "who find talking hard. Type to Siri types those same commands. "
-                            + "Live Speech can speak a typed reply out loud when FLOWS "
-                            + "asks a question."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    Button {
-                        showDemoGallery = true
-                    } label: {
-                        Label("Preview alerts & notifications", systemImage: "eye")
-                            .scaledFont(.caption, weight: .bold)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.blue)
-
-                    Divider()
-                    Text("Emergency")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 8) {
-                        // A name and a number are kept as typed: autocorrect offered
-                        // "Smithsonian" for Smithson, and one tap on the space bar
-                        // would have sent the crash text to the wrong name.
-                        TextField("Contact name", text: $model.emergencyContactName)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                                .textContentType(.name)
-                                .textInputAutocapitalization(.words)
-                            #endif
-                        TextField("Contact phone", text: $model.emergencyContactPhone)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                                .textContentType(.telephoneNumber)
-                                .keyboardType(.phonePad)
-                            #endif
-                        #if os(iOS)
-                            // iOS never exposes Medical ID contacts to apps — the
-                            // Contacts picker is the sanctioned import path.
-                            Button {
-                                showContactPicker = true
-                            } label: {
-                                Image(systemName: "person.crop.circle.badge.plus")
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.blue)
-                        #endif
-                    }
-                    // Short enough to show whole on a phone; the words under it say
-                    // who reads the notes.
-                    TextField(
-                        "Medical notes (allergies, health problems)",
-                        text: $model.medicalNotes
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    Text(
-                        "After a crash FLOWS asks out loud if you need help, and "
-                            + "keeps asking until you answer or close it. If you say "
-                            + "yes: one tap calls 911 (a phone never lets an app call "
-                            + "on its own). With a contact's phone number saved, a "
-                            + "ready-to-send text tells them where you are (map spot, "
-                            + "address, time, vehicle, notes), and one more tap calls "
-                            + "them. Apps can't read the Medical ID in the Health app, "
-                            + "so the notes here go in the text instead."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Toggle(isOn: $model.truckerUI) {
-                        Label("Trucker mode", systemImage: "truck.box.fill")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-                    // The truck route badge shows for everyone (truckerRouteID), so it
-                    // is not listed as something this switch adds.
-                    Text(
-                        "Adds showers, legal truck parking, truck-friendly motels, and "
-                            + "diesel-by-cost. The drive-bar radio works for everyone — "
-                            + "this just renames it trucker radio."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Vehicle")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 8) {
-                        if let v = model.vehicle.profile {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(v.displayName.isEmpty ? "My vehicle" : v.displayName)
-                                    .scaledFont(.caption, weight: .semibold)
-                                // "left now", not "range": the editor's rated range
-                                // is tank times mileage, and this one follows how
-                                // the car is driven — two "range" numbers for one
-                                // truck read as a mistake.
-                                Text(
-                                    String(
-                                        "\(v.tankCapacityUnits.fixed(0)) \(v.fuelType == .electric ? "kWh" : "gal") tank · \(v.ratedMilesPerUnit.fixed(0)) mi/\(v.fuelType == .electric ? "kWh" : "gal") · about \((model.vehicle.expectedRangeMiles ?? v.ratedRangeMiles).fixed(0)) mi left now"
-                                    )
-                                )
-                                .scaledFont(.caption2)
-                                .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("No vehicle on file — add one for range tracking + fuel timing.")
-                                .scaledFont(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(model.vehicle.profile == nil ? "Add vehicle" : "Edit") {
-                            model.showSettings = false
-                            model.showVehicleEditor = true
-                        }
-                        .scaledFont(.caption, weight: .bold)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.blue)
-                    }
-
-                    Divider()
-                    Text("Map zoom while driving")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker("Map zoom", selection: $model.cameraZoomMode) {
-                        ForEach(AppModel.CameraZoomMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    if model.cameraZoomMode == .manual {
-                        HStack {
-                            Text(zoomLabel(model.manualZoomMeters))
-                                .scaledFont(.caption)
-                                .frame(width: 90, alignment: .leading)
-                            // Log scale: the useful range spans street level to
-                            // continent, and a linear slider spends most of its
-                            // travel in the far end nobody drives at.
-                            Slider(
-                                value: Binding(
-                                    get: { log10(model.manualZoomMeters) },
-                                    set: { model.manualZoomMeters = pow(10, $0) }),
-                                in: log10(150)...log10(200_000))
-                        }
-                    }
-                    Text(
-                        "Automatic follows the road: close together in town where "
-                            + "turns come fast, farther out on a highway between exits, "
-                            + "and tight on the turn itself. Walking always stays close. "
-                            + "Flying stays far until the airport. Pick another option to "
-                            + "hold one view — handy for seeing the walking and flying "
-                            + "views without walking or flying."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Toggle(isOn: $model.show3DMap) {
-                        Label("3D terrain", systemImage: "mountain.2.fill")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-                    Text(
-                        "Shows hills and mountains in 3D and tilts the map so you "
-                            + "can see them. Signs mark the steepest stretches of the "
-                            + "route you pick or drive with their slope."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Trip needs")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.tripNeedsEnabled) {
-                        Text("Schedule recurring stops")
-                            .scaledFont(.caption)
-                    }
-                    if model.tripNeedsEnabled {
-                        HStack {
-                            Text(String("Rest every \(model.tripRestMinutes.fixed(0)) min"))
-                                .scaledFont(.caption)
-                                .frame(width: 130, alignment: .leading)
-                            Slider(value: $model.tripRestMinutes, in: 60...240, step: 15)
-                        }
-                        HStack {
-                            // %g keeps the half hour: the 3.5 h default read "4 h".
-                            Text(String("Food every \((model.tripFoodMinutes / 60).general) h"))
-                                .scaledFont(.caption)
-                                .frame(width: 130, alignment: .leading)
-                            Slider(value: $model.tripFoodMinutes, in: 90...360, step: 30)
-                        }
-                        HStack {
-                            Text(
-                                model.derivedFuelIntervalMiles.map {
-                                    (model.vehicle.profile?.fuelType == .electric
-                                        ? "Charge every ~" : "Fuel every ~") + "\($0.fixed(0)) mi"
-                                } ?? "Fuel: add a vehicle"
-                            )
-                            .scaledFont(.caption)
-                            .frame(width: 130, alignment: .leading)
-                            if model.vehicle.profile != nil {
-                                Slider(
-                                    value: Binding(
-                                        get: {
-                                            model.tripFuelMilesOverride
-                                                ?? model.derivedFuelIntervalMiles ?? 300
-                                        },
-                                        set: { model.tripFuelMilesOverride = $0 }),
-                                    in: 50...1200, step: 25)
-                            }
-                        }
-                        // Once moved, the slider had no way back to the vehicle's
-                        // own number — even after the vehicle changed.
-                        if model.tripFuelMilesOverride != nil, model.vehicle.profile != nil {
-                            Button("Use my vehicle's number") { model.tripFuelMilesOverride = nil }
-                                .buttonStyle(.plain)
-                                .scaledFont(.caption2, weight: .bold)
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                    Text(
-                        "Where these start: a rest stop about every 2 hours or 100 "
-                            + "miles keeps you alert, as road-safety experts advise. Food "
-                            + "about every 3½ hours stays ahead of the 30-minute break truck "
-                            + "drivers must take by hour 8. Fuel when about three-quarters "
-                            + "of your tank (or battery) is used, the way you drive — "
-                            + "sooner when towing. Change any of them here."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Favorites")
-                        .scaledFont(size: 14, weight: .semibold)
-                    if model.favorites.favorites.isEmpty {
-                        Text("Star a destination in the planner to save it here.")
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(model.favorites.favorites) { fav in
-                        HStack(spacing: 8) {
-                            Image(systemName: fav.symbol.systemImage)
-                                .foregroundStyle(.secondary)
-                            Text(fav.name).scaledFont(.caption)
-                            Spacer()
-                            Button {
-                                model.favorites.remove(fav)
-                            } label: {
-                                Image(systemName: "trash").scaledFont(.caption)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.red)
-                        }
-                    }
-
-                    Divider()
-                    // Key setup is for the few who want it: folded, so the drive's
-                    // own settings aren't buried under developer steps and web
-                    // addresses. The name stays: the music note and the stop list
-                    // point at it.
-                    DisclosureGroup(isExpanded: $keysOpen) {
-                        keyFields
-                    } label: {
-                        Text("Keys for extra info")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-
-                    Divider()
-                    Text("Connected vehicle (cloud — Smartcar)")
-                        .scaledFont(size: 14, weight: .semibold)
-                    // The car's status, Refresh data and Disconnect stay in plain
-                    // view: a driver whose sign-in ran out must find them.
-                    smartcarStatusRow
-                    DisclosureGroup(
-                        isExpanded: Binding(
-                            get: {
-                                smartcarSetupOpen
-                                    ?? (model.smartcar.connectURL == nil && !model.smartcar.connected)
-                            },
-                            set: { smartcarSetupOpen = $0 })
-                    ) {
-                        smartcarSetup
-                    } label: {
-                        Text("Set up (one time)").scaledFont(.caption, weight: .semibold)
-                    }
-
-                    Divider()
-                    Text("Vehicle link (Bluetooth)")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(
-                        isOn: Binding(
-                            get: { model.vehicleLink.scanning },
-                            set: {
-                                model.vehicleLink.scanning = $0
-                                // Persisted: on by default, and a driver who turns it off
-                                // keeps it off on later launches.
-                                UserDefaults.standard.set($0, forKey: "flows.vehicleLinkScanning")
-                            })
-                    ) {
-                        Text("Listen for tire sensors and car plug-ins").scaledFont(.caption)
-                    }
-                    Text(model.vehicleLink.status).scaledFont(.caption2).foregroundStyle(.secondary)
-                    if !model.vehicleLink.tirePressuresPsi.isEmpty {
-                        Text(
-                            model.vehicleLink.tirePressuresPsi
-                                .sorted { $0.key < $1.key }
-                                .map { "\($0.key) \($0.value.fixed(0)) psi" }
-                                .joined(separator: " · ")
-                        )
-                        .font(.caption.monospacedDigit())
-                    }
-                    Text(
-                        "Bluetooth tire-pressure caps send each tire's pressure. A "
-                            + "Bluetooth reader plugged in under the dashboard (such as "
-                            + "OBDLink or Veepeak) sends the real fuel level."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Data sources & refresh")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        "Weather alerts: the National Weather Service, checked "
-                            + "every 4 minutes while you drive. Risk map: 20 years of "
-                            + "storm records from the national weather agency (NOAA). "
-                            + "Hills: height data from the U.S. map agency (USGS), "
-                            + "looked up for each trip. Low bridges: OpenStreetMap, "
-                            + "looked up for each trip. Flood areas: flood maps from "
-                            + "the national disaster agency (FEMA), looked up for each "
-                            + "trip. Missing data never rules out a route."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    // The risk map's vintage. The text above used to point at a
-                    // "generated time in Map Filter" that nothing ever displayed —
-                    // the value was published and never read. It was then shown as
-                    // the raw stamp ("2026-07-04T11:39:45Z"), which read like stale
-                    // live data; it is a long-term pattern, and says so.
-                    if let built = model.riskField.generatedUTC.flatMap({
-                        RiskFieldService.builtDate($0)
-                    }) {
-                        Text(
-                            "Risk map built \(built) from 20 years of storm records — "
-                                + "a long-term pattern, not live weather. Live warnings "
-                                + "come from the Weather Service."
-                        )
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-
-                    Divider()
-                    Text("Your everyday area")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        String(
-                            "Stops you use often within ~\(EverydayPlaces.shared.radiusMiles.fixed(0)) miles of "
-                                + "home are remembered on this device for instant results. "
-                                + "The area is learned from your trips and "
-                                + "never leaves your phone.")
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Attribution & licenses")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        "Maps, routing, search and traffic: Apple Maps — "
-                            + "© Apple Inc. and its data providers. The Apple logo and "
-                            + "Legal link on the map are required by Apple's terms and "
-                            + "cannot be removed by an app; tapping Legal there opens "
-                            + "Apple's full notices.\n"
-                            + "Places (fuel, food, lodging, medical, transit): Foursquare "
-                            + "Open Source Places, © Foursquare Labs, Inc., licensed under "
-                            + "Apache License 2.0.\n"
-                            + "Low-bridge clearances, weight limits, posted speed limits "
-                            + "and lane guidance: © OpenStreetMap contributors, available "
-                            + "under the Open Database License (ODbL) — "
-                            + "openstreetmap.org/copyright.\n"
-                            + "Train, bus and ferry times and fares: Amtrak and each city's "
-                            + "own bus, rail and ferry service, from the schedules and fares "
-                            + "they publish, found through MobilityData's free list of "
-                            + "transit schedules. Each service's own terms apply.\n"
-                            + "Ferries without a published timetable: the U.S. Bureau of "
-                            + "Transportation Statistics' National Census of Ferry Operators, "
-                            + "public domain.\n"
-                            + "Airports: OurAirports, public domain.\n"
-                            + "Average gas and diesel prices: U.S. Energy Information "
-                            + "Administration (EIA), weekly, public domain.\n"
-                            + "Police and fire calls: the City of San Francisco and the "
-                            + "City of Seattle's public 911 lists, public domain.\n"
-                            + "Chain logos: Brandfetch. Every logo and brand name belongs "
-                            + "to its owner; FLOWS is not affiliated with them.\n"
-                            + "Town locations for rental car links: U.S. Census Bureau, USGS "
-                            + "Geographic Names Information System, Natural Earth and NGA "
-                            + "GEOnet Names Server, public domain.\n"
-                            + "Government feeds (NWS, USGS, FEMA, SPC, NOAA, Census TIGER, "
-                            + "EPA, DOT WZDx, ECCC, SMN) are public-domain or open government "
-                            + "data. FLOWS is not affiliated with any of these agencies."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-
-                    Divider()
-                    // The rental partnership, said where anyone looking at the app's
-                    // sources and terms will find it — with the partner program's own
-                    // link, under FLOWS's code (the owner's rule for every disclosure).
-                    Text("Partner links")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(RentalCars.partnerDisclosure)
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                    if let program = RentalCars.partnerProgramURL {
-                        Link("DiscoverCars partner program", destination: program)
-                            .scaledFont(.caption, weight: .semibold)
-                    }
-
+                    settingsPart1
+                    settingsPart2
+                    settingsPart3
+                    settingsPart4
                     Divider()
 
                     // WHAT FLOWS HAS LEARNED — the driver can see everything the app
