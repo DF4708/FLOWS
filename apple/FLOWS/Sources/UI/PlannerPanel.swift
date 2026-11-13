@@ -191,23 +191,14 @@ struct PlannerPanel: View {
                 Spacer(minLength: 0)
                 // X = minimize, not close: the planner tucks into the round
                 // search icon at the top right and comes back from there.
-                Button {
+                WindowCloseButton(id: "planner-x", label: "Tuck the planner away") {
                     // The keyboard goes with the planner; it stayed up over
                     // the map after the planner tucked away.
                     focusedField = nil
                     withAnimation(.easeInOut(duration: 0.2)) {
                         _ = model.collapsedPanels.insert("planner")
                     }
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        #if os(iOS)
-                            // A finger needs 44 pt; the icon alone is about 20. The
-                            // row keeps its height.
-                            .padding(12).contentShape(Rectangle()).padding(-12)
-                        #endif
                 }
-                .buttonStyle(.plain)
-                .help("Tuck the planner away")
             }
             // GPS off: where the trip starts, ABOVE where it goes.
             if showSourceField {

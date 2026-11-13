@@ -148,6 +148,8 @@ targets:
         # com.flows.app is registered to another team on Apple's portal —
         # device provisioning needs an id OUR team can claim.
         PRODUCT_BUNDLE_IDENTIFIER: com.wizeman555.flows
+        # The window sweep driver (UI/Sweep) exists in Debug builds only.
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "$(inherited) FLOWS_SWEEP"
         PRODUCT_NAME: FLOWS            # menu bar / app name, not the target name
         TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
         SUPPORTS_MACCATALYST: NO
@@ -287,6 +289,7 @@ targets:
         SWIFT_STRICT_MEMORY_SAFETY: YES
         OTHER_SWIFT_FLAGS: "$(inherited) -Werror StrictMemorySafety"
         PRODUCT_BUNDLE_IDENTIFIER: com.flows.app.mac
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "$(inherited) FLOWS_SWEEP"
         PRODUCT_NAME: FLOWS            # menu bar / app name, not the target name
         # Real signing identity, NOT ad-hoc: TCC keys permission grants to the
         # app's designated requirement. Ad-hoc signatures change every build,
@@ -408,6 +411,7 @@ targets:
       # Pure layout math — golden-ratio metrics and the gutter beside a
       # centred panel — which the chrome-fit tests pin.
       - path: FLOWS/Sources/Core/GoldenScale.swift
+      - path: FLOWS/Sources/UI/WindowLayout.swift
       - path: FLOWS/Sources/Core/ThrottledNet.swift
       - path: FLOWS/Sources/Core/TruckerRadio.swift
       - path: FLOWS/Sources/Core/RadioBrowser.swift

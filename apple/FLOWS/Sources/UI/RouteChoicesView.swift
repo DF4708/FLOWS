@@ -2111,16 +2111,11 @@ struct RouteChoicesView: View {
     /// at the top right; the trip pill's Edit is how a plan is actually
     /// discarded.
     private var tuckButton: some View {
-        Button {
+        WindowCloseButton(id: "routes-x", label: "Tuck the route list away") {
             withAnimation(.easeInOut(duration: 0.2)) {
                 _ = model.collapsedPanels.insert("routes")
             }
-        } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
-        .help("Tuck the route list away")
     }
 
     var body: some View {

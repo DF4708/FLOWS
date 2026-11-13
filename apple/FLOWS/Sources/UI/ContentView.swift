@@ -395,7 +395,6 @@ struct ContentView: View {
     @State private var placeNote: String?
     /// The map key steps aside while any chrome would sit on it
     /// (ChromeOverlapReporter decides).
-    @State private var legendYields = false
     /// How much of the map the driving chrome really covers, measured.
     @State private var chromeCover = ChromeCoverBox()
     /// The window's safe-area insets, for turning chrome frames into cover.
@@ -422,59 +421,37 @@ struct ContentView: View {
 
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
-        @Environment(\.verticalSizeClass) private var verticalSizeClass
         private var isCompact: Bool { sizeClass == .compact }
-        private var isShort: Bool { verticalSizeClass == .compact }
     #else
         private let isCompact = false
-        private let isShort = false
     #endif
 
     /// Golden-ratio metrics from the live window (see GoldenScale) — set by
     /// the GeometryReader below and pushed into the environment for every
     /// child, so all chrome sizes as a proportion of THIS window.
     @State private var golden = GoldenScale()
+    /// Where every floating window goes (WindowLayout does the math).
+    @StateObject private var registry = WindowRegistry()
 
-    /// The legend belongs to the MAP: it only shows while most of the
-    /// window IS map — hidden when the choices panel covers a phone, when
-    /// a short (sideways) window is mostly planner, and behind the
-    /// first-launch vehicle card. Tucking those menus away (collapse)
-    /// brings the legend back.
+    /// The map key (the Risk window) shows unless the driver tucked it. The
+    /// window registry gives it room, or turns it into its icon when there is
+    /// none, so no size test lives here.
     private var legendHasRoom: Bool {
         !model.collapsedPanels.contains("legend") && legendWouldHaveRoom
     }
 
-    /// Whether this screen has room for the map key, tucked or not: the
-    /// tucked-menu tray shows the key's icon only where it can come back.
-    private var legendWouldHaveRoom: Bool {
-        guard model.mode != .navigating else { return false }
-        // Wide layouts used to return true unconditionally, so on an
-        // 11-inch iPad in portrait the key ran under the centred planner.
-        guard isCompact else {
-            // Wide layouts dock the choices panel on the LEFT (the choosing
-            // HStack), so while it is up the left gutter the key lives in is
-            // gone — on a landscape phone the key rendered straight through
-            // the panel's material. A tall window (iPad) parks it bottom-
-            // right instead; a short one has no room until the panel is
-            // tucked away.
-            if model.mode == .choosing, !model.collapsedPanels.contains("routes") {
-                return !isShort
-            }
-            return golden.legendFits
-        }
-        if model.needsVehicleOnboarding { return false }
-        if model.mode == .choosing {
-            return model.collapsedPanels.contains("routes")
-        }
-        return !isShort || model.collapsedPanels.contains("planner")
-    }
+    /// Whether this screen has a map key to bring back from the tray.
+    private var legendWouldHaveRoom: Bool { model.mode != .navigating }
 
     var body: some View {
         GeometryReader { geo in
             mainStack
                 .environment(\.golden, GoldenScale(size: geo.size))
+                .environmentObject(registry)
                 .onChange(of: geo.size, initial: true) { _, size in
                     golden = GoldenScale(size: size)
+                    // The chrome origin is the safe rect, so no extra insets.
+                    registry.setScreen(size, safe: EdgeInsets())
                 }
                 .onChange(of: geo.safeAreaInsets, initial: true) { _, insets in
                     safeInsets = insets
@@ -601,20 +578,6 @@ struct ContentView: View {
     private var mainStack: some View {
         ZStack {
             mapLayer
-            // Legend first: it is BACKGROUND — every input and information
-            // box (planner, cards, banners) draws over it, never under it.
-            // On the route screen the key sits in the chrome's own stack,
-            // under the trip pill (PlanningChrome); everywhere else it is a
-            // corner of the map.
-            if legendHasRoom, model.mode != .choosing {
-                LegendCard(isCompact: isCompact, checking: viewportSweeping)
-                    // The key is background: while a menu, card or banner
-                    // would sit on it, it steps aside instead of covering or
-                    // being covered, and comes back when the space is clear.
-                    .opacity(legendYields ? 0 : 1)
-                    .allowsHitTesting(!legendYields)
-                    .animation(.easeInOut(duration: 0.2), value: legendYields)
-            }
             // Every menu, card and banner, the tucked-menu icons and the
             // instruments live INSIDE the chrome's own stacks. The icon tray,
             // the planning alert banner, the bottom card slot and the Mac
@@ -630,7 +593,6 @@ struct ContentView: View {
                         .sorted { $0.id < $1.id },
                     size: proxy.size,
                     insets: safeInsets,
-                    legendYields: $legendYields,
                     cover: chromeCover)
             }
         }
@@ -2921,28 +2883,76 @@ private struct VehicleOnboardingCard: View {
     }
 }
 
+/// What the planning and route screens want open, in one value the registry
+/// is synced from.
+private struct PlanningSync: Equatable {
+    var state: WindowState
+    var open: [WindowSlot]
+    var icons: Int
+}
+
+/// One round icon in the strip.
+private enum StripIcon: Identifiable, Equatable {
+    case gear
+    case recenter
+    case tucked(CollapsedPanelTray.PanelBadge)
+    case noRoom(WindowSlot)
+
+    var id: String {
+        switch self {
+        case .gear: "gear"
+        case .recenter: "recenter"
+        case .tucked(let badge): "tucked." + badge.id
+        case .noRoom(let slot): "noroom." + slot.rawValue
+        }
+    }
+}
+
+/// Planning and route chrome. The window registry places every window; this
+/// view only says which are open and draws each one at its frame, with the
+/// round icons in the strip at the right edge.
 private struct PlanningChrome: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var registry: WindowRegistry
     @Environment(\.golden) private var golden
-    #if os(iOS)
-        @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
+    @Environment(\.mapKeyComesBack) private var mapKeyComesBack
     let isCompact: Bool
     @Binding var camera: MapCameraPosition
     /// The open detail cards (a tapped hazard, a tourist stop, the towing
-    /// limits, the crash check-in), placed in this chrome's own bottom stack.
+    /// limits), drawn in the info card window.
     let detailCards: AnyView?
     /// The map was panned off the driver while planning: offer the way
     /// back (the drive bar has its own re-center while driving).
     var showsRecenter = false
-    /// The map key, on the route screen: it stands right under the trip
-    /// pill, so the pill's Edit sits directly above the key.
+    /// The map key, on the route screen.
     var showsLegend = false
     /// A hazard sweep is out for the area on screen (the key says so).
     var legendChecking = false
 
-    /// Whether the Mac's settings panel is open in the top-right column.
-    private var settingsInColumn: Bool {
+    private var choosing: Bool { model.mode == .choosing }
+
+    private func tucked(_ id: String) -> Bool { model.collapsedPanels.contains(id) }
+
+    /// A limit filter is on, so there is a Vehicle limits window to show.
+    private var limitsApply: Bool {
+        model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
+    }
+
+    /// A red alert is up: the vehicle prompt waits.
+    private var redAlertUp: Bool {
+        model.imminentWarning?.action.isRed == true
+    }
+
+    /// The first-launch vehicle prompt waits while a card the driver opened
+    /// or a red alert needs the room.
+    private var showsNag: Bool {
+        !choosing && model.needsVehicleOnboarding && detailCards == nil && !redAlertUp
+    }
+
+    private var showsInfo: Bool { detailCards != nil || showsNag }
+
+    private var settingsOpen: Bool {
         #if os(macOS)
             model.showSettings
         #else
@@ -2950,289 +2960,162 @@ private struct PlanningChrome: View {
         #endif
     }
 
-    /// The right column's width on wide layouts: the gear's, or the settings
-    /// panel's while it is open (never narrower than the sheet's own floor).
-    private var columnWidth: CGFloat {
-        settingsInColumn ? max(golden.sidePanel, 340) : golden.iconCircle
+    /// The windows that want to be open, in the order a phone keeps the last
+    /// of (the trip pill, until the driver opens something else).
+    private var wanted: [WindowSlot] {
+        var slots: [WindowSlot] = []
+        if !tucked(choosing ? "routes" : "planner") { slots.append(.leftMenu) }
+        if choosing {
+            if showsLegend { slots.append(.risk) }
+            if limitsApply, !tucked("sliders") { slots.append(.vehicleLimits) }
+            if !tucked("summary") { slots.append(.tripPill) }
+        }
+        if showsInfo { slots.append(.infoCard) }
+        if settingsOpen { slots.append(.settings) }
+        return slots
     }
 
-    /// The top-right column: the gear, the tucked-menu icons stacked right
-    /// under it with no dead gap, and on the Mac the settings panel the gear
-    /// opens. One column, so none of them can sit on another.
-    private var gearColumn: some View {
-        VStack(alignment: .trailing, spacing: golden.pad) {
-            SettingsGear()
-                .chromeRegion("gear")
-            if showsRecenter {
-                PlanningRecenterButton()
-                    .chromeRegion("recenter")
-            }
-            CollapsedPanelTray()
-            #if os(macOS)
-                if model.showSettings {
-                    SettingsPanelCard()
-                        .chromeRegion("settings-panel")
-                }
-            #endif
+    /// The icons that are always there or are tucked windows, in strip order:
+    /// the gear, the Vehicle limits icon, the way back to the driver, then
+    /// the other tucked windows. Windows with no room add theirs after.
+    private var baseIcons: [StripIcon] {
+        let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+        var icons: [StripIcon] = [.gear]
+        if let limits = badges.first(where: { $0.id == "sliders" }) { icons.append(.tucked(limits)) }
+        if showsRecenter { icons.append(.recenter) }
+        for badge in badges where badge.id != "sliders" { icons.append(.tucked(badge)) }
+        return icons
+    }
+
+    private var syncValue: PlanningSync {
+        PlanningSync(
+            state: choosing ? .routes : .planning, open: wanted, icons: baseIcons.count)
+    }
+
+    private func noRoomBadge(_ slot: WindowSlot) -> (symbol: String, name: String) {
+        switch slot {
+        case .tripPill: ("arrow.triangle.turn.up.right.circle.fill", "Trip")
+        case .risk: ("list.bullet.rectangle", "Map key")
+        case .vehicleLimits: ("slider.horizontal.3", "Vehicle limits")
+        default: ("info.circle.fill", "Details")
         }
     }
 
-    /// The tucked-menu icons go in a row beside the gear on a phone held
-    /// sideways: a column is as tall as its icons, and there it ran the
-    /// planner's Plan route button off the screen. A fixed rule rather than
-    /// a size test, which could flip the corner back and forth as the banner
-    /// beside it grew and shrank.
-    private var trayInRow: Bool {
-        #if os(iOS)
-            verticalSizeClass == .compact
-        #else
-            false
-        #endif
+    /// A window with no room asks for it: the cards that can be tucked make
+    /// way (on a phone the last one opened is the one kept).
+    private func makeRoom(for slot: WindowSlot) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            registry.openWindow(slot)
+            if registry.windowClass != .phone {
+                for (id, other) in [("sliders", WindowSlot.vehicleLimits), ("legend", .risk), ("summary", .tripPill)]
+                where other != slot {
+                    _ = model.collapsedPanels.insert(id)
+                }
+            }
+        }
     }
 
-    /// The phone's top-right corner: the gear, and the tucked-menu icons in
-    /// a column under it or a row beside it.
     @ViewBuilder
-    private var compactGearCorner: some View {
-        if trayInRow {
-            HStack(alignment: .top, spacing: golden.pad) {
-                CollapsedPanelTray(axis: .horizontal)
-                if showsRecenter {
-                    PlanningRecenterButton()
-                        .chromeRegion("recenter")
+    private func iconView(_ icon: StripIcon) -> some View {
+        switch icon {
+        case .gear:
+            SettingsGear()
+        case .recenter:
+            PlanningRecenterButton()
+        case .tucked(let badge):
+            TrayBadgeButton(symbol: badge.symbol, name: badge.name) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    CollapsedPanelTray.restore(badge.id, model: model)
                 }
-                SettingsGear()
-                    .chromeRegion("gear")
             }
-        } else {
-            VStack(alignment: .trailing, spacing: golden.pad) {
-                SettingsGear()
-                    .chromeRegion("gear")
-                if showsRecenter {
-                    PlanningRecenterButton()
-                        .chromeRegion("recenter")
-                }
-                CollapsedPanelTray()
-            }
+        case .noRoom(let slot):
+            let badge = noRoomBadge(slot)
+            TrayBadgeButton(symbol: badge.symbol, name: badge.name) { makeRoom(for: slot) }
         }
     }
 
-    /// A red alert is up. It sits above every convenience card: it is sized
-    /// before the planner and the route list, and the vehicle nag waits.
-    private var redAlertUp: Bool {
-        model.imminentWarning?.action.isRed == true
-    }
-
-    /// What arrives at the top while planning: the offline pill and a red
-    /// alert (a red alert matters while planning too — the HUD's banner).
-    /// The pill lies flat; the alert scrolls in its own region when the
-    /// window has no room for all of it. Scrolling regions register as a
-    /// whole: a row scrolled out of view is not covering anything.
-    private var topStack: some View {
+    /// The banners band: the offline pill and a red alert (a red alert
+    /// matters while planning too). The band scrolls at a third of the
+    /// screen, so the planner still has room to type.
+    private var bannerContent: some View {
         VStack(spacing: 8) {
             if OfflinePill.shows(model.breadcrumbs) {
                 OfflinePill()
-                    .chromeRegion("offline-pill")
             }
-            // Up to a third of the window, like the drive screen's alerts:
-            // sized first, it must still leave the planner room to type.
-            ScrollWhenTight(maxHeight: golden.size.height / 3) {
-                // Its X tucks it into the tray under the gear; the warning is
-                // still in force and comes back from there.
-                if let warning = model.imminentWarning, !model.imminentWarningTucked {
-                    ImminentBannerView(
-                        warning: warning, isCompact: isCompact,
-                        onDismiss: { model.tuckImminentWarning() },
-                        onShelterDelay: nil, onFindRest: nil)
-                }
+            // Its X tucks it into the tray; the warning is still in force and
+            // comes back from there.
+            if let warning = model.imminentWarning, !model.imminentWarningTucked {
+                ImminentBannerView(
+                    warning: warning, isCompact: isCompact,
+                    onDismiss: { model.tuckImminentWarning() },
+                    onShelterDelay: nil, onFindRest: nil)
             }
-            .chromeRegion("top-banners")
         }
     }
 
-    /// The cards above the planner or the route list: the open detail
-    /// cards and, when asked, the vehicle nag. One scrolling region, so a tall
-    /// card or the largest text size scrolls instead of pushing the planner
-    /// under the keyboard or the stack up under the gear.
-    @ViewBuilder
-    private func cardsAbovePlanner(showsNag: Bool, nagWidth: CGFloat?) -> some View {
-        if detailCards != nil || showsNag {
-            ScrollWhenTight {
+    private var phonePortrait: Bool {
+        registry.windowClass == .phone && golden.size.width <= golden.size.height
+    }
+
+    var body: some View {
+        let icons = baseIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) }
+        ZStack {
+            Color.clear
+            WindowBox(slot: .banners, probe: true) { bannerContent }
+            // The crash check-in is a pop-up: its buttons never scroll away.
+            WindowBox(slot: .popup, probe: true) {
+                if model.crash.state != .idle {
+                    CrashCheckInCard()
+                }
+            }
+            WindowBox(
+                slot: .leftMenu, measured: false, alignment: phonePortrait ? .bottom : .top
+            ) {
+                if choosing {
+                    RouteChoicesView(camera: $camera)
+                } else {
+                    PlannerPanel(camera: $camera)
+                }
+            }
+            WindowBox(slot: .infoCard) {
                 VStack(spacing: 8) {
                     if let detailCards {
                         detailCards
                     }
                     if showsNag {
                         VehicleOnboardingCard()
-                            .frame(width: nagWidth)
                     }
                 }
             }
-            // Always room to see a card begin, even with the keyboard up.
-            .frame(minHeight: min(golden.bottomClear * 0.6, golden.size.height / 8), alignment: .bottom)
-            // No wider than the cards: a scroll view catches the map's drags
-            // across its whole width.
-            .frame(
-                maxWidth: isCompact
-                    ? .infinity
-                    : (detailCards == nil ? (nagWidth ?? golden.cardMax) : golden.cardMax)
-            )
-            // Yields before the rows around it: the red alert above and the
-            // crash check-in below keep their room first.
-            .layoutPriority(-0.5)
-            .chromeRegion(detailCards != nil ? "detail-cards" : "vehicle-card")
+            WindowBox(slot: .vehicleLimits) { FilterSlidersCard() }
+            WindowBox(slot: .tripPill) { TripSummaryPill() }
+            WindowBox(slot: .risk) {
+                LegendCard(
+                    isCompact: isCompact, inStack: true, checking: legendChecking,
+                    fillWidth: registry.frame(for: .risk)?.width)
+            }
+            #if os(macOS)
+                WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
+            #endif
+            ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
+                if registry.iconFrames.indices.contains(index) {
+                    let frame = registry.iconFrames[index]
+                    iconView(icon)
+                        .position(x: frame.midX, y: frame.midY)
+                        .chromeRegion("icon." + icon.id)
+                }
+            }
         }
-        // The crash check-in never waits in the cards' scroll: a row of its
-        // own, whose buttons never scroll.
-        if model.crash.state != .idle {
-            CrashCheckInCard()
-                .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-                .chromeRegion("crash-check-in")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: syncValue, initial: true) { _, value in
+            registry.sync(state: value.state, open: value.open, icons: value.icons)
         }
-    }
-
-    var body: some View {
-        if isCompact {
-            // The gear column owns the top-right corner. Alerts use the top of
-            // the screen BESIDE it rather than a row under it, and everything
-            // else stacks below the taller of the two. A row, not a computed
-            // height: the old limit let the largest text size push the vehicle
-            // card up over the tucked-menu icons.
-            VStack {
-                HStack(alignment: .top, spacing: golden.pad) {
-                    topStack
-                        .frame(maxWidth: .infinity)
-                    compactGearCorner
-                }
-                // A red alert is sized before the planner and the route
-                // list; with the keyboard up it lost its last lines and its
-                // Official alert row to them.
-                .layoutPriority(redAlertUp ? 2 : 0)
-                // EVERYTHING ELSE HANGS FROM THE BOTTOM. The top of a
-                // phone screen is the most valuable map there is — it is
-                // the road ahead — so no card is allowed to sit up there
-                // and the whole choosing stack drops to the thumb end,
-                // the same way the planner always has.
-                // Empty map takes only what the rows leave.
-                Spacer(minLength: 0)
-                    .layoutPriority(-1)
-                if model.mode == .choosing {
-                    cardsAbovePlanner(showsNag: false, nagWidth: nil)
-                    TripSummaryPill()
-                        .chromeRegion("trip-pill")
-                    if showsLegend {
-                        LegendCard(isCompact: true, inStack: true, checking: legendChecking)
-                    }
-                    FilterSlidersCard()
-                        .chromeRegion("sliders")
-                    // Enough for a whole route card, and no more: the
-                    // map above still has to show the route chosen.
-                    RouteChoicesView(camera: $camera)
-                        .frame(maxHeight: golden.choicesPanelHeight)
-                        .chromeRegion("routes")
-                } else {
-                    // The vehicle nag waits while a card the driver just
-                    // opened needs the room (a phone with the keyboard up
-                    // cannot fit both above the planner), and while a red
-                    // alert is up: it sat over the alert's Official alert row.
-                    cardsAbovePlanner(
-                        showsNag: model.needsVehicleOnboarding && detailCards == nil
-                            && !redAlertUp,
-                        nagWidth: nil)
-                    PlannerPanel(camera: $camera)  // planner bottom-center
-                        // The planner the driver is typing into gets its room
-                        // first; the cards above it scroll in what is left.
-                        .layoutPriority(1)
-                        .chromeRegion("planner")
-                }
-            }
-            .padding(golden.pad)
-        } else if model.mode == .choosing {
-            // Three columns: the route list down the left, alerts and detail
-            // cards in the middle, and the gear column with the trip pill and
-            // the vehicle limits down the right. Columns cannot overlap.
-            HStack(alignment: .top, spacing: golden.pad) {
-                // Narrower while the Mac's settings card widens the right
-                // column, so the alerts and cards between them stay readable.
-                RouteChoicesView(camera: $camera)
-                    .frame(width: settingsInColumn ? max(golden.sideColumn, 260) : golden.sidePanel)
-                    .chromeRegion("routes")
-                VStack(spacing: 8) {
-                    topStack
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    cardsAbovePlanner(showsNag: false, nagWidth: nil)
-                }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .trailing, spacing: 10) {
-                    // An open settings card shares the column's height with
-                    // the limits card; both scroll.
-                    gearColumn
-                    FilterSlidersCard()
-                        .chromeRegion("sliders")
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    // The trip and its Edit, directly above the map key.
-                    TripSummaryPill()
-                        .chromeRegion("trip-pill")
-                    if showsLegend {
-                        LegendCard(inStack: true, checking: legendChecking)
-                    }
-                }
-                .frame(
-                    width: settingsInColumn ? max(golden.sidePanel, 340) : golden.sideColumn,
-                    alignment: .trailing)
-            }
-            .padding(golden.pad)
-        } else {
-            // One structure whether or not settings is open, so opening it
-            // on the Mac moves only the gear's column. Switching between two
-            // layouts rebuilt the planner, dropping what was typed, and
-            // reloaded an open tourist card.
-            HStack(alignment: .top, spacing: golden.pad) {
-                VStack {
-                    HStack(alignment: .top, spacing: golden.pad) {
-                        if !settingsInColumn {
-                            // As wide as the gear column, so the banners stay centred.
-                            Color.clear
-                                .frame(width: columnWidth, height: 1)
-                        }
-                        topStack
-                            .frame(maxWidth: golden.cardMax)
-                            .frame(maxWidth: .infinity)
-                        if !settingsInColumn {
-                            gearColumn
-                                .frame(width: columnWidth, alignment: .trailing)
-                        }
-                    }
-                    // A red alert is sized before the planner (see the
-                    // phone layout above).
-                    .layoutPriority(redAlertUp ? 2 : 0)
-                    // Empty map takes only what the rows leave.
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    // Planner bottom-center, with the vehicle nag stacked
-                    // directly above it rather than floating on a
-                    // phone-tuned padding that lands mid-map on a tablet.
-                    // The nag waits while a red alert is up.
-                    cardsAbovePlanner(
-                        showsNag: model.needsVehicleOnboarding && !redAlertUp,
-                        nagWidth: golden.sidePanel)
-                    PlannerPanel(camera: $camera)
-                        .frame(width: golden.sidePanel)
-                        .layoutPriority(1)
-                        .chromeRegion("planner")
-                }
-                .frame(maxWidth: .infinity)
-                // Settings open on the Mac: the gear's column runs the
-                // window's full height BESIDE the planner. Stacked above it,
-                // the settings card ran the planner off the window.
-                if settingsInColumn {
-                    gearColumn
-                        .frame(width: columnWidth, alignment: .trailing)
-                }
-            }
-            .padding(golden.pad)
+        // A click on the map used to hide the limits card until a filter was
+        // touched; now it tucks into its icon like the card's own X does.
+        .onChange(of: model.filterCardsHidden, initial: true) { _, hidden in
+            guard hidden else { return }
+            if choosing, limitsApply { _ = model.collapsedPanels.insert("sliders") }
+            model.filterCardsHidden = false
         }
     }
 }
@@ -3305,6 +3188,18 @@ struct OfflinePill: View {
                 .shadow(color: Theme.cardShadow, radius: 18, y: 6)
         }
     }
+
+    /// Settings in its registry window: the slot gives the size, the sheet
+    /// scrolls inside it.
+    struct SettingsWindowBody: View {
+        var body: some View {
+            SettingsSheet()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                .shadow(color: Theme.cardShadow, radius: 18, y: 6)
+        }
+    }
 #endif
 
 /// Set on the main actor when the sweep's slow feeds have all come in.
@@ -3328,7 +3223,6 @@ private struct ChromeOverlapReporter: View {
     let frames: [ChromeFrame]
     let size: CGSize
     let insets: EdgeInsets
-    @Binding var legendYields: Bool
     let cover: ChromeCoverBox
 
     private static let outlines =
@@ -3368,11 +3262,8 @@ private struct ChromeOverlapReporter: View {
 
     private func evaluate(_ frames: [ChromeFrame]) {
         let overlaps = ChromeLayout.overlaps(frames)
-        let legendCovered = overlaps.contains { $0.0 == "legend" || $0.1 == "legend" }
-        if legendCovered != legendYields {
-            legendYields = legendCovered
-        }
-        for (a, b, shared) in overlaps where a != "legend" && b != "legend" {
+        // Settings is the one window allowed to cover another.
+        for (a, b, shared) in overlaps where a != "window.settings" && b != "window.settings" {
             FlowsDiag.logThrottled(
                 key: "layout.\(a).\(b)", interval: 60, .warn, "layout",
                 "\(a) overlaps \(b) by \(Int(shared.width))x\(Int(shared.height)) pt "
@@ -3399,33 +3290,23 @@ struct FilterSlidersCard: View {
     #endif
 
     var body: some View {
-        // A map click hides the card (click-off dismiss); touching any
-        // filter brings it back.
-        if !model.filterCardsHidden,
-            model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
-                || model.routeFilters.contains(.bridgeWeight)
+        // The window box scrolls the card when the slot is shorter than it.
+        if model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
         {
-            // Compact layouts span the window width (240 pt reads as a side
-            // panel only next to a desktop map) and scroll when all three
-            // filter sections are open — stacked above the route list they
-            // pushed it off a phone screen.
-            ScrollWhenTight {
+            Group {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Vehicle limits")
                             .scaledFont(.caption, weight: .bold)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        // X = minimize into the round limits icon at the top right.
-                        Button {
+                        // X = minimize into the round limits icon at the right.
+                        WindowCloseButton(id: "vehicle-limits", label: "Tuck the limits card away") {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 _ = model.collapsedPanels.insert("sliders")
                             }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .help("Tuck the limits card away")
                     }
                     if model.routeFilters.contains(.lowBridges) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -3514,7 +3395,7 @@ struct FilterSlidersCard: View {
                 .padding(golden.padCard)
             }
             .collapsibleMenu("sliders")
-            .frame(maxWidth: isCompact ? .infinity : golden.sideColumn)
+            .frame(maxWidth: .infinity)
             .background(Theme.cardBackground)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -3729,7 +3610,7 @@ struct CollapsedPanelTray: View {
     @Environment(\.golden) private var golden
     @Environment(\.mapKeyComesBack) private var mapKeyComesBack
 
-    struct PanelBadge: Identifiable {
+    struct PanelBadge: Identifiable, Equatable {
         let id: String
         let symbol: String
         let name: String
@@ -3745,6 +3626,9 @@ struct CollapsedPanelTray: View {
             name: "Route choices"),
         PanelBadge(id: "sliders", symbol: "slider.horizontal.3", name: "Vehicle limits"),
         PanelBadge(id: "legend", symbol: "list.bullet.rectangle", name: "Map key"),
+        PanelBadge(
+            id: "summary", symbol: "arrow.triangle.turn.up.right.circle.fill",
+            name: "Trip summary"),
         PanelBadge(
             id: "fuel", symbol: "gauge.with.dots.needle.bottom.50percent",
             name: "Driving instruments"),
@@ -3772,12 +3656,30 @@ struct CollapsedPanelTray: View {
         return model.collapsedPanels.order.compactMap { id in
             panels.first {
                 $0.id == id
+                    // The trip summary only exists on the route screen, and the
+                    // limits card only while a limit filter is on.
+                    && (id != "summary" || screen == .choosing)
+                    && (id != "sliders" || limitFilterOn(model))
                     && TuckedMenus.comesBack(
                         id, on: screen,
                         mapKeyComesBack: mapKeyComesBack,
                         hasWarning: model.imminentWarning != nil)
             }
         }
+    }
+
+    @MainActor
+    private static func limitFilterOn(_ model: AppModel) -> Bool {
+        model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
+    }
+
+    /// Brings a tucked menu back (the limits card also forgets a map click
+    /// that hid it).
+    @MainActor
+    static func restore(_ id: String, model: AppModel) {
+        _ = model.collapsedPanels.remove(id)
+        if id == "sliders" { model.filterCardsHidden = false }
     }
 
     /// Whether any tucked menu has an icon to show on this screen.
@@ -3807,12 +3709,24 @@ struct CollapsedPanelTray: View {
     }
 
     private func badgeButton(_ panel: PanelBadge) -> some View {
-        Button {
+        TrayBadgeButton(symbol: panel.symbol, name: panel.name) {
             withAnimation(.easeInOut(duration: 0.2)) {
-                _ = model.collapsedPanels.remove(panel.id)
+                Self.restore(panel.id, model: model)
             }
-        } label: {
-            Image(systemName: panel.symbol)
+        }
+    }
+}
+
+/// One round icon that brings a tucked or squeezed-out window back.
+struct TrayBadgeButton: View {
+    @Environment(\.golden) private var golden
+    let symbol: String
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: golden.iconCircle * 0.4, weight: .semibold))
                 .frame(width: golden.iconCircle, height: golden.iconCircle)
                 .background(Theme.cardBackground)
@@ -3820,10 +3734,10 @@ struct CollapsedPanelTray: View {
                 .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         }
         .buttonStyle(.plain)
-        .help("Show \(panel.name)")
-        // Said aloud by VoiceOver: the symbol's own name ("bulleted list in a
-        // rectangle") told nobody what the button brings back.
-        .accessibilityLabel("Show \(panel.name)")
+        .help("Show \(name)")
+        // Said aloud by VoiceOver: the symbol's own name told nobody what the
+        // button brings back.
+        .accessibilityLabel("Show \(name)")
     }
 }
 
@@ -5241,6 +5155,7 @@ private struct TripSummaryPill: View {
             Text(tripText)
                 .scaledFont(size: 13, weight: .semibold)
                 .lineLimit(1)
+            Spacer(minLength: 0)
             Button("Edit") {
                 // A trip still loaded under the choices (arrived, Done not
                 // pressed, when the next was planned) ends here as Done would
@@ -5268,9 +5183,15 @@ private struct TripSummaryPill: View {
             .scaledFont(size: 13, weight: .bold)
             .buttonStyle(.plain)
             .foregroundStyle(.blue)
+            WindowCloseButton(id: "trip-pill", label: "Tuck the trip summary away") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    _ = model.collapsedPanels.insert("summary")
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 40)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .frame(maxWidth: .infinity, minHeight: 40)
         .background(Theme.cardBackground)
         .clipShape(Capsule())
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -5300,6 +5221,9 @@ private struct LegendCard: View {
     var inStack = false
     /// A hazard sweep is out for the area on screen.
     var checking = false
+    /// The width the registry gave the key; nil draws it at its own size.
+    var fillWidth: CGFloat?
+    private var drawWidth: CGFloat { fillWidth.map { max($0 - golden.padCard * 2, 0) } ?? golden.legendDrawWidth }
 
     /// Which free corner the legend snaps to (planning; the route screen
     /// stacks it under the trip pill). Regular layouts keep the web app's
@@ -5332,22 +5256,12 @@ private struct LegendCard: View {
         legendContent
             .allowsHitTesting(false)
             .overlay(alignment: .topTrailing) {
-                Button {
+                WindowCloseButton(id: "risk", label: "Tuck the key away") {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         _ = model.collapsedPanels.insert("legend")
                     }
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(.body)
-                        .foregroundStyle(.secondary)
-                        // A fingertip target around the small glyph.
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("Tuck the key away")
             }
-            .chromeRegion("legend")
     }
 
     private var legendContent: some View {
@@ -5373,7 +5287,7 @@ private struct LegendCard: View {
                     ],
                     startPoint: .leading, endPoint: .trailing
                 )
-                .frame(width: golden.legendDrawWidth, height: 8)
+                .frame(width: drawWidth, height: 8)
                 .clipShape(Capsule())
                 .overlay(alignment: .leading) { percentLines }
                 .frame(height: 12)
@@ -5383,7 +5297,7 @@ private struct LegendCard: View {
                     Spacer()
                     Text("Severe").scaledFont(size: 8)
                 }
-                .frame(width: golden.legendDrawWidth)
+                .frame(width: drawWidth)
                 .foregroundStyle(.secondary)
             }
             // A colour ramp says nothing to a screen reader, and nothing to
@@ -5425,12 +5339,12 @@ private struct LegendCard: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .frame(width: golden.legendDrawWidth)
+                .frame(width: drawWidth)
             }
         }
         // The key hugs its own content — without a width the header's
         // spacer would stretch the whole card across the window.
-        .frame(width: golden.legendDrawWidth)
+        .frame(width: drawWidth)
         .padding(golden.padCard)
         .background(Theme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -5440,7 +5354,7 @@ private struct LegendCard: View {
     /// The marks on the ramp: one line at each 20% (20, 40, 60, 80, 100),
     /// a dark core with a light edge so it reads on green and on red.
     private var percentLines: some View {
-        let width = golden.legendDrawWidth
+        let width = drawWidth
         return ZStack(alignment: .leading) {
             ForEach(1...5, id: \.self) { step in
                 Rectangle()
@@ -5459,7 +5373,7 @@ private struct LegendCard: View {
     /// reach, and shrinks to fit it: on a phone the ramp is ~80 pt, and
     /// "80" and "100%" printed on top of each other ("1800%") or cut off.
     private var percentLabels: some View {
-        let width = golden.legendDrawWidth
+        let width = drawWidth
         let slot = width / 5 - 1
         return ZStack(alignment: .leading) {
             ForEach(1...5, id: \.self) { step in
