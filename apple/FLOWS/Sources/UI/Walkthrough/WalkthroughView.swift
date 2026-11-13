@@ -40,14 +40,14 @@ struct WalkthroughView: View {
     }
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { geo in
             ZStack {
                 // The picture covers the whole window, whatever its size.
                 PixelSceneView(picture: picture, clearBottom: clearBottom)
                     .ignoresSafeArea()
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    card
+                    card(controlsOverlap: geo.size.width < Self.cardWidth + 2 * Self.cornerRoom)
                         .padding(.bottom, 4)
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
@@ -134,18 +134,26 @@ struct WalkthroughView: View {
     /// How solid the question card is (the rest lets the picture through).
     private static let cardOpacity: Double = 0.72
 
-    private var card: some View {
+    /// The card's widest, and the room Back and Next take in a window corner
+    /// (button, its 16 pt margin and a little air). When the window is narrower
+    /// than the card plus both corners the buttons lie over the card's foot.
+    private static let cardWidth: CGFloat = 520
+    private static let cornerRoom: CGFloat = 150
+
+    private func card(controlsOverlap: Bool) -> some View {
         ScrollWhenTight {
             VStack(alignment: .leading, spacing: 12) {
                 stepView
                     .id(state.position)
-                    .transition(.opacity)
-                // Room for the Back and Next buttons laid over the card.
-                Color.clear.frame(height: Theme.tapMinimum + 24)
+                    // The old page leaves at once and the new one fades in: no
+                    // two pages of text are ever drawn over each other.
+                    .transition(AsymmetricTransition(insertion: .opacity, removal: .identity))
+                // Room for Back and Next only where they lie over the card.
+                if controlsOverlap { Color.clear.frame(height: Theme.tapMinimum + 24) }
             }
             .padding(16)
         }
-        .frame(maxWidth: 520)
+        .frame(maxWidth: Self.cardWidth)
         // See-through: the picture shows behind the card, the text stays readable.
         .background(Theme.cardBackground.opacity(Self.cardOpacity))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

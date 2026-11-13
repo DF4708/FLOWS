@@ -8,6 +8,12 @@
 
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+#else
+    import UIKit
+#endif
+
 /// A row of buttons where exactly one is chosen (or none yet).
 struct WalkthroughChoice<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
@@ -30,16 +36,39 @@ struct WalkthroughChoice<Value: Hashable>: View {
     }
 }
 
-/// Page 1: the name, what the letters say, and one line about the purpose.
-struct WalkthroughWelcomePage: View {
+/// The app's own icon, or nothing when the system gives none (no blank slot).
+private struct WalkthroughAppIcon: View {
     var body: some View {
-        VStack(spacing: 10) {
-            Image("AppIcon")
+        if let icon = Self.icon {
+            icon
                 .resizable()
                 .scaledToFit()
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityHidden(true)
+        }
+    }
+
+    private static var icon: Image? {
+        #if os(macOS)
+            return Image(nsImage: NSApplication.shared.applicationIconImage)
+        #else
+            guard
+                let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
+                let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+                let files = primary["CFBundleIconFiles"] as? [String],
+                let name = files.last, let image = UIImage(named: name)
+            else { return nil }
+            return Image(uiImage: image)
+        #endif
+    }
+}
+
+/// Page 1: the name, what the letters say, and one line about the purpose.
+struct WalkthroughWelcomePage: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            WalkthroughAppIcon()
             Text("FLOWS").walkthroughTitleFont()
             Text("Forecasted Live Operational Weather System")
                 .walkthroughOptionFont()
@@ -50,7 +79,7 @@ struct WalkthroughWelcomePage: View {
             )
             .walkthroughBodyFont()
             .multilineTextAlignment(.center)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary)
         }
     }
 }
