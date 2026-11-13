@@ -285,3 +285,22 @@ Facade calls both halves share (A builds, B calls):
 - `PlacesAlongRoute.list(kind, routeID)` cached per route, plus `RestFilter.apply` and `WikipediaSummary.get(place)` (P7, P8, P12, W12).
 - `Onboarding.seen/markSeen` and `TripNeedsDefaults.all` (O1, O3, O4).
 - `SelectedRouteOrder` (T2): A returns the draw order; B draws it last.
+
+## Owner addition: V7 (2026-11-13, during design)
+
+- **V7** done when: every ARPAbet phoneme (39) and stress mark (0, 1, 2)
+  maps to one IPA string; a pinned CMUdict copy with its licence sits in
+  the tables manifest (date, checksum) and loads as a read-only table;
+  `SpokenText.pronounce(line) -> [(range, ipa)]` marks only name words
+  (capitalised, not on the common-word list, found in the hand table or
+  CMUdict, hand table first); `VoiceAnnouncer` and the crash prompt build
+  the utterance from an attributed string with
+  `AVSpeechSynthesisIPANotationAttribute` on those ranges; the string's
+  plain text equals `SpokenText.expand(line)` exactly. 10,000 seeded random
+  lines: no common word gets IPA, plain text unchanged, every range lies on
+  word bounds. A missing table or word gives plain text. Checked by: central
+  test + mutation (each phoneme row, the stress rule, the name rule, the
+  hand-table-first rule). Engine: rust/flows-core/src/pronounce.rs + the
+  `SpokenText` facade. Risk: which Apple voices honour the IPA attribute is
+  not documented per voice; design checks Samantha, Karen, Moira, Tessa and
+  the male choices on the Mac, and the owner listens on the iPhone.

@@ -385,3 +385,28 @@ The "done" checks are frozen in `freeze-A.md` (engines) and `freeze-B.md`
 11. Shared calls are the list at the end of `freeze-A.md` plus
     `WalkthroughRadio.station` and `WindowRegistry.popupSlot`. Design may add
     a call only by listing it in both design files.
+
+## Owner addition during design (2026-11-13)
+
+Owner: "let's hold on Kokoro for this waterfall cycle and do the prior plan
+with Apple voices. But use the public CMUdict to improve our Apple voice
+pronunciation." Research: `docs/plans/research-kokoro-licence.md`.
+
+12. **Kokoro** stays out of this cycle (item 20 stands). Apple voices only.
+13. **V7, CMUdict pronunciation (A owns the engine, B the credit line).**
+    - Source: a pinned copy of the CMU Pronouncing Dictionary (BSD-style
+      licence, licence text shipped with it), in the tables manifest with
+      date and checksum, last known good. Read as a read-only table; no
+      download at run time.
+    - Use: after the V3 rewrite, each name word in a spoken line (place,
+      road and town names; capitalised words not on a common-word list)
+      that CMUdict knows gets its IPA through
+      `AVSpeechSynthesisIPANotationAttribute` on the utterance's attributed
+      string. A small hand table of names wins over CMUdict. Common words
+      are left to the Apple voice.
+    - Never changes the words: the plain text of the spoken string equals
+      the V3 output exactly, and printed or shown text is never touched.
+    - Fails safe: a word not found, a table that will not open, or a voice
+      that ignores the attribute means plain text, as today.
+    - Credit: one line in Settings, Sources (B).
+    - Owner listens on the iPhone with the other device checks.
