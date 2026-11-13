@@ -57,12 +57,18 @@ enum TrafficAhead {
             minSaveSeconds) == 1 ? .goAround : .stay
     }
 
-    /// The notice, in plain words.
-    static func prompt(mph: Double, delayMinutes: Double, clearMinutes: Double?) -> TrafficAheadPrompt {
+    /// The notice, in the plan's words (D3). The jam's start and speed are
+    /// estimates, so each figure says "about".
+    static func prompt(
+        mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double = 1
+    ) -> TrafficAheadPrompt {
         let delay = max(1, Int(delayMinutes.rounded()))
         let clear = clearMinutes.map { max(1, Int($0.rounded())) }
-        var text = "Traffic ahead. About \(delay) minutes slower."
-        if let clear { text += " It should clear in about \(clear) minutes." }
+        let toJam = max(1, Int(toJamMinutes.rounded()))
+        let speed = max(1, Int(mph.rounded()))
+        let text =
+            "Traffic up ahead, expect to slow down in about \(toJam) minutes to about \(speed) miles per hour "
+            + "and a delay of about \(delay) minutes. If a faster route appears, I will automatically re-route you to it."
         return TrafficAheadPrompt(
             text: text, jamMph: mph, delayMinutes: delay, clearMinutes: clear)
     }

@@ -3401,6 +3401,9 @@ final class AppModel: ObservableObject {
 
     private var lastRestFix: CLLocation?
     private var tooLongShown = RestState.TooLong.none
+    private var dueShown = false
+    static let tooLongText =
+        "Drive safely, consider pulling over for a break. You've been driving without a stop for longer than recommended. You are worth more than a 10-minute delay."
 
     /// The rest clock (D4): feeds the drive log to `RestClock` and says the
     /// "too long" notice once per level.
@@ -3420,14 +3423,16 @@ final class AppModel: ObservableObject {
             sliderIntervalSeconds: tripRestMinutes * 60)
         let state = RestClock.evaluate(log)
         if state != restState { restState = state }
-        if state.tooLong == .none {
+        // D4: too long without a stop (the rest is due) or on the road near ten
+        // hours: the plan's words, once for each time it begins.
+        let tooLongNow = state.phase == .due || state.tooLong != .none
+        if !tooLongNow {
             tooLongShown = .none
-        } else if state.tooLong != tooLongShown {
+            dueShown = false
+        } else if (state.phase == .due && !dueShown) || (state.tooLong != .none && state.tooLong != tooLongShown) {
+            dueShown = state.phase == .due
             tooLongShown = state.tooLong
-            tooLongPrompt =
-                state.tooLong == .hard
-                ? "You have been on the road a very long time. Please stop and rest."
-                : "You have been on the road a long time. Think about a rest soon."
+            tooLongPrompt = Self.tooLongText
         }
     }
 
@@ -5654,6 +5659,7 @@ final class AppModel: ObservableObject {
         lastRestFix = nil
         tooLongPrompt = nil
         tooLongShown = .none
+        dueShown = false
         upcomingSteepGrade = nil
         workZonesAhead = 0
         workZoneRoad = nil
@@ -6498,7 +6504,13 @@ final class AppModel: ObservableObject {
                     }
                     self.trafficAheadPrompt = TrafficAhead.prompt(
                         mph: jam.mph, delayMinutes: jam.delayMinutes,
-                        clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps))
+                        clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps),
+                        // The jam's start is not known; the middle of the probed
+                        // stretch is the estimate.
+                        toJamMinutes: scaledBaseline / 120)
+                    if self.voiceAlerts, let said = self.trafficAheadPrompt?.text {
+                        DriveVoice.shared.speak(said)
+                    }
                 }
                 // A FRESH jam is weighed once (not every re-measure of the
                 // same jam): a faster road is taken, offered or refused, and
