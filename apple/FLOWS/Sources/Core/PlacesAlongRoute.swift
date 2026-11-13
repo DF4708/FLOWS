@@ -10,6 +10,9 @@ import CoreLocation
 import FlowsBridge
 import Foundation
 import MapKit
+import os
+
+private let placesLog = Logger(subsystem: "com.flows.app", category: "places")
 
 /// What a Trip Options list shows (E1).
 enum PlaceKind: Hashable, Sendable {
@@ -52,18 +55,26 @@ enum PlacesAlongRoute {
 
     private static let maxOffMiles = 5.0
     private static let metersPerMile = 1609.344
-    private static let maxRows = 40
     private static let maxCorridorPoints = 1500
-    private static let searchStepMiles = 40.0
-    private static let maxSearchCenters = 12
+    /// Search centres sit this far apart (further on a very long route), each
+    /// looking about 11 miles around itself, so the circles overlap and no
+    /// stretch of road goes unasked.
+    private static let searchStepMiles = 20.0
+    private static let maxSearchCenters = 30
+    private nonisolated static let searchRadiusMeters = 18_000.0
+    private static let throttleRetries = 2
+    private static let throttleWait: Duration = .seconds(3)
 
     static let emptyText = "None found on this route"
 
-    static func list(_ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false) async -> PlaceList {
+    /// `spread` thins the list so every 40-mile stretch keeps its share (the
+    /// rows of a Trip Options list). The meal lists pass false and take every
+    /// place found, since they cut by their own stretch of road.
+    static func list(
+        _ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false, spread: Bool = true
+    ) async -> PlaceList {
         let key = "\(route.id.uuidString)/\(kind)"
-        if !refresh, let hit = cache[key] {
-            return hit.isEmpty ? .empty(emptyText) : .ready(hit)
-        }
+        if !refresh, let hit = cache[key] { return answer(hit, spread: spread) }
         let flat = route.flatCoordinates
         guard flat.count >= 4 else { return .failed("This route has no road to look along.") }
         let total = route.distanceMeters / metersPerMile
@@ -79,7 +90,17 @@ enum PlacesAlongRoute {
         }
         let places = corridor(candidates, flat: flat)
         cache[key] = places
-        return places.isEmpty ? .empty(emptyText) : .ready(places)
+        return answer(places, spread: spread)
+    }
+
+    private static func answer(_ places: [AlongPlace], spread: Bool) -> PlaceList {
+        var rows = places
+        if spread {
+            let kept = PlaceSpread.keep(
+                along: places.map(\.milesAlong), off: places.map(\.milesFromRoute))
+            rows = kept.map { places[$0] }
+        }
+        return rows.isEmpty ? .empty(emptyText) : .ready(rows)
     }
 
     /// A place a source found, before the route has been asked.
@@ -138,7 +159,6 @@ enum PlacesAlongRoute {
                     coordinate: CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude),
                     milesFromRoute: answer[i + 1], milesAlong: answer[i + 2],
                     detail: c.detail, warning: c.warning, icon: c.icon))
-            if out.count >= maxRows { break }
         }
         return out
     }
@@ -164,25 +184,58 @@ enum PlacesAlongRoute {
         default: (query, icon) = ("tourist attraction", .sight)
         }
         var centers: [CLLocationCoordinate2D] = []
+        // Every centre from the start to the end; a very long route widens
+        // the step instead of dropping its far end.
+        let step = max(searchStepMiles, totalMiles / Double(maxSearchCenters - 1))
         var mile = 0.0
-        while mile <= totalMiles, centers.count < maxSearchCenters {
+        while mile < totalMiles {
             if let p = route.point(atMile: mile) { centers.append(p.coordinate) }
-            mile += searchStepMiles
+            mile += step
         }
         if let end = route.point(atMile: totalMiles) { centers.append(end.coordinate) }
         guard !centers.isEmpty else { return [] }
         var hits: [Hit] = []
         var answered = false
-        for center in centers {
+        var missed = 0
+        for (n, center) in centers.enumerated() {
             let lat = center.latitude
             let lon = center.longitude
-            let found = await Deadline.race(Deadline.searchSeconds) { () -> [Hit]? in
-                await search(query, lat: lat, lon: lon)
+            var found: [Hit]?
+            var attempt = 0
+            while true {
+                let result = await Deadline.race(Deadline.searchSeconds) { () -> SearchResult? in
+                    await search(query, lat: lat, lon: lon)
+                }
+                switch result {
+                case .hits(let h)?:
+                    found = h
+                case .throttled?:
+                    // MapKit limits searches per minute: wait and ask again,
+                    // and say so in the log instead of dropping the stretch.
+                    placesLog.notice(
+                        "search \(n + 1)/\(centers.count) throttled (attempt \(attempt + 1))")
+                    if attempt < throttleRetries {
+                        attempt += 1
+                        try? await Task.sleep(for: throttleWait)
+                        continue
+                    }
+                case .failed(let why)?:
+                    placesLog.error("search \(n + 1)/\(centers.count) failed: \(why)")
+                case nil:
+                    placesLog.error(
+                        "search \(n + 1)/\(centers.count) timed out after \(Deadline.searchSeconds) s")
+                }
+                break
             }
             if let found {
                 answered = true
                 hits.append(contentsOf: found)
+            } else {
+                missed += 1
             }
+        }
+        if missed > 0 {
+            placesLog.error("\(missed) of \(centers.count) search stops gave no answer; the list has gaps")
         }
         guard answered else { return nil }
         var seen = Set<String>()
@@ -195,20 +248,36 @@ enum PlacesAlongRoute {
         }
     }
 
-    private nonisolated static func search(_ query: String, lat: Double, lon: Double) async -> [Hit]? {
+    private enum SearchResult: Sendable {
+        case hits([Hit])
+        case throttled
+        case failed(String)
+    }
+
+    private nonisolated static func search(_ query: String, lat: Double, lon: Double) async
+        -> SearchResult
+    {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = .pointOfInterest
         request.region = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
-            latitudinalMeters: 30_000, longitudinalMeters: 30_000)
-        guard let response = try? await MKLocalSearch(request: request).start() else { return nil }
-        return response.mapItems.compactMap { item in
-            guard let name = item.name, !name.isEmpty else { return nil }
-            let c = item.placemark.coordinate
-            guard CLLocationCoordinate2DIsValid(c) else { return nil }
-            return Hit(name: name, latitude: c.latitude, longitude: c.longitude)
+            latitudinalMeters: searchRadiusMeters * 2, longitudinalMeters: searchRadiusMeters * 2)
+        let response: MKLocalSearch.Response
+        do {
+            response = try await MKLocalSearch(request: request).start()
+        } catch let error as MKError where error.code == .loadingThrottled {
+            return .throttled
+        } catch {
+            return .failed("\(error)")
         }
+        return .hits(
+            response.mapItems.compactMap { item in
+                guard let name = item.name, !name.isEmpty else { return nil }
+                let c = item.placemark.coordinate
+                guard CLLocationCoordinate2DIsValid(c) else { return nil }
+                return Hit(name: name, latitude: c.latitude, longitude: c.longitude)
+            })
     }
 
     // MARK: - Overpass kinds

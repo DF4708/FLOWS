@@ -46,7 +46,8 @@ struct MealListsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: "\(route.id)|\(refresh)") {
             list = nil
-            list = await PlacesAlongRoute.list(.food, route: route, refresh: refresh > 0)
+            list = await PlacesAlongRoute.list(
+                .food, route: route, refresh: refresh > 0, spread: false)
         }
     }
 
