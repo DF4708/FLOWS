@@ -37,10 +37,20 @@ struct VoicePickerBlock: View {
                 .labelsHidden()
                 .tint(Theme.riskGreen)
                 Spacer(minLength: 4)
-                Button("Hear it") { model.sayVoiceSample() }
-                    .buttonStyle(.plain)
-                    .scaledFont(.caption, weight: .bold)
-                    .foregroundStyle(.blue)
+                Button {
+                    model.sayVoiceSample()
+                } label: {
+                    Label("Hear it", systemImage: "speaker.wave.2.fill")
+                        .scaledFont(.caption, weight: .bold)
+                        .foregroundStyle(Theme.onCTA)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Theme.cta)
+                        .clipShape(Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hear it")
             }
             if let slot = helpSlot, let entry = voices.entries.first(where: { $0.slot == slot }) {
                 VoiceHelpCard(entry: entry) { helpSlot = nil }

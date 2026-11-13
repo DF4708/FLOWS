@@ -5274,18 +5274,23 @@ private struct LegendCard: View {
                     + "for normal and yellow for elevated, to "
                     + "red for severe, with a mark at every 20 percent.")
             if model.showWeatherLayer && model.riskField.loaded {
-                Text("Hazards")
-                    .scaledFont(.caption2, weight: .bold)
-                    .foregroundStyle(.secondary)
                 // The area on screen is still being read: quiet so far is
-                // not the same as clear.
-                // Always in the layout, shown by opacity, so the card never
-                // changes height when the check starts or ends (W7).
-                Text("Checking this area…")
-                    .scaledFont(size: 9)
-                    .foregroundStyle(.secondary)
-                    .opacity(checking ? 1 : 0)
-                    .accessibilityHidden(!checking)
+                // not the same as clear. The words sit on the right of the
+                // "Hazards" line, always in the layout and shown by opacity,
+                // so the card never changes height when the check starts or
+                // ends (W7).
+                HStack(spacing: 4) {
+                    Text("Hazards")
+                        .scaledFont(.caption2, weight: .bold)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("Checking this area…")
+                        .scaledFont(size: 9)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .opacity(checking ? 1 : 0)
+                        .accessibilityHidden(!checking)
+                }
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 72), spacing: 4)],
                     alignment: .leading, spacing: 3
