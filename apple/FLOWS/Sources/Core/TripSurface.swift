@@ -133,7 +133,7 @@ extension AppModel {
     /// A link was opened: a good plan is opened, a bad one is refused and
     /// nothing changes.
     func openSharedLink(_ url: URL) {
-        switch ShareLink.decode(url) {
+        switch TripShareLink.decode(url) {
         case .plan(let plan):
             openSharedPlan(plan)
         case .refused(let why):

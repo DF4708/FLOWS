@@ -46,7 +46,7 @@ enum ShareDecode: Equatable, Sendable {
     case refused(String)
 }
 
-enum ShareLink {
+enum TripShareLink {
     /// The link for `plan`. Stops that do not fit (20 stops, 2,000
     /// characters) are dropped from the end; `droppedStops` says how many.
     static func encode(_ plan: SharedPlan) -> URL {

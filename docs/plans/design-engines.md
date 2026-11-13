@@ -138,12 +138,12 @@ Form `flows://plan?v=1&s=lat,lon&e=lat,lon&w=lat,lon;..&n=<names>&l=<limits>&r=<
 (extra stops are dropped and the notice says so). Limits carried: rig height,
 weight, grade, avoid-highways; never a name, plate or contact. Decode refuses
 unknown version, duplicate keys, NaN or out-of-range coordinates, over 20 stops.
-Swift `Core/ShareLink.swift`: `SharedPlan`, `ShareLink.encode`, `ShareLink.decode -> ShareDecode`.
+Swift `Core/TripShareLink.swift`: `SharedPlan`, `TripShareLink.encode`, `TripShareLink.decode -> ShareDecode`.
 `.onOpenURL` routes by host: `smartcar` as today, `plan` to
 `AppModel.openSharedPlan(_:)`, which fills the planner for review. Link
 limits are shown as proposed and applied only when the driver accepts them;
 the route never runs without GO. Files: `FLOWSApp.swift` (`.onOpenURL`, new
-`openSharedPlan`), new `ShareLink.swift`; `project.yml` already has scheme `flows`.
+`openSharedPlan`), new `TripShareLink.swift`; `project.yml` already has scheme `flows`.
 
 ## 6. P9 Fuel lines
 
@@ -572,7 +572,7 @@ rule never starts audio by itself (V5).
 | Planning flag | `PlanRun.shared.isRunning: Bool` (`@Published`) |
 | Draw order | `RouteVariety.drawOrder(count: Int, selected: Int) -> [Int]` |
 | Draw geometry | `PlannedRoute.drawPolylines: [MKPolyline]` (head + tail) |
-| Share link | `ShareLink.encode(_ plan: SharedPlan) -> URL`; `ShareLink.decode(_ url: URL) -> ShareDecode` (`.plan(SharedPlan)`, `.refused(String)`) |
+| Share link | `TripShareLink.encode(_ plan: SharedPlan) -> URL`; `TripShareLink.decode(_ url: URL) -> ShareDecode` (`.plan(SharedPlan)`, `.refused(String)`) |
 | Open link | `AppModel.openSharedPlan(_ plan: SharedPlan)` |
 | Route steps (PDF) | `PlannedRoute.printableSteps: [PrintStep]` (`text`, `miles`, original text, no speech rewrite) |
 | Fuel lines | `FuelPoints.compute(route: PlannedRoute, vehicle: VehicleProfile, stops: [FuelStop]) -> FuelPlan` (`points: [FuelPoint]`, `status`, `shortfallMiles`); `FuelPoint { mile: Double, colour: FuelColour (.yellow/.red), leg: Int, coordinate: CLLocationCoordinate2D, bearingDegrees: Double }`; `PlannedRoute.point(atMile: Double) -> (coordinate: CLLocationCoordinate2D, bearingDegrees: Double)?` (Rust `route_variety::flows_route_point_at_mile(route: &[f64], n: i64, mile: f64) -> Vec<f64>` = `[lat, lon, bearing]`, NaN when off the route; `FuelPoint`'s coordinate and bearing come from it); `FuelWarning.shortFuelText`, `shortFuelSeconds = 5` |
@@ -666,7 +666,7 @@ FLOWSApp.swift:7587 (B's value), so no edit.
 | `AppModel.fuelPoints`, `fuelShortWarning`, `answerPopupFuel`, `popup: PopupRequest?`, `dismissPopup()` | four sources (`fuelPrompt`, `chargePrompt`, `trafficAheadPrompt`, `tooLongPrompt`) plus `FuelPlan.status`/`shortFuelText`; B's `PopupHost` maps them into its own `PopupRequest`. A does NOT publish `popup` or `dismissPopup()`; each prompt clears itself when answered, timed out (A holds the timer for state only; B shows the countdown) or replaced |
 | `RestState.minutesToRest: Int`, `milesToRest: Double` (non-optional) | optionals (B adopted) |
 | `PrintableStep { index, text, distanceText }`, `summaryText` | `PrintStep { text, miles }` (B formats miles) |
-| `PlanLink.encode/decode`, `PlanLinkRefusal` | `ShareLink.encode/decode`, `ShareDecode.refused(String)` (B accepts the name clash note) |
+| `PlanLink.encode/decode`, `PlanLinkRefusal` | `TripShareLink.encode/decode`, `ShareDecode.refused(String)` (B accepts the name clash note) |
 | `LinkSetup.fields(for:)` with `steps: String` on the field, `LinkTestResult .passed/.failed`, `LinkService.other` without key, `CaseIterable` | `fields(_:)`, `steps(_:)` separate, `LinkResult .pass/.fail/.waiting`, `LinkService.other(key)`, not CaseIterable |
 | `VoiceChoices.list() -> [VoiceChoice]` (`id`, `isFemale`, `quality`), `select(_ id: String)` | `VoiceEntry` (`slot`, `name`, `region`, `installed`), `pick(slot:)`; the picker keys on slot. B's female/male labels come from the slot roster (slot 0 to 2 female, 3 male default... listed in `VoiceChoices.defaultFemaleSlot`/`defaultMaleSlot`, to add) |
 | `WalkthroughRadio.isAvailable(region:)`, `.start(region:)`, `.setMuted` | `station(region:) -> WalkthroughStation?`, `.start(_ station)`, `.stop()`, `.isMuted` (settable) |
