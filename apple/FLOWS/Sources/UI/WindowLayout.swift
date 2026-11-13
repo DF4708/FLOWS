@@ -69,6 +69,16 @@ struct WindowLayoutInput: Equatable, Sendable {
     var contentHeights: [WindowSlot: CGFloat] = [:]
     /// Round icons in the strip: gear, Vehicle Limits, and the rest.
     var iconCount = 2
+    /// Mac and iPad: the right-side items in their one fixed order (empty =
+    /// the older strip-then-cards layout, which phones and driving keep).
+    var column: [ColumnEntry] = []
+}
+
+/// One right-side item: its icon key, and the window that replaces the icon
+/// while it is open.
+struct ColumnEntry: Equatable, Sendable {
+    var key: String
+    var slot: WindowSlot?
 }
 
 struct WindowLayoutResult: Equatable, Sendable {
@@ -78,6 +88,8 @@ struct WindowLayoutResult: Equatable, Sendable {
     var windowClass = WindowClass.phone
     /// Frame of each icon in the strip, in order (wraps into strips).
     var iconFrames: [CGRect] = []
+    /// Column layout: where each entry's icon draws (absent while its window shows).
+    var entryIcons: [String: CGRect] = [:]
     /// Width of the banner and pop-up band (always set, so the views can
     /// measure their content at the right width before any band shows).
     var bandWidth: CGFloat = 0
@@ -228,6 +240,71 @@ enum WindowLayout {
         rects.dropFirst().reduce(rects.first ?? .zero) { $0.union($1) }
     }
 
+    // MARK: Right column (Mac and iPad)
+
+    /// The right side as ONE column in a fixed order. Each entry is its icon,
+    /// or its window while that window is open. Everything packs from the top
+    /// with one gap between items; an open window is never covered, because
+    /// the items after it simply sit below it. Icons that no longer fit under
+    /// the windows go in a column to the LEFT of them, never over them.
+    private static func layoutColumn(
+        input: WindowLayoutInput, metrics m: Metrics, bounds: CGRect, leftUsed: CGFloat,
+        infoOnLeft: Bool, isOpen: (WindowSlot) -> Bool, height: (WindowSlot) -> CGFloat,
+        result: inout WindowLayoutResult
+    ) {
+        let bottom = bounds.maxY
+        let stackWidth = min(m.card, max(bounds.maxX - (bounds.minX + leftUsed), 0))
+        let entries = input.column.filter { !($0.slot == .infoCard && infoOnLeft) }
+        result.iconFrames = []
+        result.entryIcons = [:]
+        var y = bounds.minY
+        var windowLeft = bounds.maxX - m.icon
+        var overflow: [String] = []
+        var placed: [CGRect] = []
+        for (index, entry) in entries.enumerated() {
+            if let slot = entry.slot, isOpen(slot) {
+                let isSettings = slot == .settings
+                // Room is kept for the icons that follow, so a tall window never
+                // pushes them out (Settings is the owner's full height).
+                let icons = entries[(index + 1)...].filter { !($0.slot.map(isOpen) ?? false) }.count
+                let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g)
+                let room = max(bottom - y - reserve, 0)
+                let h = isSettings ? room : min(height(slot), room)
+                let width = isSettings ? m.card : stackWidth
+                let floor = slot == .vehicleLimits ? 60 : minHeight(for: slot)
+                if h >= floor, isSettings || slot == .vehicleLimits || stackWidth >= 200 {
+                    let rect = CGRect(x: bounds.maxX - width, y: y, width: width, height: h)
+                    result.frames[slot] = rect
+                    windowLeft = min(windowLeft, rect.minX)
+                    y += h + m.g
+                    continue
+                }
+                result.collapsed.append(slot)
+            }
+            if y + m.icon <= bottom + 0.5 {
+                let rect = CGRect(x: bounds.maxX - m.icon, y: y, width: m.icon, height: m.icon)
+                result.entryIcons[entry.key] = rect
+                placed.append(rect)
+                y += m.icon + m.g
+            } else {
+                overflow.append(entry.key)
+            }
+        }
+        // The icons with no room: columns beside the windows, packed from the top.
+        let perColumn = max(Int((bottom - bounds.minY + m.g) / (m.icon + m.g)), 1)
+        for (index, key) in overflow.enumerated() {
+            let column = index / perColumn
+            let rect = CGRect(
+                x: windowLeft - m.g - m.icon - CGFloat(column) * (m.icon + m.g),
+                y: bounds.minY + CGFloat(index % perColumn) * (m.icon + m.g),
+                width: m.icon, height: m.icon)
+            result.entryIcons[key] = rect
+            placed.append(rect)
+        }
+        result.iconFrames = placed
+        if !placed.isEmpty { result.frames[.iconColumn] = union(placed) }
+    }
+
     // MARK: Planning, Routes, Trip Options
 
     private static func layoutPlanning(
@@ -290,6 +367,14 @@ enum WindowLayout {
                 x: bounds.minX, y: menuTop, width: m.menu, height: min(height(.leftMenu), full))
             result.menuRender = CGRect(
                 x: bounds.minX, y: menuTop, width: m.menu, height: full)
+        }
+
+        if !input.column.isEmpty {
+            let used = (menuOpen || infoOnLeft) ? m.menu + m.g : 0
+            layoutColumn(
+                input: input, metrics: m, bounds: bounds, leftUsed: used, infoOnLeft: infoOnLeft,
+                isOpen: isOpen, height: height, result: &result)
+            return
         }
 
         // Right stack: vehicleLimits, tripPill, risk (infoCard last, if here).

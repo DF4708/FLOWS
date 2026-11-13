@@ -26,6 +26,7 @@ final class WindowRegistry: ObservableObject {
     private var bannersHeight: CGFloat = 0
     private var contentHeights: [WindowSlot: CGFloat] = [:]
     private var baseIconCount = 2
+    private var column: [ColumnEntry] = []
     /// The tallest the window has been at this width: the keyboard shrinks
     /// the screen, and the sizes (and the class) must not change with it.
     private var tallest: CGSize = .zero
@@ -51,6 +52,8 @@ final class WindowRegistry: ObservableObject {
 
     var windowClass: WindowClass { result.windowClass }
     var iconFrames: [CGRect] { result.iconFrames }
+    /// Column layout: where an entry's icon draws, nil while its window shows.
+    func entryIcon(_ key: String) -> CGRect? { result.entryIcons[key] }
     var bandWidth: CGFloat { result.bandWidth }
     var menuRender: CGRect { result.menuRender }
     var metrics: WindowLayout.Metrics { WindowLayout.metrics(goldenSize ?? screen) }
@@ -59,14 +62,19 @@ final class WindowRegistry: ObservableObject {
     /// stays open keeps its place; a new one goes last), the screen state
     /// and how many round icons the strip has before the windows that had
     /// no room add theirs.
-    func sync(state newState: WindowState, open wanted: [WindowSlot], icons: Int) {
+    func sync(
+        state newState: WindowState, open wanted: [WindowSlot], icons: Int,
+        column newColumn: [ColumnEntry] = []
+    ) {
         var next = open.filter { wanted.contains($0) }
         // A window that closed forgets its measured height: a tucked window
         // draws one empty padded frame for a moment, and that stale size came
         // back with it, opening it again at the wrong size.
         for slot in open where !wanted.contains(slot) { contentHeights[slot] = nil }
         for slot in wanted where !next.contains(slot) { next.append(slot) }
-        guard newState != state || next != open || icons != baseIconCount else { return }
+        guard newState != state || next != open || icons != baseIconCount || newColumn != column
+        else { return }
+        column = newColumn
         state = newState
         open = next
         baseIconCount = icons
@@ -149,11 +157,11 @@ final class WindowRegistry: ObservableObject {
         var input = WindowLayoutInput(
             screen: screen, goldenSize: goldenSize, safe: safe, state: state, open: open,
             popupHeight: popupHeight, bannersHeight: bannersHeight,
-            contentHeights: contentHeights, iconCount: baseIconCount)
+            contentHeights: contentHeights, iconCount: baseIconCount, column: column)
         var next = WindowLayout.layout(input)
         // A window with no room shows as an icon, and that icon takes a
         // place in the strip, which can take room from the others.
-        if !next.collapsed.isEmpty {
+        if !next.collapsed.isEmpty, column.isEmpty {
             input.iconCount = baseIconCount + next.collapsed.count
             let again = WindowLayout.layout(input)
             if again.collapsed.count >= next.collapsed.count { next = again }

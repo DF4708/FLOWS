@@ -2986,6 +2986,7 @@ struct PlanningSync: Equatable {
     var state: WindowState
     var open: [WindowSlot]
     var icons: Int
+    var column: [ColumnEntry] = []
 }
 
 /// One round icon in the strip.
@@ -3127,10 +3128,45 @@ private struct PlanningChrome: View {
         return icons
     }
 
+    /// Mac and iPad: every right-side item in its one fixed order (gear,
+    /// Vehicle limits, the way back, Map key, Trip, details, then the other
+    /// tucked windows). An open window stands where its icon would be.
+    private var entries: [(icon: StripIcon, slot: WindowSlot?)] {
+        let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+        let open = Set(wanted)
+        func badge(_ id: String) -> CollapsedPanelTray.PanelBadge? { badges.first { $0.id == id } }
+        var out: [(icon: StripIcon, slot: WindowSlot?)] = [(.gear, .settings)]
+        for (slot, id) in [(WindowSlot.vehicleLimits, "sliders")] {
+            if open.contains(slot) {
+                out.append((.noRoom(slot), slot))
+            } else if let b = badge(id) {
+                out.append((.tucked(b), nil))
+            }
+        }
+        if showsRecenter { out.append((.recenter, nil)) }
+        for (slot, id) in [(WindowSlot.risk, "legend"), (.tripPill, "summary")] {
+            if open.contains(slot) {
+                out.append((.noRoom(slot), slot))
+            } else if let b = badge(id) {
+                out.append((.tucked(b), nil))
+            }
+        }
+        if open.contains(.infoCard) { out.append((.noRoom(.infoCard), .infoCard)) }
+        for b in badges where !["sliders", "legend", "summary"].contains(b.id) {
+            out.append((.tucked(b), nil))
+        }
+        return out
+    }
+
+    private var columnKeys: [ColumnEntry] {
+        registry.windowClass == .phone
+            ? [] : entries.map { ColumnEntry(key: $0.icon.id, slot: $0.slot) }
+    }
+
     private var syncValue: PlanningSync {
         PlanningSync(
             state: choosing ? (stageModel.stage == .tripOptions ? .tripOptions : .routes) : .planning,
-            open: wanted, icons: baseIcons.count)
+            open: wanted, icons: baseIcons.count, column: columnKeys)
     }
 
     /// A window with no room asks for it: the cards that can be tucked make
@@ -3171,7 +3207,9 @@ private struct PlanningChrome: View {
     }
 
     var body: some View {
-        let icons = baseIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) }
+        let phone = registry.windowClass == .phone
+        let icons = phone ? baseIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) } : []
+        let column = phone ? [] : entries
         ZStack {
             Color.clear
             WindowBox(slot: .banners, probe: true) { bannerContent }
@@ -3214,10 +3252,17 @@ private struct PlanningChrome: View {
                         .position(x: frame.midX, y: frame.midY)
                 }
             }
+            ForEach(column, id: \.icon.id) { entry in
+                if let frame = registry.entryIcon(entry.icon.id) {
+                    StripIconView(icon: entry.icon, makeRoom: makeRoom)
+                        .chromeRegion("icon." + entry.icon.id)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: syncValue, initial: true) { _, value in
-            registry.sync(state: value.state, open: value.open, icons: value.icons)
+            registry.sync(state: value.state, open: value.open, icons: value.icons, column: value.column)
         }
         // A click on the map used to hide the limits card until a filter was
         // touched; now it tucks into its icon like the card's own X does.
@@ -3740,8 +3785,8 @@ struct CollapsedPanelTray: View {
     /// fit (`PlanningChrome.compactGearCorner`).
     var axis: Axis = .vertical
 
-    /// The icons to show, in the order they were put away — the pile the
-    /// driver built, not the order this list happens to declare them in.
+    /// The icons to show, always in the order `panels` declares them: the
+    /// icons keep one fixed order (owner), whatever was put away first.
     @MainActor
     static func visible(_ model: AppModel, mapKeyComesBack: Bool) -> [PanelBadge] {
         let screen: ChromeScreen =
@@ -3751,7 +3796,7 @@ struct CollapsedPanelTray: View {
             case .navigating: .driving
             }
         // Only the icons whose menu comes back on this screen (TuckedMenus).
-        return model.collapsedPanels.order.compactMap { id in
+        let shown = model.collapsedPanels.order.compactMap { id in
             panels.first {
                 $0.id == id
                     // The trip summary only exists on the route screen, and the
@@ -3765,6 +3810,9 @@ struct CollapsedPanelTray: View {
                         mapKeyComesBack: mapKeyComesBack,
                         hasWarning: model.imminentWarning != nil)
             }
+        }
+        return shown.sorted { a, b in
+            (panels.firstIndex { $0.id == a.id } ?? 0) < (panels.firstIndex { $0.id == b.id } ?? 0)
         }
     }
 
