@@ -364,6 +364,29 @@ struct ScrollWhenTight<Content: View>: View {
     }
 }
 
+/// A menu's later parts, built one frame after its first (W13): the tap only
+/// flips a flag, the shell draws at once, and the content fills the placeholder
+/// of its final height.
+struct DeferredContent<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder var content: Content
+    @State private var ready = false
+
+    var body: some View {
+        Group {
+            if ready {
+                content
+            } else {
+                Color.clear.frame(height: height)
+            }
+        }
+        .task {
+            await Task.yield()
+            ready = true
+        }
+    }
+}
+
 /// A fixed point size that STILL grows with the text-size setting.
 ///
 /// `.font(.system(size: 14))` is frozen: it ignores Dynamic Type and the

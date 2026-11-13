@@ -1180,21 +1180,13 @@ struct NavigationHUD: View {
             // its route forward on the map.
             ScrollViewReader { scroller in
                 ScrollView {
-                    // Every row as wide as the longest one, and no wider: the
-                    // card hugs its rows instead of leaving a gap between a
-                    // row's name and its price (owner, 2026-10-01).
-                    // Local businesses' tiles, picked across the whole list
-                    // so no two share both initials and colour.
-                    let results = model.poi.results
-                    let locals = LocalMarks.assign(results.map { $0.item.name ?? "" })
-                    VStack(spacing: 4) {
-                        ForEach(Array(results.enumerated()), id: \.element.id) { i, ranked in
-                            poiRow(ranked, local: locals[i])
-                                .frame(maxWidth: .infinity)
-                                .id(ranked.id)
-                        }
+                    // The rows fill the window's width; the lazy stack builds only the
+                    // ones on screen, and the tiles are picked after the first frame.
+                    PoiRows(results: model.poi.results) { ranked, local in
+                        poiRow(ranked, local: local)
+                            .frame(maxWidth: .infinity)
+                            .id(ranked.id)
                     }
-                    .fixedSize(horizontal: !isCompact, vertical: false)
                 }
                 .frame(maxHeight: golden.listMaxHeight)
                 .onChange(of: model.poi.selected?.id) { _, id in
@@ -1205,9 +1197,6 @@ struct NavigationHUD: View {
         }
         .collapsibleMenu("stops")
         .floatingCard()
-        // On a wide window the card is as wide as its longest row; on a
-        // phone it spans the screen.
-        .fixedSize(horizontal: !isCompact, vertical: false)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
     }
 
@@ -2651,14 +2640,20 @@ struct NavigationHUD: View {
                 .help("Tuck the radio card away")
             }
             amfmSection
-            Divider()
-            streamingSection
-            Divider()
-            scannerSection
-            Divider()
-            weatherRadioSection
-            Divider()
-            onDeviceSection
+            // The card opens on the AM/FM section; the other four build one
+            // frame later, in a shell of their final height (W13).
+            DeferredContent(height: 320) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Divider()
+                    streamingSection
+                    Divider()
+                    scannerSection
+                    Divider()
+                    weatherRadioSection
+                    Divider()
+                    onDeviceSection
+                }
+            }
         }
         .floatingCard()
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
@@ -3804,4 +3799,28 @@ struct NavigationHUD: View {
     private func distanceText(_ meters: Double) -> String { TripReadouts.turnDistanceText(meters) }
 
     private func etaText(_ seconds: Double) -> String { TripReadouts.clockText(seconds: seconds, days: false) }
+}
+
+/// The stop list's rows: a lazy stack, with the local businesses' tiles
+/// picked in a task after the first frame instead of inside `body`.
+private struct PoiRows<Row: View>: View {
+    let results: [POIService.RankedPOI]
+    @ViewBuilder let row: (POIService.RankedPOI, LocalMarks.Mark) -> Row
+    @State private var locals: [LocalMarks.Mark] = []
+
+    var body: some View {
+        // Picked across the whole list so no two share both initials and
+        // colour.
+        LazyVStack(spacing: 4) {
+            if locals.count == results.count {
+                ForEach(Array(results.enumerated()), id: \.element.id) { i, ranked in
+                    row(ranked, locals[i])
+                }
+            }
+        }
+        .frame(minHeight: locals.count == results.count ? 0 : 80)
+        .task(id: results.map(\.id)) {
+            locals = LocalMarks.assign(results.map { $0.item.name ?? "" })
+        }
+    }
 }
