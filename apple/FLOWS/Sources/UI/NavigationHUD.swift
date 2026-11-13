@@ -3114,17 +3114,32 @@ struct NavigationHUD: View {
         VStack(alignment: .leading, spacing: 6) {
             radioSectionTitle("Emergency weather radio")
             HStack(spacing: 8) {
-                Picker(
-                    "Station",
-                    selection: Binding(
-                        get: { radioChannelID },
-                        set: { pickStation($0) })
-                ) {
+                // A Menu builds its 67 rows only when it is tapped (W13); the
+                // Picker built them all when the card opened.
+                Menu {
                     ForEach(model.radio.channels) { channel in
-                        Text(channel.name).tag(channel.id)
+                        Button {
+                            pickStation(channel.id)
+                        } label: {
+                            if channel.id == radioChannelID {
+                                Label(channel.name, systemImage: "checkmark")
+                            } else {
+                                Text(channel.name)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(
+                            model.radio.channels.first { $0.id == radioChannelID }?.name
+                                ?? "Pick a station"
+                        )
+                        .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .scaledFont(size: 10, weight: .bold)
                     }
                 }
-                .labelsHidden()
+                .accessibilityLabel("Station")
                 // One line, and allowed to SHRINK rather than being forced
                 // to its intrinsic width: fixedSize in a narrow card pushed
                 // "NOAA WX IL-Dixon: KZZ55" past the edge and the label came

@@ -2159,7 +2159,8 @@ struct RouteChoicesView: View {
                 // One snapshot for the whole list — every derived value the
                 // cards share is computed here exactly once per render.
                 let ctx = makeCardContext()
-                VStack(spacing: 8) {
+                // Lazy: only the cards on screen are built when the window opens (W13).
+                LazyVStack(spacing: 8) {
                     // Tourist stops on: the attractions along the highlighted
                     // route, each one tap from being a stop on the way. They
                     // were pins on the map with no list and no way to add

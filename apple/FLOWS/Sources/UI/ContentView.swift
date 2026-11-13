@@ -5315,11 +5315,13 @@ private struct LegendCard: View {
                     .foregroundStyle(.secondary)
                 // The area on screen is still being read: quiet so far is
                 // not the same as clear.
-                if checking {
-                    Text("Checking this area…")
-                        .scaledFont(size: 9)
-                        .foregroundStyle(.secondary)
-                }
+                // Always in the layout, shown by opacity, so the card never
+                // changes height when the check starts or ends (W7).
+                Text("Checking this area…")
+                    .scaledFont(size: 9)
+                    .foregroundStyle(.secondary)
+                    .opacity(checking ? 1 : 0)
+                    .accessibilityHidden(!checking)
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 72), spacing: 4)],
                     alignment: .leading, spacing: 3
