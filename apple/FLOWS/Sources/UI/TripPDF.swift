@@ -88,40 +88,40 @@ enum TripPDF {
     }
 
     #if os(iOS)
-    @MainActor
-    private static func render(_ views: [TripPDFPage], size: CGSize) -> Data {
-        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: size))
-        return renderer.pdfData { context in
-            for view in views {
-                context.beginPage()
-                let image = ImageRenderer(content: view)
-                image.proposedSize = ProposedViewSize(size)
-                image.render { _, draw in
-                    let cg = context.cgContext
-                    cg.saveGState()
-                    // SwiftUI draws from the top; the PDF page starts at the bottom.
-                    cg.translateBy(x: 0, y: size.height)
-                    cg.scaleBy(x: 1, y: -1)
-                    draw(cg)
-                    cg.restoreGState()
+        @MainActor
+        private static func render(_ views: [TripPDFPage], size: CGSize) -> Data {
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: size))
+            return renderer.pdfData { context in
+                for view in views {
+                    context.beginPage()
+                    let image = ImageRenderer(content: view)
+                    image.proposedSize = ProposedViewSize(size)
+                    image.render { _, draw in
+                        let cg = context.cgContext
+                        cg.saveGState()
+                        // SwiftUI draws from the top; the PDF page starts at the bottom.
+                        cg.translateBy(x: 0, y: size.height)
+                        cg.scaleBy(x: 1, y: -1)
+                        draw(cg)
+                        cg.restoreGState()
+                    }
                 }
             }
         }
-    }
     #else
-    @MainActor
-    private static func render(_ views: [TripPDFPage], size: CGSize) -> Data {
-        let document = PDFDocument()
-        for view in views {
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(origin: .zero, size: size)
-            let data = host.dataWithPDF(inside: host.bounds)
-            if let page = PDFDocument(data: data)?.page(at: 0) {
-                document.insert(page, at: document.pageCount)
+        @MainActor
+        private static func render(_ views: [TripPDFPage], size: CGSize) -> Data {
+            let document = PDFDocument()
+            for view in views {
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(origin: .zero, size: size)
+                let data = host.dataWithPDF(inside: host.bounds)
+                if let page = PDFDocument(data: data)?.page(at: 0) {
+                    document.insert(page, at: document.pageCount)
+                }
             }
+            return document.dataRepresentation() ?? Data()
         }
-        return document.dataRepresentation() ?? Data()
-    }
     #endif
 }
 

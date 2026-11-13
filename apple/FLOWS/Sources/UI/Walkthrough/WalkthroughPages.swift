@@ -52,10 +52,11 @@ struct WalkthroughWelcomePage: View {
                 .multilineTextAlignment(.center)
             Text(
                 "FLOWS plans your trip, watches the weather and the road "
-                    + "ahead, and tells you early when something is wrong.")
-                .scaledFont(.callout)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                    + "ahead, and tells you early when something is wrong."
+            )
+            .scaledFont(.callout)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.secondary)
         }
     }
 }

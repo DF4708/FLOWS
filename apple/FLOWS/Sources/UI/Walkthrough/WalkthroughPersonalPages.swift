@@ -6,7 +6,6 @@
 // permission of the copyright holder.
 // -----------------------------------------------------------------------------
 
-
 import MapKit
 import SwiftUI
 

@@ -6,7 +6,6 @@
 // permission of the copyright holder.
 // -----------------------------------------------------------------------------
 
-
 import SwiftUI
 
 /// The vehicle page's eight questions, one at a time. The caller cross-fades
@@ -98,9 +97,10 @@ struct WalkthroughVehiclePage: View {
             if let spec, draft.fuelType == spec.fuelType.rawValue {
                 Text(
                     "Your \(spec.model) holds about \(spec.tankUnits.fixed(0)) "
-                        + (spec.fuelType == .electric ? "kWh." : "gallons."))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                        + (spec.fuelType == .electric ? "kWh." : "gallons.")
+                )
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
             }
         }
     }

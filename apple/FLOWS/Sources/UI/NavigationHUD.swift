@@ -1029,27 +1029,8 @@ struct NavigationHUD: View {
             // a cuisine with a country wears its flag, the others a small
             // drawn picture of the food. The word sits on a dark pill so it
             // reads over either.
-            BalancedRowsLayout(minItemWidth: 96, spacing: 6) {
-                ForEach(FoodCategory.allCases) { category in
-                    Button {
-                        Task {
-                            await model.poi.chooseFood(category, aheadOf: model.effectivePosition)
-                        }
-                    } label: {
-                        Text(category.rawValue)
-                            .scaledFont(size: 13, weight: .semibold)
-                            .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.black.opacity(0.6)))
-                            .foregroundStyle(Color.white)
-                            .frame(maxWidth: .infinity, minHeight: 34)
-                            .background(CuisineFlag(category: category))
-                            .clipShape(Capsule())
-                            .overlay(Capsule().stroke(Theme.fill(0.12), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
+            CuisineButtons { category in
+                Task { await model.poi.chooseFood(category, aheadOf: model.effectivePosition) }
             }
         }
         .floatingCard()
@@ -3384,7 +3365,8 @@ struct NavigationHUD: View {
             .buttonStyle(.plain)
             .help(
                 music.trackName.isEmpty
-                    ? model.musicProvider.displayName : music.trackName)
+                    ? model.musicProvider.displayName : music.trackName
+            )
             .accessibilityLabel("Music: \(model.musicProvider.displayName)")
             // As tall as the bar's other buttons, and the same rounded square.
             .padding(.horizontal, 6)

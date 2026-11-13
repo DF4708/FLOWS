@@ -6,7 +6,6 @@
 // permission of the copyright holder.
 // -----------------------------------------------------------------------------
 
-
 import SwiftUI
 
 /// One Settings switch: its saved key, its words and where the live value

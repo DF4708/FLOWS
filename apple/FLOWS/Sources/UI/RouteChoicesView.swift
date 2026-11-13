@@ -2177,129 +2177,129 @@ struct RouteChoicesView: View {
                     Color.clear.frame(height: GoButton.size(golden) + 16)
                 }
             } else {
-            ScrollView {
-                // One snapshot for the whole list — every derived value the
-                // cards share is computed here exactly once per render.
-                let ctx = makeCardContext()
-                // Lazy: only the cards on screen are built when the window opens (W13).
-                LazyVStack(spacing: 8) {
-                    // Transit cards scroll WITH the route cards: three open
-                    // itineraries stack taller than a phone screen, and
-                    // outside the scroll they pushed the route list off the
-                    // bottom edge on compact layouts.
-                    ForEach(
-                        TransitMode.allCases.filter { model.transitOptions[$0] != nil },
-                        id: \.self
-                    ) { mode in
-                        if let opt = model.transitOptions[mode] { transitCard(opt, mode: mode) }
-                    }
-                    // Walking mode's money-vs-time option — only when walking
-                    // is the sole selection and the ride clears the
-                    // significance bar.
-                    if model.walkingMode, model.activeTransitModes.isEmpty,
-                        let h = model.hybridOption
-                    {
-                        hybridCard(h)
-                    }
-                    // ctx.choices, not choices: the per-render snapshot
-                    // computes the filtered list once instead of ~50 times
-                    // per render. Their transit-cards-inside-the-scroll fix
-                    // and that snapshot are independent wins; keep both.
-                    // Only when there ARE routes: with none at all (a walk
-                    // with no path) the notice above says why, and filter
-                    // text under it blamed the filters.
-                    // Every road found runs through a road the state reports
-                    // closed — flooded, washed out, under work. None is
-                    // offered, not even as a closest match.
-                    if model.everyRouteClosed {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label(
-                                "Every road found is closed ahead",
-                                systemImage: "water.waves"
-                            )
-                            .scaledFont(.footnote, weight: .bold)
-                            .foregroundStyle(Theme.riskRed)
-                            Text(
-                                "The state reports a closed or flooded road on "
-                                    + "each one. Never drive through water — wait "
-                                    + "and plan again, or pick another place."
-                            )
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
+                ScrollView {
+                    // One snapshot for the whole list — every derived value the
+                    // cards share is computed here exactly once per render.
+                    let ctx = makeCardContext()
+                    // Lazy: only the cards on screen are built when the window opens (W13).
+                    LazyVStack(spacing: 8) {
+                        // Transit cards scroll WITH the route cards: three open
+                        // itineraries stack taller than a phone screen, and
+                        // outside the scroll they pushed the route list off the
+                        // bottom edge on compact layouts.
+                        ForEach(
+                            TransitMode.allCases.filter { model.transitOptions[$0] != nil },
+                            id: \.self
+                        ) { mode in
+                            if let opt = model.transitOptions[mode] { transitCard(opt, mode: mode) }
                         }
-                    }
-                    if ctx.choices.isEmpty, !model.routeChoices.isEmpty, !model.everyRouteClosed {
-                        VStack(alignment: .leading, spacing: 6) {
-                            // "Looking" only while a search really runs;
-                            // it used to say so forever.
-                            Text(
-                                model.routeSearchesInFlight > 0
-                                    ? "No route fits every filter — looking for one…"
-                                    : "No route fits every filter."
-                            )
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
-                            if let closest = closestMatch {
-                                // Named before its GO: a count hid WHICH one
-                                // (a low bridge, a weight limit, high wind).
-                                Text(
-                                    "Closest match — it doesn't fit: "
-                                        + model.brokenFilters(closest).map(\.rawValue)
-                                        .joined(separator: ", ")
+                        // Walking mode's money-vs-time option — only when walking
+                        // is the sole selection and the ride clears the
+                        // significance bar.
+                        if model.walkingMode, model.activeTransitModes.isEmpty,
+                            let h = model.hybridOption
+                        {
+                            hybridCard(h)
+                        }
+                        // ctx.choices, not choices: the per-render snapshot
+                        // computes the filtered list once instead of ~50 times
+                        // per render. Their transit-cards-inside-the-scroll fix
+                        // and that snapshot are independent wins; keep both.
+                        // Only when there ARE routes: with none at all (a walk
+                        // with no path) the notice above says why, and filter
+                        // text under it blamed the filters.
+                        // Every road found runs through a road the state reports
+                        // closed — flooded, washed out, under work. None is
+                        // offered, not even as a closest match.
+                        if model.everyRouteClosed {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(
+                                    "Every road found is closed ahead",
+                                    systemImage: "water.waves"
                                 )
-                                .scaledFont(.caption, weight: .semibold)
-                                // Apple's maps give no road with no highway
-                                // at all here; say which one this is.
-                                if model.brokenFilters(closest).contains(.noHighways),
-                                    closest.planKind == .avoidHighways
-                                {
-                                    Text(
-                                        "Every road here uses some highway — this one "
-                                            + "uses the least."
-                                    )
-                                    .scaledFont(.caption2)
-                                    .foregroundStyle(.secondary)
-                                }
-                                RouteCard(
-                                    route: closest,
-                                    keyPoints: keyPoints(for: closest, ctx: ctx),
-                                    // Against every route: its own ETA made
-                                    // it "Fastest" even when it was slowest.
-                                    // (every route on offer: one through a
-                                    // closed road is not).
-                                    fastestETA: FastestRoute.eta(model.passableChoices.map(\.eta)) ?? closest.eta,
-                                    isSafest: false,
-                                    isCheapest: false,
-                                    isEfficient: false,
-                                    isTrucker: ctx.truckerID == closest.id,
-                                    fuelCostText: fuelCostText(closest),
-                                    isHighlighted: closest.id == model.highlightedRouteID,
-                                    onHighlight: { highlight(closest) },
-                                    onGo: { goOn(closest) })
+                                .scaledFont(.footnote, weight: .bold)
+                                .foregroundStyle(Theme.riskRed)
+                                Text(
+                                    "The state reports a closed or flooded road on "
+                                        + "each one. Never drive through water — wait "
+                                        + "and plan again, or pick another place."
+                                )
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 6)
+                        if ctx.choices.isEmpty, !model.routeChoices.isEmpty, !model.everyRouteClosed {
+                            VStack(alignment: .leading, spacing: 6) {
+                                // "Looking" only while a search really runs;
+                                // it used to say so forever.
+                                Text(
+                                    model.routeSearchesInFlight > 0
+                                        ? "No route fits every filter — looking for one…"
+                                        : "No route fits every filter."
+                                )
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                                if let closest = closestMatch {
+                                    // Named before its GO: a count hid WHICH one
+                                    // (a low bridge, a weight limit, high wind).
+                                    Text(
+                                        "Closest match — it doesn't fit: "
+                                            + model.brokenFilters(closest).map(\.rawValue)
+                                            .joined(separator: ", ")
+                                    )
+                                    .scaledFont(.caption, weight: .semibold)
+                                    // Apple's maps give no road with no highway
+                                    // at all here; say which one this is.
+                                    if model.brokenFilters(closest).contains(.noHighways),
+                                        closest.planKind == .avoidHighways
+                                    {
+                                        Text(
+                                            "Every road here uses some highway — this one "
+                                                + "uses the least."
+                                        )
+                                        .scaledFont(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    RouteCard(
+                                        route: closest,
+                                        keyPoints: keyPoints(for: closest, ctx: ctx),
+                                        // Against every route: its own ETA made
+                                        // it "Fastest" even when it was slowest.
+                                        // (every route on offer: one through a
+                                        // closed road is not).
+                                        fastestETA: FastestRoute.eta(model.passableChoices.map(\.eta)) ?? closest.eta,
+                                        isSafest: false,
+                                        isCheapest: false,
+                                        isEfficient: false,
+                                        isTrucker: ctx.truckerID == closest.id,
+                                        fuelCostText: fuelCostText(closest),
+                                        isHighlighted: closest.id == model.highlightedRouteID,
+                                        onHighlight: { highlight(closest) },
+                                        onGo: { goOn(closest) })
+                                }
+                            }
+                            .padding(.vertical, 6)
+                        }
+                        ForEach(ctx.choices) { route in
+                            RouteCard(
+                                route: route,
+                                keyPoints: keyPoints(for: route, ctx: ctx),
+                                fastestETA: ctx.fastestETA,
+                                isSafest: route.id == ctx.safestID,
+                                isCheapest: route.id == ctx.cheapestID,
+                                isEfficient: route.id == ctx.efficientID,
+                                isTrucker: ctx.truckerID == route.id,
+                                fuelCostText: fuelCostText(route),
+                                isHighlighted: route.id == model.highlightedRouteID,
+                                onHighlight: { highlight(route) },
+                                onGo: { goOn(route) })
+                        }
                     }
-                    ForEach(ctx.choices) { route in
-                        RouteCard(
-                            route: route,
-                            keyPoints: keyPoints(for: route, ctx: ctx),
-                            fastestETA: ctx.fastestETA,
-                            isSafest: route.id == ctx.safestID,
-                            isCheapest: route.id == ctx.cheapestID,
-                            isEfficient: route.id == ctx.efficientID,
-                            isTrucker: ctx.truckerID == route.id,
-                            fuelCostText: fuelCostText(route),
-                            isHighlighted: route.id == model.highlightedRouteID,
-                            onHighlight: { highlight(route) },
-                            onGo: { goOn(route) })
-                    }
+                    // Cards align to their own edges, so scrolling never leaves
+                    // one sliced across the panel's bottom.
+                    .scrollTargetLayout()
                 }
-                // Cards align to their own edges, so scrolling never leaves
-                // one sliced across the panel's bottom.
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
+                .scrollTargetBehavior(.viewAligned)
             }
         }
         .collapsibleMenu("routes")

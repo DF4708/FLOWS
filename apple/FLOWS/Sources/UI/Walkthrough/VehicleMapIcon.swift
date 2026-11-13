@@ -45,7 +45,8 @@ struct ChosenVehicleMapIcon: View {
     var body: some View {
         VehicleMapIcon(
             symbol: (shape ?? model.vehicleShape).symbol(.side),
-            color: ContentView.markerColor(colorName ?? model.vehicleColorName))
-            .accessibilityLabel("Your vehicle on the map")
+            color: ContentView.markerColor(colorName ?? model.vehicleColorName)
+        )
+        .accessibilityLabel("Your vehicle on the map")
     }
 }

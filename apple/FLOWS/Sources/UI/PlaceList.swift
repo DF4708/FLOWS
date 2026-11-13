@@ -16,6 +16,8 @@ struct PlaceListView: View {
     @EnvironmentObject private var model: AppModel
     let kind: PlaceKind
     let route: PlannedRoute
+    /// Words that must be in a name (Food search); empty shows all.
+    var filter = ""
 
     private struct Key: Hashable {
         let kind: PlaceKind
@@ -55,13 +57,19 @@ struct PlaceListView: View {
             }
         case .ready(let places)?:
             LazyVStack(alignment: .leading, spacing: 6) {
-                ForEach(places) { place in row(place) }
+                ForEach(shown(places)) { place in row(place) }
             }
         case .empty(let why)?:
             emptyState("\(why).")
         case .failed(let why)?:
             emptyState(why)
         }
+    }
+
+    private func shown(_ places: [AlongPlace]) -> [AlongPlace] {
+        let words = filter.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return places }
+        return places.filter { $0.name.localizedCaseInsensitiveContains(words) }
     }
 
     private func emptyState(_ text: String) -> some View {

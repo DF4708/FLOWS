@@ -26,6 +26,10 @@ struct MealListsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if stage.ovals.contains(where: \.usesDeviceClock) {
+                Text("Times use this phone's clock.")
+                    .scaledFont(.caption2).foregroundStyle(.secondary)
+            }
             ForEach(Self.meals, id: \.meal) { entry in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title)

@@ -12,7 +12,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 #if os(iOS)
-import MessageUI
+    import MessageUI
 #endif
 
 /// Turns the chosen road into what is printed and shared (P4).
@@ -135,11 +135,11 @@ struct PrinterMenuButton: View {
             defaultFilename: "FLOWS trip"
         ) { _ in }
         #if os(iOS)
-        .sheet(
-            isPresented: Binding(get: { mailData != nil }, set: { if !$0 { mailData = nil } })
-        ) {
-            if let mailData { MailSheet(pdf: mailData) }
-        }
+            .sheet(
+                isPresented: Binding(get: { mailData != nil }, set: { if !$0 { mailData = nil } })
+            ) {
+                if let mailData { MailSheet(pdf: mailData) }
+            }
         #endif
         .alert(
             notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })
@@ -157,19 +157,19 @@ struct PrinterMenuButton: View {
     private func print(_ route: PlannedRoute) {
         let data = pdf(route)
         #if os(iOS)
-        let controller = UIPrintInteractionController.shared
-        let info = UIPrintInfo(dictionary: nil)
-        info.outputType = .general
-        info.jobName = "FLOWS trip"
-        controller.printInfo = info
-        controller.printingItem = data
-        controller.present(animated: true)
+            let controller = UIPrintInteractionController.shared
+            let info = UIPrintInfo(dictionary: nil)
+            info.outputType = .general
+            info.jobName = "FLOWS trip"
+            controller.printInfo = info
+            controller.printingItem = data
+            controller.present(animated: true)
         #else
-        guard let document = PDFDocument(data: data),
-            let operation = document.printOperation(
-                for: NSPrintInfo.shared, scalingMode: .pageScaleToFit, autoRotate: true)
-        else { return }
-        operation.run()
+            guard let document = PDFDocument(data: data),
+                let operation = document.printOperation(
+                    for: NSPrintInfo.shared, scalingMode: .pageScaleToFit, autoRotate: true)
+            else { return }
+            operation.run()
         #endif
     }
 
@@ -178,56 +178,56 @@ struct PrinterMenuButton: View {
     private func email(_ route: PlannedRoute) {
         let data = pdf(route)
         #if os(iOS)
-        if MFMailComposeViewController.canSendMail() {
-            mailData = data
-        } else {
-            notice = "No mail set up on this device"
-        }
+            if MFMailComposeViewController.canSendMail() {
+                mailData = data
+            } else {
+                notice = "No mail set up on this device"
+            }
         #else
-        guard let service = NSSharingService(named: .composeEmail) else {
-            notice = "No mail set up on this device"
-            return
-        }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("FLOWS trip.pdf")
-        do {
-            try data.write(to: url)
-        } catch {
-            notice = "The plan could not be saved to send."
-            return
-        }
-        service.subject = "My FLOWS trip"
-        service.perform(withItems: [url])
+            guard let service = NSSharingService(named: .composeEmail) else {
+                notice = "No mail set up on this device"
+                return
+            }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("FLOWS trip.pdf")
+            do {
+                try data.write(to: url)
+            } catch {
+                notice = "The plan could not be saved to send."
+                return
+            }
+            service.subject = "My FLOWS trip"
+            service.perform(withItems: [url])
         #endif
     }
 }
 
 #if os(iOS)
-/// The mail window with the plan attached.
-struct MailSheet: UIViewControllerRepresentable {
-    let pdf: Data
-    @Environment(\.dismiss) private var dismiss
+    /// The mail window with the plan attached.
+    struct MailSheet: UIViewControllerRepresentable {
+        let pdf: Data
+        @Environment(\.dismiss) private var dismiss
 
-    func makeUIViewController(context: Context) -> MFMailComposeViewController {
-        let controller = MFMailComposeViewController()
-        controller.setSubject("My FLOWS trip")
-        controller.addAttachmentData(pdf, mimeType: "application/pdf", fileName: "FLOWS trip.pdf")
-        controller.mailComposeDelegate = context.coordinator
-        return controller
-    }
+        func makeUIViewController(context: Context) -> MFMailComposeViewController {
+            let controller = MFMailComposeViewController()
+            controller.setSubject("My FLOWS trip")
+            controller.addAttachmentData(pdf, mimeType: "application/pdf", fileName: "FLOWS trip.pdf")
+            controller.mailComposeDelegate = context.coordinator
+            return controller
+        }
 
-    func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
+        func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(dismiss: { dismiss() }) }
+        func makeCoordinator() -> Coordinator { Coordinator(dismiss: { dismiss() }) }
 
-    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
-        let dismiss: () -> Void
-        init(dismiss: @escaping () -> Void) { self.dismiss = dismiss }
-        func mailComposeController(
-            _ controller: MFMailComposeViewController,
-            didFinishWith result: MFMailComposeResult, error: Error?
-        ) {
-            dismiss()
+        final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+            let dismiss: () -> Void
+            init(dismiss: @escaping () -> Void) { self.dismiss = dismiss }
+            func mailComposeController(
+                _ controller: MFMailComposeViewController,
+                didFinishWith result: MFMailComposeResult, error: Error?
+            ) {
+                dismiss()
+            }
         }
     }
-}
 #endif

@@ -189,7 +189,9 @@ struct WindowBox<Content: View>: View {
                     .hidden()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
                         registry.setContentHeight(slot, $0)
                     }
             }
@@ -215,7 +217,9 @@ struct WindowBox<Content: View>: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     content
                         .frame(width: rect.width)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
                             natural = $0
                             if !probe { registry.setContentHeight(slot, $0) }
                         }
@@ -228,7 +232,9 @@ struct WindowBox<Content: View>: View {
                 content
                     .frame(width: rect.width)
                     .chromeRegion("window.\(slot.rawValue)")
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
                         registry.setContentHeight(slot, $0)
                     }
                     .frame(width: rect.width, height: rect.height, alignment: alignment)
@@ -254,7 +260,9 @@ struct WindowCloseButton: View {
                 .font(.system(size: golden.iconCircle * 0.55))
                 .foregroundStyle(.secondary)
                 .frame(width: golden.iconCircle, height: golden.iconCircle)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                .onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: {
                     registry.recordCloseButton(id, $0)
                 }
         }

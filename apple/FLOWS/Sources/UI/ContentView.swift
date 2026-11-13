@@ -1868,7 +1868,8 @@ struct ContentView: View {
             if model.transitItinerary == nil {
                 // T2: grey roads first, the chosen one last, in the order the
                 // engine gives, so a new choice always lands on top.
-                let drawn = grayAlternates
+                let drawn =
+                    grayAlternates
                     + (model.routeChoices.first { $0.id == model.highlightedRouteID }.map { [$0] } ?? [])
                 let selected = drawn.firstIndex { $0.id == model.highlightedRouteID } ?? -1
                 ForEach(RouteVariety.drawOrder(count: drawn.count, selected: selected), id: \.self) { i in

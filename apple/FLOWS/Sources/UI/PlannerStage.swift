@@ -232,8 +232,12 @@ struct TripOptionsGrid: View {
                 Text(notice).scaledFont(.caption).foregroundStyle(.secondary)
             }
             if let kind = stage.option?.kind, let route {
-                if kind == .food, model.mealTimingOn {
-                    MealListsView(route: route)
+                if kind == .food {
+                    if model.mealTimingOn {
+                        MealListsView(route: route)
+                    } else {
+                        FoodSearchBlock(route: route)
+                    }
                 } else {
                     PlaceListView(kind: kind, route: route)
                 }
