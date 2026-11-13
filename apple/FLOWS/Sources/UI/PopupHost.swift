@@ -145,8 +145,11 @@ struct PopupBand: View {
 
     private var fuelQuestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("How full is the tank now?")
-                .scaledFont(size: 15, weight: .bold)
+            Text(
+                "FLOWS hasn't recorded a stop for fuel, please consider stopping at the next station. Please correct me if this is incorrect and you're at least:"
+            )
+            .scaledFont(size: 15, weight: .bold)
+            .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 ForEach(Self.fuelChoices, id: \.percent) { choice in
                     Button {
