@@ -301,6 +301,7 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         #if os(iOS)
             if let personalVoice { utterance.voice = personalVoice }
         #endif
+        SpokenText.noteVoice(of: utterance)
         playing = (entry.serial, utterance, .now, false)
         duckOwnAudio(true)
         synthesizer.speak(utterance)

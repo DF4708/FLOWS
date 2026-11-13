@@ -693,3 +693,11 @@ timed-out prompt would stay "pending" in A's state.
 `PronunciationCredit.line/.licenseText`, `LinkResult.waiting`,
 `VoiceChoices.shared.entries`, `VoiceChoices.defaultFemaleSlot/defaultMaleSlot`,
 `AppModel.dismissPrompt(_:)`.
+
+### 13b construction notes (as built, 2026-11-13)
+
+- The packed table is 2.6 MB (not 1.8): one u32 offset per word plus the entries. A checksum call (`flows_pronounce_check`) runs once at load.
+- The stress mark goes at the start of its syllable (before the onset cluster that can begin a word), the way Apple writes IPA, not just before the vowel; at the start of a word the whole leading cluster is the onset.
+- No 3,000-word frequency list is available offline, so the common-word rule is a short stoplist in `pronounce.rs` (`COMMON`), not a flag in the `.pron` file. Flag bit 0 holds the `name`/`place` tag.
+- The hand table has 212 words, each my transcription of the usual local pronunciation and not yet listened to on a voice (owner to listen).
+- Speech through a voice that lacks the attribute is unchanged; the journal line `[v7] voice <name>: pronunciation attribute sent|not needed` is written once per voice and outcome from `VoiceAnnouncer.start`.

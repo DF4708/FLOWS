@@ -23,8 +23,9 @@
 
 use crate::{contain, split_texts};
 use flows_core::{
-    charge_ask, fuel_points, link_setup, meal_windows, places_along, plan_run, rest_clock, rest_filter, route_variety,
-    share_link, spoken_text, traffic_ahead, voice_rules, wake_phrase, walkthrough_radio, wiki_text,
+    charge_ask, fuel_points, link_setup, meal_windows, places_along, plan_run, pronounce,
+    rest_clock, rest_filter, route_variety, share_link, spoken_text, traffic_ahead, voice_rules,
+    wake_phrase, walkthrough_radio, wiki_text,
 };
 
 #[swift_bridge::bridge]
@@ -34,34 +35,113 @@ mod ffi {
         fn flows_plan_is_terminal(state: i64) -> bool;
 
         fn flows_rv_legal(facts: &[f64], n: i64, limits: &[f64]) -> Vec<f64>;
-        fn flows_rv_next(legal_count: i64, extra_used: i64, flavours_left: i64, dry_streak: i64) -> i64;
-        fn flows_rv_via(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64, attempt: i64, seed: i64) -> Vec<f64>;
+        fn flows_rv_next(
+            legal_count: i64,
+            extra_used: i64,
+            flavours_left: i64,
+            dry_streak: i64,
+        ) -> i64;
+        fn flows_rv_via(
+            from_lat: f64,
+            from_lon: f64,
+            to_lat: f64,
+            to_lon: f64,
+            attempt: i64,
+            seed: i64,
+        ) -> Vec<f64>;
         fn flows_rv_draw_order(count: i64, selected: i64) -> Vec<f64>;
         fn flows_rv_point_at_mile(route: &[f64], n: i64, mile: f64) -> Vec<f64>;
 
-        fn flows_share_encode(nums: &[f64], names_joined: &str, name_lens: &[i64], name_count: i64, stop_count: i64) -> String;
+        fn flows_share_encode(
+            nums: &[f64],
+            names_joined: &str,
+            name_lens: &[i64],
+            name_count: i64,
+            stop_count: i64,
+        ) -> String;
         fn flows_share_decode(link: &str) -> Vec<f64>;
         fn flows_share_names(link: &str) -> String;
 
         fn flows_fuel_range(inputs: &[f64]) -> f64;
-        fn flows_fuel_points(trip_miles: f64, dest_to_station_miles: f64, full_range: f64, cur_range: f64, stops: &[f64]) -> Vec<f64>;
-        fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64]) -> i64;
+        fn flows_fuel_points(
+            trip_miles: f64,
+            dest_to_station_miles: f64,
+            full_range: f64,
+            cur_range: f64,
+            stops: &[f64],
+        ) -> Vec<f64>;
+        fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64])
+            -> i64;
 
-        fn flows_charge_should_ask(is_ev: bool, readable: bool, home_dwell_s: f64, asked: bool) -> bool;
+        fn flows_charge_should_ask(
+            is_ev: bool,
+            readable: bool,
+            home_dwell_s: f64,
+            asked: bool,
+        ) -> bool;
         fn flows_charge_dwell(arrived_home_at: f64, now: f64, at_home_now: bool) -> f64;
         fn flows_charge_level_after_yes(current: f64) -> f64;
 
-        fn flows_traffic_jam(expected_s: f64, typical_s: f64, route_m: f64, learned_delay_s: f64) -> Vec<f64>;
+        fn flows_traffic_jam(
+            expected_s: f64,
+            typical_s: f64,
+            route_m: f64,
+            learned_delay_s: f64,
+        ) -> Vec<f64>;
         fn flows_traffic_clear_minutes(delays: &[f64]) -> f64;
-        fn flows_traffic_choose(through_s: f64, around_s: f64, around_legal: bool, clear_s: f64, to_jam_s: f64, min_save_s: f64) -> i64;
+        fn flows_traffic_choose(
+            through_s: f64,
+            around_s: f64,
+            around_legal: bool,
+            clear_s: f64,
+            to_jam_s: f64,
+            min_save_s: f64,
+        ) -> i64;
 
         fn flows_rest_evaluate(inputs: &[f64]) -> Vec<f64>;
 
         fn flows_spoken_expand(line: &str) -> String;
 
-        fn flows_voice_pick(names_joined: &str, name_lens: &[i64], langs_joined: &str, lang_lens: &[i64], quality: &[f64], count: i64, want: i64) -> i64;
-        fn flows_voice_slot_in_use(names_joined: &str, name_lens: &[i64], langs_joined: &str, lang_lens: &[i64], count: i64, want: i64) -> i64;
-        fn flows_radio_follow_may(playing: i64, paused: bool, pinned: bool, monitoring: bool) -> bool;
+        fn flows_pronounce_line(
+            line: &str,
+            table: &[u8],
+            hand: &str,
+            hand_lens: &[i64],
+            hand_count: i64,
+        ) -> Vec<f64>;
+        fn flows_pronounce_ipa(
+            line: &str,
+            table: &[u8],
+            hand: &str,
+            hand_lens: &[i64],
+            hand_count: i64,
+        ) -> String;
+        fn flows_pronounce_phone_ipa(code: i64) -> String;
+        fn flows_pronounce_check(table: &[u8]) -> i64;
+
+        fn flows_voice_pick(
+            names_joined: &str,
+            name_lens: &[i64],
+            langs_joined: &str,
+            lang_lens: &[i64],
+            quality: &[f64],
+            count: i64,
+            want: i64,
+        ) -> i64;
+        fn flows_voice_slot_in_use(
+            names_joined: &str,
+            name_lens: &[i64],
+            langs_joined: &str,
+            lang_lens: &[i64],
+            count: i64,
+            want: i64,
+        ) -> i64;
+        fn flows_radio_follow_may(
+            playing: i64,
+            paused: bool,
+            pinned: bool,
+            monitoring: bool,
+        ) -> bool;
 
         fn flows_wake_match(text: &str) -> i64;
         fn flows_name_is_flows(token: &str) -> bool;
@@ -69,12 +149,25 @@ mod ffi {
 
         fn flows_link_box_state(test: i64, edited_since_test: bool) -> i64;
 
-        fn flows_places_corridor(route: &[f64], n: i64, cand: &[f64], m: i64, max_off_mi: f64) -> Vec<f64>;
-        fn flows_rest_filter(names_joined: &str, name_lens: &[i64], tags_joined: &str, tag_lens: &[i64], count: i64) -> Vec<f64>;
+        fn flows_places_corridor(
+            route: &[f64],
+            n: i64,
+            cand: &[f64],
+            m: i64,
+            max_off_mi: f64,
+        ) -> Vec<f64>;
+        fn flows_rest_filter(
+            names_joined: &str,
+            name_lens: &[i64],
+            tags_joined: &str,
+            tag_lens: &[i64],
+            count: i64,
+        ) -> Vec<f64>;
 
         fn flows_wiki_trim(text: &str, max: i64) -> String;
 
-        fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], count: i64) -> i64;
+        fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], count: i64)
+            -> i64;
 
         fn flows_meal_windows(eta_s: &[f64], utc_off_s: &[f64], n: i64) -> Vec<f64>;
     }
@@ -85,7 +178,9 @@ fn count_of(n: i64) -> Option<usize> {
 }
 
 pub fn flows_plan_next(state: i64, event: i64, elapsed_ms: f64) -> i64 {
-    contain(plan_run::FAILED, || plan_run::next(state, event, elapsed_ms))
+    contain(plan_run::FAILED, || {
+        plan_run::next(state, event, elapsed_ms)
+    })
 }
 
 pub fn flows_plan_is_terminal(state: i64) -> bool {
@@ -100,13 +195,34 @@ pub fn flows_rv_legal(facts: &[f64], n: i64, limits: &[f64]) -> Vec<f64> {
     })
 }
 
-pub fn flows_rv_next(legal_count: i64, extra_used: i64, flavours_left: i64, dry_streak: i64) -> i64 {
-    contain(100, || route_variety::next(legal_count, extra_used, flavours_left, dry_streak))
+pub fn flows_rv_next(
+    legal_count: i64,
+    extra_used: i64,
+    flavours_left: i64,
+    dry_streak: i64,
+) -> i64 {
+    contain(100, || {
+        route_variety::next(legal_count, extra_used, flavours_left, dry_streak)
+    })
 }
 
-pub fn flows_rv_via(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64, attempt: i64, seed: i64) -> Vec<f64> {
+pub fn flows_rv_via(
+    from_lat: f64,
+    from_lon: f64,
+    to_lat: f64,
+    to_lon: f64,
+    attempt: i64,
+    seed: i64,
+) -> Vec<f64> {
     contain(vec![f64::NAN, f64::NAN], || {
-        route_variety::via(from_lat, from_lon, to_lat, to_lon, attempt, u64::try_from(seed).unwrap_or(0))
+        route_variety::via(
+            from_lat,
+            from_lon,
+            to_lat,
+            to_lon,
+            attempt,
+            u64::try_from(seed).unwrap_or(0),
+        )
     })
 }
 
@@ -128,9 +244,18 @@ pub fn flows_rv_point_at_mile(route: &[f64], n: i64, mile: f64) -> Vec<f64> {
     })
 }
 
-pub fn flows_share_encode(nums: &[f64], names_joined: &str, name_lens: &[i64], name_count: i64, stop_count: i64) -> String {
+pub fn flows_share_encode(
+    nums: &[f64],
+    names_joined: &str,
+    name_lens: &[i64],
+    name_count: i64,
+    stop_count: i64,
+) -> String {
     contain("-".to_string(), || {
-        let (Some(names), Some(stops)) = (count_of(name_count).and_then(|c| split_texts(names_joined, name_lens, c)), count_of(stop_count)) else {
+        let (Some(names), Some(stops)) = (
+            count_of(name_count).and_then(|c| split_texts(names_joined, name_lens, c)),
+            count_of(stop_count),
+        ) else {
             return "-".to_string();
         };
         let link = share_link::encode(nums, &names, stops);
@@ -143,7 +268,9 @@ pub fn flows_share_encode(nums: &[f64], names_joined: &str, name_lens: &[i64], n
 }
 
 pub fn flows_share_decode(link: &str) -> Vec<f64> {
-    contain(vec![share_link::MALFORMED], || share_link::decode_flat(link))
+    contain(vec![share_link::MALFORMED], || {
+        share_link::decode_flat(link)
+    })
 }
 
 pub fn flows_share_names(link: &str) -> String {
@@ -154,18 +281,39 @@ pub fn flows_fuel_range(inputs: &[f64]) -> f64 {
     contain(f64::NAN, || fuel_points::range_miles(inputs))
 }
 
-pub fn flows_fuel_points(trip_miles: f64, dest_to_station_miles: f64, full_range: f64, cur_range: f64, stops: &[f64]) -> Vec<f64> {
+pub fn flows_fuel_points(
+    trip_miles: f64,
+    dest_to_station_miles: f64,
+    full_range: f64,
+    cur_range: f64,
+    stops: &[f64],
+) -> Vec<f64> {
     contain(vec![fuel_points::STATUS_UNKNOWN, 0.0, 0.0], || {
-        fuel_points::points(trip_miles, dest_to_station_miles, full_range, cur_range, stops)
+        fuel_points::points(
+            trip_miles,
+            dest_to_station_miles,
+            full_range,
+            cur_range,
+            stops,
+        )
     })
 }
 
 pub fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64]) -> i64 {
-    contain(-1, || fuel_points::crossed(prev_mile, cur_mile, marks, handled))
+    contain(-1, || {
+        fuel_points::crossed(prev_mile, cur_mile, marks, handled)
+    })
 }
 
-pub fn flows_charge_should_ask(is_ev: bool, readable: bool, home_dwell_s: f64, asked: bool) -> bool {
-    contain(false, || charge_ask::should_ask(is_ev, readable, home_dwell_s, asked))
+pub fn flows_charge_should_ask(
+    is_ev: bool,
+    readable: bool,
+    home_dwell_s: f64,
+    asked: bool,
+) -> bool {
+    contain(false, || {
+        charge_ask::should_ask(is_ev, readable, home_dwell_s, asked)
+    })
 }
 
 pub fn flows_charge_dwell(arrived_home_at: f64, now: f64, at_home_now: bool) -> f64 {
@@ -176,40 +324,126 @@ pub fn flows_charge_level_after_yes(current: f64) -> f64 {
     contain(current, || charge_ask::level_after_yes(current))
 }
 
-pub fn flows_traffic_jam(expected_s: f64, typical_s: f64, route_m: f64, learned_delay_s: f64) -> Vec<f64> {
-    contain(vec![f64::NAN, f64::NAN], || traffic_ahead::jam(expected_s, typical_s, route_m, learned_delay_s))
+pub fn flows_traffic_jam(
+    expected_s: f64,
+    typical_s: f64,
+    route_m: f64,
+    learned_delay_s: f64,
+) -> Vec<f64> {
+    contain(vec![f64::NAN, f64::NAN], || {
+        traffic_ahead::jam(expected_s, typical_s, route_m, learned_delay_s)
+    })
 }
 
 pub fn flows_traffic_clear_minutes(delays: &[f64]) -> f64 {
     contain(f64::NAN, || traffic_ahead::clear_minutes(delays))
 }
 
-pub fn flows_traffic_choose(through_s: f64, around_s: f64, around_legal: bool, clear_s: f64, to_jam_s: f64, min_save_s: f64) -> i64 {
-    contain(0, || traffic_ahead::choose(through_s, around_s, around_legal, clear_s, to_jam_s, min_save_s))
+pub fn flows_traffic_choose(
+    through_s: f64,
+    around_s: f64,
+    around_legal: bool,
+    clear_s: f64,
+    to_jam_s: f64,
+    min_save_s: f64,
+) -> i64 {
+    contain(0, || {
+        traffic_ahead::choose(
+            through_s,
+            around_s,
+            around_legal,
+            clear_s,
+            to_jam_s,
+            min_save_s,
+        )
+    })
 }
 
 pub fn flows_rest_evaluate(inputs: &[f64]) -> Vec<f64> {
-    contain(vec![0.0, 1.0, f64::NAN, f64::NAN, 0.0], || rest_clock::evaluate(inputs))
+    contain(vec![0.0, 1.0, f64::NAN, f64::NAN, 0.0], || {
+        rest_clock::evaluate(inputs)
+    })
 }
 
 pub fn flows_spoken_expand(line: &str) -> String {
     contain(line.to_string(), || spoken_text::expand(line))
 }
 
-pub fn flows_voice_pick(names_joined: &str, name_lens: &[i64], langs_joined: &str, lang_lens: &[i64], quality: &[f64], count: i64, want: i64) -> i64 {
+pub fn flows_pronounce_line(
+    line: &str,
+    table: &[u8],
+    hand: &str,
+    hand_lens: &[i64],
+    hand_count: i64,
+) -> Vec<f64> {
+    contain(vec![0.0], || {
+        let Some(lines) = count_of(hand_count).and_then(|c| split_texts(hand, hand_lens, c)) else {
+            return vec![0.0];
+        };
+        pronounce::line_ranges(line, table, &lines)
+    })
+}
+
+pub fn flows_pronounce_ipa(
+    line: &str,
+    table: &[u8],
+    hand: &str,
+    hand_lens: &[i64],
+    hand_count: i64,
+) -> String {
+    contain("-".to_string(), || {
+        let Some(lines) = count_of(hand_count).and_then(|c| split_texts(hand, hand_lens, c)) else {
+            return "-".to_string();
+        };
+        pronounce::line_ipa(line, table, &lines)
+    })
+}
+
+pub fn flows_pronounce_phone_ipa(code: i64) -> String {
+    contain("-".to_string(), || {
+        pronounce::phone_ipa(code).unwrap_or_else(|| "-".to_string())
+    })
+}
+
+pub fn flows_pronounce_check(table: &[u8]) -> i64 {
+    contain(0, || pronounce::check(table))
+}
+
+pub fn flows_voice_pick(
+    names_joined: &str,
+    name_lens: &[i64],
+    langs_joined: &str,
+    lang_lens: &[i64],
+    quality: &[f64],
+    count: i64,
+    want: i64,
+) -> i64 {
     contain(-1, || {
         let Some(c) = count_of(count) else { return -1 };
-        let (Some(names), Some(langs)) = (split_texts(names_joined, name_lens, c), split_texts(langs_joined, lang_lens, c)) else {
+        let (Some(names), Some(langs)) = (
+            split_texts(names_joined, name_lens, c),
+            split_texts(langs_joined, lang_lens, c),
+        ) else {
             return -1;
         };
         voice_rules::pick(&names, &langs, quality, want)
     })
 }
 
-pub fn flows_voice_slot_in_use(names_joined: &str, name_lens: &[i64], langs_joined: &str, lang_lens: &[i64], count: i64, want: i64) -> i64 {
+pub fn flows_voice_slot_in_use(
+    names_joined: &str,
+    name_lens: &[i64],
+    langs_joined: &str,
+    lang_lens: &[i64],
+    count: i64,
+    want: i64,
+) -> i64 {
     contain(-1, || {
         let Some(c) = count_of(count) else { return -1 };
-        let (Some(names), Some(langs)) = (split_texts(names_joined, name_lens, c), split_texts(langs_joined, lang_lens, c)) else {
+        let (Some(names), Some(langs)) = (
+            split_texts(names_joined, name_lens, c),
+            split_texts(langs_joined, lang_lens, c),
+        ) else {
             return -1;
         };
         voice_rules::slot_in_use(&names, &langs, want)
@@ -217,7 +451,9 @@ pub fn flows_voice_slot_in_use(names_joined: &str, name_lens: &[i64], langs_join
 }
 
 pub fn flows_radio_follow_may(playing: i64, paused: bool, pinned: bool, monitoring: bool) -> bool {
-    contain(false, || voice_rules::radio_follow_may(playing, paused, pinned, monitoring))
+    contain(false, || {
+        voice_rules::radio_follow_may(playing, paused, pinned, monitoring)
+    })
 }
 
 pub fn flows_wake_match(text: &str) -> i64 {
@@ -233,10 +469,18 @@ pub fn flows_wake_next(state: i64, event: i64) -> i64 {
 }
 
 pub fn flows_link_box_state(test: i64, edited_since_test: bool) -> i64 {
-    contain(link_setup::GREY, || link_setup::box_state(test, edited_since_test))
+    contain(link_setup::GREY, || {
+        link_setup::box_state(test, edited_since_test)
+    })
 }
 
-pub fn flows_places_corridor(route: &[f64], n: i64, cand: &[f64], m: i64, max_off_mi: f64) -> Vec<f64> {
+pub fn flows_places_corridor(
+    route: &[f64],
+    n: i64,
+    cand: &[f64],
+    m: i64,
+    max_off_mi: f64,
+) -> Vec<f64> {
     // Fails to nothing found, never to unrelated places; NaN marks "none".
     contain(vec![f64::NAN], || match (count_of(n), count_of(m)) {
         (Some(n), Some(m)) => {
@@ -251,10 +495,21 @@ pub fn flows_places_corridor(route: &[f64], n: i64, cand: &[f64], m: i64, max_of
     })
 }
 
-pub fn flows_rest_filter(names_joined: &str, name_lens: &[i64], tags_joined: &str, tag_lens: &[i64], count: i64) -> Vec<f64> {
+pub fn flows_rest_filter(
+    names_joined: &str,
+    name_lens: &[i64],
+    tags_joined: &str,
+    tag_lens: &[i64],
+    count: i64,
+) -> Vec<f64> {
     contain(vec![0.0, 4.0, 0.0], || {
-        let Some(c) = count_of(count) else { return vec![0.0, 4.0, 0.0] };
-        let (Some(names), Some(tags)) = (split_texts(names_joined, name_lens, c), split_texts(tags_joined, tag_lens, c)) else {
+        let Some(c) = count_of(count) else {
+            return vec![0.0, 4.0, 0.0];
+        };
+        let (Some(names), Some(tags)) = (
+            split_texts(names_joined, name_lens, c),
+            split_texts(tags_joined, tag_lens, c),
+        ) else {
             return vec![0.0, 4.0, 0.0];
         };
         rest_filter::filter(&names, &tags)
@@ -262,12 +517,15 @@ pub fn flows_rest_filter(names_joined: &str, name_lens: &[i64], tags_joined: &st
 }
 
 pub fn flows_wiki_trim(text: &str, max: i64) -> String {
-    contain("-".to_string(), || wiki_text::trim(text, usize::try_from(max).unwrap_or(0)))
+    contain("-".to_string(), || {
+        wiki_text::trim(text, usize::try_from(max).unwrap_or(0))
+    })
 }
 
 pub fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], count: i64) -> i64 {
     contain(-1, || {
-        let Some(regions) = count_of(count).and_then(|c| split_texts(regions_joined, lens, c)) else {
+        let Some(regions) = count_of(count).and_then(|c| split_texts(regions_joined, lens, c))
+        else {
             return -1;
         };
         walkthrough_radio::pick(region, &regions)
@@ -275,8 +533,14 @@ pub fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], cou
 }
 
 pub fn flows_meal_windows(eta_s: &[f64], utc_off_s: &[f64], n: i64) -> Vec<f64> {
-    contain(vec![0.0, -1.0, -1.0, 1.0, -1.0, -1.0, 2.0, -1.0, -1.0], || {
-        let take = count_of(n).unwrap_or(0).min(eta_s.len()).min(utc_off_s.len());
-        meal_windows::windows(&eta_s[..take], &utc_off_s[..take])
-    })
+    contain(
+        vec![0.0, -1.0, -1.0, 1.0, -1.0, -1.0, 2.0, -1.0, -1.0],
+        || {
+            let take = count_of(n)
+                .unwrap_or(0)
+                .min(eta_s.len())
+                .min(utc_off_s.len());
+            meal_windows::windows(&eta_s[..take], &utc_off_s[..take])
+        },
+    )
 }

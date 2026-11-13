@@ -3667,6 +3667,26 @@ public func flows_spoken_expand<GenericToRustStr: ToRustStr>(_ line: GenericToRu
         RustString(ptr: __swift_bridge__$flows_spoken_expand(lineAsRustStr))
     })
 }
+public func flows_pronounce_line<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr, _ table: UnsafeBufferPointer<UInt8>, _ hand: GenericToRustStr, _ hand_lens: UnsafeBufferPointer<Int64>, _ hand_count: Int64) -> RustVec<Double> {
+    return hand.toRustStr({ handAsRustStr in
+        return line.toRustStr({ lineAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_pronounce_line(lineAsRustStr, table.toFfiSlice(), handAsRustStr, hand_lens.toFfiSlice(), hand_count))
+    })
+    })
+}
+public func flows_pronounce_ipa<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr, _ table: UnsafeBufferPointer<UInt8>, _ hand: GenericToRustStr, _ hand_lens: UnsafeBufferPointer<Int64>, _ hand_count: Int64) -> RustString {
+    return hand.toRustStr({ handAsRustStr in
+        return line.toRustStr({ lineAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_pronounce_ipa(lineAsRustStr, table.toFfiSlice(), handAsRustStr, hand_lens.toFfiSlice(), hand_count))
+    })
+    })
+}
+public func flows_pronounce_phone_ipa(_ code: Int64) -> RustString {
+    RustString(ptr: __swift_bridge__$flows_pronounce_phone_ipa(code))
+}
+public func flows_pronounce_check(_ table: UnsafeBufferPointer<UInt8>) -> Int64 {
+    __swift_bridge__$flows_pronounce_check(table.toFfiSlice())
+}
 public func flows_voice_pick<GenericToRustStr: ToRustStr>(_ names_joined: GenericToRustStr, _ name_lens: UnsafeBufferPointer<Int64>, _ langs_joined: GenericToRustStr, _ lang_lens: UnsafeBufferPointer<Int64>, _ quality: UnsafeBufferPointer<Double>, _ count: Int64, _ want: Int64) -> Int64 {
     return langs_joined.toRustStr({ langs_joinedAsRustStr in
         return names_joined.toRustStr({ names_joinedAsRustStr in

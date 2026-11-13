@@ -525,6 +525,18 @@ public func flows_rest_evaluate(_ inputs: Span<Double>) -> RustVec<Double> {
     _flowsLend(inputs) { (inputs: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_rest_evaluate(inputs) }
 }
 
+public func flows_pronounce_line<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr, _ table: Span<UInt8>, _ hand: GenericToRustStr, _ hand_lens: Span<Int64>, _ hand_count: Int64) -> RustVec<Double> {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustVec<Double> in _flowsLend(hand_lens) { (hand_lens: UnsafeBufferPointer<Int64>) -> RustVec<Double> in flows_pronounce_line(line, table, hand, hand_lens, hand_count) } }
+}
+
+public func flows_pronounce_ipa<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr, _ table: Span<UInt8>, _ hand: GenericToRustStr, _ hand_lens: Span<Int64>, _ hand_count: Int64) -> RustString {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustString in _flowsLend(hand_lens) { (hand_lens: UnsafeBufferPointer<Int64>) -> RustString in flows_pronounce_ipa(line, table, hand, hand_lens, hand_count) } }
+}
+
+public func flows_pronounce_check(_ table: Span<UInt8>) -> Int64 {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> Int64 in flows_pronounce_check(table) }
+}
+
 public func flows_voice_pick<GenericToRustStr: ToRustStr>(_ names_joined: GenericToRustStr, _ name_lens: Span<Int64>, _ langs_joined: GenericToRustStr, _ lang_lens: Span<Int64>, _ quality: Span<Double>, _ count: Int64, _ want: Int64) -> Int64 {
     _flowsLend(name_lens) { (name_lens: UnsafeBufferPointer<Int64>) -> Int64 in _flowsLend(lang_lens) { (lang_lens: UnsafeBufferPointer<Int64>) -> Int64 in _flowsLend(quality) { (quality: UnsafeBufferPointer<Double>) -> Int64 in flows_voice_pick(names_joined, name_lens, langs_joined, lang_lens, quality, count, want) } } }
 }

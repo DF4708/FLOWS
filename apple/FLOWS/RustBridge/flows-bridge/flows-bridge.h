@@ -763,6 +763,10 @@ double __swift_bridge__$flows_traffic_clear_minutes(struct __private__FfiSlice d
 int64_t __swift_bridge__$flows_traffic_choose(double through_s, double around_s, bool around_legal, double clear_s, double to_jam_s, double min_save_s);
 void* __swift_bridge__$flows_rest_evaluate(struct __private__FfiSlice inputs);
 void* __swift_bridge__$flows_spoken_expand(struct RustStr line);
+void* __swift_bridge__$flows_pronounce_line(struct RustStr line, struct __private__FfiSlice table, struct RustStr hand, struct __private__FfiSlice hand_lens, int64_t hand_count);
+void* __swift_bridge__$flows_pronounce_ipa(struct RustStr line, struct __private__FfiSlice table, struct RustStr hand, struct __private__FfiSlice hand_lens, int64_t hand_count);
+void* __swift_bridge__$flows_pronounce_phone_ipa(int64_t code);
+int64_t __swift_bridge__$flows_pronounce_check(struct __private__FfiSlice table);
 int64_t __swift_bridge__$flows_voice_pick(struct RustStr names_joined, struct __private__FfiSlice name_lens, struct RustStr langs_joined, struct __private__FfiSlice lang_lens, struct __private__FfiSlice quality, int64_t count, int64_t want);
 int64_t __swift_bridge__$flows_voice_slot_in_use(struct RustStr names_joined, struct __private__FfiSlice name_lens, struct RustStr langs_joined, struct __private__FfiSlice lang_lens, int64_t count, int64_t want);
 bool __swift_bridge__$flows_radio_follow_may(int64_t playing, bool paused, bool pinned, bool monitoring);

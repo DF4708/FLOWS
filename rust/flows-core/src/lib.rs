@@ -101,6 +101,7 @@ pub mod long_trips;
 pub mod maneuver;
 pub mod media_policy;
 pub mod places;
+pub mod pronounce;
 pub mod places_text;
 pub mod polyline;
 pub mod recents_and_rides;
