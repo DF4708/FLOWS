@@ -131,7 +131,7 @@ Files: `WalkthroughView.swift` (container), `WalkthroughState.swift` (pure state
 - **Print.** iOS: `UIPrintInteractionController` with `printingItem = pdfData`; macOS: `PDFDocument(data:)` then `printOperation(for:scalingMode:autoRotate:)` run in the key window.
 - **Email.** iOS: `MFMailComposeViewController` wrapper `MailSheet` when `canSendMail()`, subject "My FLOWS trip", PDF attached; else the row says "No mail set up on this device". macOS: `NSSharingService(named: .composeEmail)` with the PDF file URL.
 - **Save.** `.fileExporter` with a `PDFFileDocument` (`FileDocument`), default name "FLOWS trip.pdf", on both platforms.
-- **Share link.** Calls A's link encode, then a platform share sheet wrapper `PlanShareSheet` (`UIActivityViewController` / `NSSharingServicePicker`). Do not use SwiftUI `ShareLink`: A's type of that name would shadow it (section 13).
+- **Share link.** Calls A's link encode, then a platform share sheet wrapper `PlanShareSheet` (`UIActivityViewController` / `NSSharingServicePicker`). A's type is `TripShareLink`, so SwiftUI's own `ShareLink` is not shadowed.
 - Menu rows exactly: Print directions, Email plan, Save PDF, Share link.
 
 ## 10. S1 guided set-up (new `UI/LinkSetupView.swift`)
@@ -151,7 +151,7 @@ Two layers; neither adds Python; the script is plain shell.
 |---|---|
 | `PlanRun.run(from: PlannerEndpoint, to: PlannerEndpoint, via: [PlannerEndpoint]) async -> PlanOutcome` (`.routes([PlannedRoute], notice: String?)`, `.failed(String)`); `PlanRun.shared.isRunning: Bool` (`@Published`) | T1, P3 |
 | `RouteVariety.drawOrder(count: Int, selected: Int) -> [Int]`; `PlannedRoute.drawPolylines: [MKPolyline]` | T2 |
-| `ShareLink.encode(_ plan: SharedPlan) -> URL`; `ShareLink.decode(_ url: URL) -> ShareDecode` (`.plan(SharedPlan)`, `.refused(String)`); `AppModel.openSharedPlan(_ plan: SharedPlan)` | P4 (link) |
+| `TripShareLink.encode(_ plan: SharedPlan) -> URL`; `TripShareLink.decode(_ url: URL) -> ShareDecode` (`.plan(SharedPlan)`, `.refused(String)`); `AppModel.openSharedPlan(_ plan: SharedPlan)` | P4 (link) |
 | `PlannedRoute.printableSteps: [PrintStep]` (`text`, `miles`) | P4 (PDF) |
 | `FuelPoints.compute(route: PlannedRoute, vehicle: VehicleProfile, stops: [FuelStop]) -> FuelPlan` (`points: [FuelPoint]`, `status`, `shortfallMiles`); `FuelPoint { mile: Double, colour: FuelColour (.yellow/.red), leg: Int, coordinate: CLLocationCoordinate2D, bearingDegrees: Double }`; `PlannedRoute.point(atMile: Double) -> (coordinate: CLLocationCoordinate2D, bearingDegrees: Double)?`; `FuelWarning.shortFuelText`, `shortFuelSeconds = 5` | P9 |
 | `AppModel.fuelPrompt: FuelPrompt?` (`@Published`); `AppModel.answerFuelPrompt(percent: Int)`; `FuelPrompt.visibleSeconds = 10` | D1 |
@@ -187,7 +187,7 @@ Two layers; neither adds Python; the script is plain shell.
 2. **W4:** corrected by the owner: the slender window is the existing `TripSummaryPill` (confirmed in the iPhone sim at the Routes step); no new card, no `PlanningRecenterButton` change, no `locationLabel` call.
 3. **V1:** confirmed: Streaming is the music tile that opens `musicMenuCard`, left of back/play/forward.
 4. **Printer (P4):** built; it replaces the top-right settings-style button in the planner header and in Trip Options (freeze-B P4).
-5. **Name clash:** A's `ShareLink` shadows SwiftUI `ShareLink` inside the module; that is fine because B never uses the SwiftUI one (B uses `PlanShareSheet`). No rename needed.
+5. **Name clash:** A renamed its link type to `TripShareLink`, so SwiftUI `ShareLink` is not shadowed.
 6. **Mac minimum window size:** 900 x 620 (A changes FLOWSApp.swift if it differs).
 7. **Size, not size class, now decides layout.** This changes `isCompact` users in `PlanningChrome` and `NavigationHUD`; all call sites move to the registry (the largest edit in this half).
 8. **Live sweep build flag** (`FLOWS_SWEEP`, Debug only): B adds it to `project.yml` (approved, B's lines only).
@@ -207,7 +207,7 @@ Kokoro is held; Apple voices only. B's part is one line. `SettingsSheet` gets a 
 | T2 | `RouteVariety.drawOrder(count:selected:) -> [Int]`, `PlannedRoute.drawPolylines: [MKPolyline]` | `mapLayers` draws in that order using `drawPolylines`. `SelectedRouteOrder` is dropped. |
 | P2 | `RouteFilter` loses two cases | `RouteFilter.plannerChips` is dropped; `filterChips` iterates `allCases`. |
 | P4 | `PlannedRoute.printableSteps: [PrintStep]` (`text`, `miles`) | B formats miles with `.fixed`. `PrintableStep.distanceText` and `summaryText` are dropped; B builds the header from route distance and time. |
-| P5 | `ShareLink.encode/decode -> ShareDecode (.plan/.refused(String))`, `AppModel.openSharedPlan` | Used as listed. |
+| P5 | `TripShareLink.encode/decode -> ShareDecode (.plan/.refused(String))`, `AppModel.openSharedPlan` | Used as listed. |
 | P9, D1 | `FuelPoints.compute(...) -> FuelPlan`, `FuelWarning.shortFuelText`, `shortFuelSeconds = 5`, `fuelPrompt: FuelPrompt?` (`visibleSeconds = 10`), `answerFuelPrompt(percent:)` | `PopupHost` builds its request from these. `fuelPoints`, `PopupRequest`, `answerPopupFuel` are dropped. |
 | D2, D3, D4 | `chargePrompt`, `answerChargePrompt(charged:)`, `trafficAheadPrompt` (5 s), `tooLongPrompt` (5 s) | Four sources feed one `PopupHost` (mapper in B). **Unplaced in my design above: the D2 charge pop-up (Yes/No, no timer). It goes in `popupSlot` like the others and counts in the W5 sweep.** |
 | W11 | `RestState` with `minutesToRest: Int?`, `milesToRest: Double?`, `tooLong` | The bed icon shows minutes only when non-nil and 1...99; text "Rest in X mi" hides when nil. |
