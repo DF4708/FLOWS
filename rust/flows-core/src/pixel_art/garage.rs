@@ -262,20 +262,20 @@ fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32)) {
 fn cans(c: &mut Canvas) {
     // A red jerry can, an oil drum and a tyre stack by the right wall.
     let red = Ramp::new(&[0x400C0C, 0x801818, 0xC02A22, 0xE85A44]);
-    c.fill(366, 162, 18, 22, |x, y| red.dither(0.4 + (x - 366) as f32 * 0.02 - (y - 162) as f32 * 0.005, x, y));
-    c.rect(366, 162, 18, 2, 0xFF9A80);
-    c.rect(370, 158, 6, 4, 0x2A2E38);
+    c.fill(448, 150, 18, 22, |x, y| red.dither(0.4 + (x - 448) as f32 * 0.02 - (y - 150) as f32 * 0.005, x, y));
+    c.rect(448, 150, 18, 2, 0xFF9A80);
+    c.rect(452, 146, 6, 4, 0x2A2E38);
     let drum = Ramp::new(&[0x10202A, 0x1C3A48, 0x2C5A70, 0x4A88A0]);
-    c.fill(392, 152, 28, 42, |x, y| {
-        let k = (x - 392) as f32 / 28.0;
+    c.fill(406, 152, 28, 42, |x, y| {
+        let k = (x - 406) as f32 / 28.0;
         let band = if (y - 152) % 14 < 2 { -0.2 } else { 0.0 };
         drum.dither(0.3 + (1.0 - (k - 0.35).abs() * 1.6) * 0.5 + band, x, y)
     });
-    c.rect(392, 152, 28, 2, 0x8AC0D0);
+    c.rect(406, 152, 28, 2, 0x8AC0D0);
     for k in 0..3 {
-        c.rect(430, 188 - k * 8, 34, 8, 0x14141A);
-        c.rect(430, 188 - k * 8, 34, 1, 0x3A3A46);
-        c.rect(432, 190 - k * 8, 30, 1, 0x24242C);
+        c.rect(440, 188 - k * 8, 34, 8, 0x14141A);
+        c.rect(440, 188 - k * 8, 34, 1, 0x3A3A46);
+        c.rect(442, 190 - k * 8, 30, 1, 0x24242C);
     }
     let _ = H;
 }

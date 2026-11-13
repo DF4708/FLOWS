@@ -219,7 +219,7 @@ fn layout(kind: Kind) -> Layout {
         Kind::Semi => Layout {
             body: vec![
                 // The trailer, a separate box with its nose short of the cab.
-                vec![(-170.0, -38.0), (-170.0, -108.0), (10.0, -108.0), (10.0, -38.0)],
+                vec![(-170.0, -38.0), (-170.0, -108.0), (20.0, -108.0), (20.0, -38.0)],
                 // The tractor: cab with sleeper and roof fairing.
                 vec![
                     (28.0, -26.0), (28.0, -112.0), (36.0, -117.0), (70.0, -117.0), (86.0, -103.0),
@@ -229,7 +229,7 @@ fn layout(kind: Kind) -> Layout {
                 vec![(92.0, -26.0), (92.0, -72.0), (100.0, -77.0), (132.0, -75.0), (142.0, -62.0), (143.0, -26.0)],
             ],
             glass: vec![vec![(46.0, -110.0), (70.0, -110.0), (84.0, -98.0), (88.0, -84.0), (46.0, -84.0)]],
-            wheels: vec![(-132.0, 16.0), (-104.0, 16.0), (40.0, 16.0), (68.0, 16.0), (118.0, 16.0)],
+            wheels: vec![(-132.0, 16.0), (-104.0, 16.0), (-6.0, 16.0), (22.0, 16.0), (118.0, 16.0)],
             nose: 143.0,
             tail: -170.0,
             belt: -84.0,
@@ -547,32 +547,37 @@ fn semi_parts(c: &mut Canvas, cx: f32, gy: f32, st: &Style, chrome: &Ramp) {
             c.tint(x + 1, y, 0xFFFFFF, 0.05);
         }
     }
-    c.rect(ix(-170.0), iy(-47.0), 180, 9, shade(st.body, 0.5));
-    c.rect(ix(-170.0), iy(-47.0), 180, 1, shade(st.body, 0.8));
+    c.rect(ix(-170.0), iy(-47.0), 190, 9, shade(st.body, 0.5));
+    c.rect(ix(-170.0), iy(-47.0), 190, 1, shade(st.body, 0.8));
     // The trailer's underside beam, and landing gear legs with a foot.
-    c.rect(ix(-166.0), iy(-38.0), 172, 5, 0x14151B);
-    c.rect(ix(-166.0), iy(-38.0), 172, 1, 0x3A3C46);
-    for lx in [-30.0, -22.0] {
-        c.rect(ix(lx), iy(-33.0), 3, 29, chrome.tone(1));
-        c.rect(ix(lx), iy(-33.0), 1, 29, chrome.tone(3));
+    c.rect(ix(-166.0), iy(-38.0), 182, 5, 0x14151B);
+    c.rect(ix(-166.0), iy(-38.0), 182, 1, 0x3A3C46);
+    for lx in [-50.0, -42.0] {
+        c.rect(ix(lx), iy(-33.0), 3, 19, chrome.tone(1));
+        c.rect(ix(lx), iy(-33.0), 1, 19, chrome.tone(3));
     }
-    c.rect(ix(-34.0), iy(-5.0), 16, 3, chrome.tone(1));
-    c.rect(ix(-34.0), iy(-5.0), 16, 1, chrome.tone(3));
+    c.rect(ix(-54.0), iy(-15.0), 16, 3, chrome.tone(1));
+    c.rect(ix(-54.0), iy(-15.0), 16, 1, chrome.tone(3));
+    // Rear underride bar struts up to the trailer floor.
+    for sx in [-170.0, -163.0] {
+        c.rect(ix(sx), iy(-33.0), 2, 12, chrome.tone(1));
+        c.rect(ix(sx), iy(-33.0), 1, 12, chrome.tone(3));
+    }
     // Mudflaps behind the trailer wheels.
     c.rect(ix(-86.0), iy(-30.0), 3, 22, 0x0B0B10);
     // The tractor's chassis rail and the fifth wheel plate that carries the
     // trailer across the gap.
-    c.rect(ix(28.0), iy(-26.0), 115, 6, 0x14151B);
-    c.rect(ix(28.0), iy(-26.0), 115, 1, 0x3A3C46);
-    c.rect(ix(-12.0), iy(-37.0), 48, 7, chrome.tone(1));
-    c.rect(ix(-12.0), iy(-37.0), 48, 1, chrome.tone(4));
-    c.rect(ix(6.0), iy(-41.0), 22, 4, chrome.tone(2));
+    c.rect(ix(-20.0), iy(-26.0), 163, 6, 0x14151B);
+    c.rect(ix(-20.0), iy(-26.0), 163, 1, 0x3A3C46);
+    c.rect(ix(-8.0), iy(-37.0), 38, 7, chrome.tone(1));
+    c.rect(ix(-8.0), iy(-37.0), 38, 1, chrome.tone(4));
+    c.rect(ix(4.0), iy(-41.0), 20, 4, chrome.tone(2));
     // Air lines hanging across the gap, one red and one blue.
     for (col, drop) in [(0xC03A2A, 7.0_f32), (0x2A6AC0, 11.0)] {
-        let mut prev = (ix(10.0), iy(-92.0));
+        let mut prev = (ix(20.0), iy(-92.0));
         for s in 1..=12 {
             let t = s as f32 / 12.0;
-            let p = (ix(10.0 + 18.0 * t), iy(-92.0 + (t * std::f32::consts::PI).sin() * drop));
+            let p = (ix(20.0 + 8.0 * t), iy(-92.0 + (t * std::f32::consts::PI).sin() * drop));
             c.line(prev.0, prev.1, p.0, p.1, col, 1);
             prev = p;
         }
