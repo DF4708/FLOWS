@@ -677,17 +677,11 @@ struct NavigationHUD: View {
 
     /// The shared X that tucks a driving instrument into the top-right tray.
     private func minimizeButton(_ id: String, help: String) -> some View {
-        Button {
+        WindowCloseButton(id: "minimize-\(id)", label: help) {
             withAnimation(.easeInOut(duration: 0.2)) {
                 _ = model.collapsedPanels.insert(id)
             }
-        } label: {
-            Image(systemName: "xmark.circle.fill")
-                .scaledFont(size: 15)
-                .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     /// One instrument reading under its own underlined title, so each

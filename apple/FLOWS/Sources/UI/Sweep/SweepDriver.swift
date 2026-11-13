@@ -6,6 +6,7 @@
 // permission of the copyright holder.
 // -----------------------------------------------------------------------------
 
+import CoreLocation
 import SwiftUI
 
 // The live screen sweep (design-screens section 11, layer 2). The whole file
@@ -354,7 +355,7 @@ import SwiftUI
             for _ in 0..<config.count {
                 let step = list[random.below(list.count)]
                 step.run()
-                await settle(2)
+                await settle(10)
                 check(step.name)
             }
             if config.state == .driving { await timeMenus() }

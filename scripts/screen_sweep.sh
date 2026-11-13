@@ -58,6 +58,19 @@ finish() {
   exit 1
 }
 
+# At most one FLOWS copy at any time: quit the running one the polite way,
+# wait until no FLOWS process is left, and only then stop it by force.
+quit_flows() {
+  osascript -e 'tell application id "com.flows.app.mac" to quit' > /dev/null 2>&1 || true
+  n=0
+  while pgrep -f "FLOWS.app/Contents/MacOS/FLOWS" > /dev/null 2>&1; do
+    n=$((n + 1))
+    if [ "$n" -gt 15 ]; then pkill -f "FLOWS.app/Contents/MacOS/FLOWS" 2> /dev/null || true; fi
+    if [ "$n" -gt 25 ]; then break; fi
+    sleep 1
+  done
+}
+
 cd "$REPO/apple"
 case "$PLATFORM" in
   mac)
@@ -65,11 +78,25 @@ case "$PLATFORM" in
       -destination 'platform=macOS' -derivedDataPath "$DD" build > "$OUT/build_mac.log" 2>&1 \
       || { tail -30 "$OUT/build_mac.log" >&2; echo "sweep: the Mac build failed" >&2; exit 1; }
     APP="$DD/Build/Products/Debug/FLOWS.app"
-    FLOWS_SWEEP="$RUN" FLOWS_SWEEP_STATE="$STATE" FLOWS_SWEEP_SIZE="$SIZE" \
-      "$APP/Contents/MacOS/FLOWS" > "$LOG" 2>&1 &
-    PID=$!
-    wait_for_result || true
-    kill "$PID" 2> /dev/null || true
+    # Launched through Launch Services (`open -n`), never by running the
+    # binary from the shell: a shell-launched app is not "responsible" for
+    # its own privacy prompts and TCC kills it (TCCServiceVoiceBanking). Its
+    # stdout is not ours then, so the results are read from the app's journal
+    # (the sweep writes every line there too), from where this run began.
+    JOURNAL="$HOME/Library/Containers/com.flows.app.mac/Data/Library/Caches/flows_diag.log"
+    START=$(wc -c < "$JOURNAL" 2> /dev/null || echo 0)
+    quit_flows
+    trap quit_flows EXIT
+    open -n --env "FLOWS_SWEEP=$RUN" --env "FLOWS_SWEEP_STATE=$STATE" \
+      --env "FLOWS_SWEEP_SIZE=$SIZE" "$APP"
+    waited=0
+    while [ "$waited" -lt "$WAIT" ]; do
+      tail -c +"$((START + 1))" "$JOURNAL" 2> /dev/null | grep '\[sweep\] ' > "$LOG" || true
+      if grep -q '\[sweep\] RESULT' "$LOG"; then break; fi
+      sleep 2
+      waited=$((waited + 2))
+    done
+    quit_flows
     finish
     ;;
   ios)

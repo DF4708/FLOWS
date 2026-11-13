@@ -283,11 +283,13 @@ enum WindowLayout {
         }
         if menuOpen {
             let full = max(columnBottom - menuTop, 0)
-            // The whole column: the menu draws at its own size at the top,
-            // and nothing else shares its column on M/W.
+            // The window is as tall as its content, so the planned box is the
+            // drawn box; the render area is the whole column, which nothing
+            // else shares on M/W.
             result.frames[.leftMenu] = CGRect(
+                x: bounds.minX, y: menuTop, width: m.menu, height: min(height(.leftMenu), full))
+            result.menuRender = CGRect(
                 x: bounds.minX, y: menuTop, width: m.menu, height: full)
-            result.menuRender = result.frames[.leftMenu] ?? .zero
         }
 
         // Right stack: vehicleLimits, tripPill, risk (infoCard last, if here).
@@ -338,13 +340,17 @@ enum WindowLayout {
         guard menuOpen || keep != nil else { return }
 
         if landscape {
-            let half = bounds.width / 2 - m.g
+            // Half of the room LEFT of the icon strip: the card is right-aligned
+            // to `rightEdge`, so measuring from the window edge overlapped the menu.
+            let half = (rightEdge - bounds.minX - m.g) / 2
             let menuW = min(m.menu, half)
             if menuOpen {
                 result.frames[.leftMenu] = CGRect(
                     x: bounds.minX, y: columnTop, width: menuW,
+                    height: min(height(.leftMenu), max(bounds.maxY - columnTop, 0)))
+                result.menuRender = CGRect(
+                    x: bounds.minX, y: columnTop, width: menuW,
                     height: max(bounds.maxY - columnTop, 0))
-                result.menuRender = result.frames[.leftMenu] ?? .zero
             }
             if let keep {
                 let w = min(m.card, half)

@@ -46,12 +46,7 @@ struct TouristStopCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+                WindowCloseButton(id: "info-card", label: "Close this card", action: onClose)
             }
             Text(
                 String(

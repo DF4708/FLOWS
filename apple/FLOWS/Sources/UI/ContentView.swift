@@ -2623,14 +2623,7 @@ struct ContentView: View {
                     }
                 }
                 Spacer()
-                Button {
-                    hazardInfo = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+                WindowCloseButton(id: "hazard-info", label: "Close the warning") { hazardInfo = nil }
             }
             .floatingCard()
             .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
@@ -4839,18 +4832,9 @@ struct SettingsSheet: View {
                 Text("Settings")
                     .scaledFont(size: 17, weight: .bold)
                 Spacer()
-                Button {
+                WindowCloseButton(id: "settings-x", label: "Close settings") {
                     model.showSettings = false
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 22)
-                        .foregroundStyle(.secondary)
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close settings")
-                .help("Close settings")
             }
             .padding(.leading, 20)
             .padding(.trailing, 8)
