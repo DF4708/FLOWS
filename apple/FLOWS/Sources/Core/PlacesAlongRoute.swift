@@ -458,7 +458,10 @@ enum PlacesAlongRoute {
             return Candidate(
                 name: h.name, latitude: h.latitude, longitude: h.longitude,
                 detail: detail, warning: nil, icon: icon,
-                website: h.website, categoryRaw: h.categoryRaw)
+                website: h.website, categoryRaw: h.categoryRaw,
+                // The "public restroom" search, or a map row in the restroom category.
+                isPublicToilet: query.lowercased().contains("restroom")
+                    || h.categoryRaw == MKPointOfInterestCategory.restroom.rawValue)
         }
     }
 
@@ -526,7 +529,9 @@ enum PlacesAlongRoute {
     private static let truckStopTable = ShowerAvailability.LocationTable.loadBundled()
 
     /// Name pattern of the chains that run truck stops with showers and parking.
-    private static let truckStopNames = "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel|Buc-ee"
+    private static let truckStopNames = "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel"
+    /// Buc-ee's is a rest stop only: no overnight parking, no driver showers.
+    private static let bucees = "Buc-ee"
 
     /// The kind's word for the filter in rest_filter.rs.
     private static func wantTag(_ kind: PlaceKind) -> String? {
@@ -569,6 +574,8 @@ enum PlacesAlongRoute {
                 // Travel centers with public restrooms (Love's, Buc-ee's) and free
                 // truck parking where a rig or a family can stop and stretch.
                 + stops
+                + "nwr[\"amenity\"=\"fuel\"][\"name\"~\"\(bucees)\",i]\(around);"
+                + "nwr[\"amenity\"=\"fuel\"][\"brand\"~\"\(bucees)\",i]\(around);"
                 + "nwr[\"amenity\"=\"parking\"][\"hgv\"~\"yes|designated\"][\"fee\"!=\"yes\"]\(around);"
         case .weighStations:
             body = "nwr[\"amenity\"=\"weighbridge\"]\(around);nwr[\"highway\"=\"weigh_station\"]\(around);"
