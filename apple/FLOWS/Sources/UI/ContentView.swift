@@ -1528,19 +1528,9 @@ struct ContentView: View {
         let rotate =
             model.mode == .navigating && markerHeading != nil
             && !cameraFollows
-        // A fixed glyph: the disc is a fixed size, so a glyph that grew with
-        // the text-size setting was cut off by the circle at large sizes.
-        return Image(systemName: symbol)
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
-            .background(color.gradient)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(.white, lineWidth: 2.5))
-            .shadow(radius: 3)
-            .rotationEffect(
-                .degrees(
-                    rotate ? (markerHeading ?? 0) - cameraHeading : 0))
+        return VehicleMapIcon(
+            symbol: symbol, color: color,
+            rotation: .degrees(rotate ? (markerHeading ?? 0) - cameraHeading : 0))
     }
 
     /// Which itinerary leg the traveler is currently ON: nearest leg polyline
@@ -3846,6 +3836,16 @@ struct SettingsSheet: View {
         .labelsHidden()
     }
 
+    /// The shape picker with the map marker beside it: it re-reads the
+    /// shape and the colour, so it changes as either is picked (O6).
+    private var vehicleShapeRow: some View {
+        HStack(spacing: 12) {
+            vehicleShapePicker
+            Spacer(minLength: 0)
+            ChosenVehicleMapIcon()
+        }
+    }
+
     private var vehicleColorRow: some View {
         HStack(spacing: 8) {
             ForEach(AppModel.vehicleColorChoices, id: \.self) { name in
@@ -4298,7 +4298,7 @@ struct SettingsSheet: View {
                     Divider()
                     Text("Your vehicle on the map")
                         .scaledFont(size: 14, weight: .semibold)
-                    vehicleShapePicker
+                    vehicleShapeRow
                     vehicleColorRow
                     Text(
                         "The marker is drawn from the angle the camera is looking "
