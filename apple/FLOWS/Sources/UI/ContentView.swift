@@ -462,6 +462,14 @@ struct ContentView: View {
                 .onChange(of: stageModel.stage) { _, _ in refreshOvals() }
                 .onChange(of: model.mealTimingOn) { _, _ in refreshOvals() }
                 .onChange(of: stageModel.routeID) { _, _ in refreshOvals() }
+                // Trip Options is only ever open for a road that is still offered.
+                .onChange(of: model.routeChoices.map(\.id)) { _, ids in
+                    if stageModel.stage == .tripOptions,
+                        stageModel.routeID.map({ !ids.contains($0) }) ?? true
+                    {
+                        stageModel.backToRoutes()
+                    }
+                }
                 .overlay {
                     // The walkthrough shows again after "Redo Walkthrough".
                     // The very first run shows it through WelcomeCard.
@@ -1882,16 +1890,14 @@ struct ContentView: View {
                 let drawn =
                     grayAlternates
                     + (model.routeChoices.first { $0.id == model.highlightedRouteID }.map { [$0] } ?? [])
-                let selected = drawn.firstIndex { $0.id == model.highlightedRouteID } ?? -1
-                ForEach(RouteVariety.drawOrder(count: drawn.count, selected: selected), id: \.self) { i in
-                    let route = drawn[i]
-                    if route.id == model.highlightedRouteID {
-                        riskStrokedRoute(route)
-                        if model.show3DMap { steepGradeMarkers(route) }
-                    } else {
-                        MapPolyline(route.route.polyline)
-                            .stroke(Color.gray.opacity(0.55), lineWidth: 5)
-                    }
+                // Every grey road first, then the selected one, always last.
+                ForEach(drawn.filter { $0.id != model.highlightedRouteID }) { route in
+                    MapPolyline(route.route.polyline)
+                        .stroke(Color.gray.opacity(0.55), lineWidth: 5)
+                }
+                ForEach(drawn.filter { $0.id == model.highlightedRouteID }) { route in
+                    riskStrokedRoute(route)
+                    if model.show3DMap { steepGradeMarkers(route) }
                 }
             }
             // Public-transit itinerary drawn IN FLOWS: walk legs (real
@@ -1969,9 +1975,14 @@ struct ContentView: View {
 
         ForEach(foodStars.places) { place in
             Annotation(place.name, coordinate: place.coordinate) {
-                Image(systemName: "star.fill")
-                    .scaledFont(size: 18, weight: .bold)
-                    .foregroundStyle(Theme.riskGreen)
+                // The same marker a Tourist stop wears (poiPin).
+                Image(systemName: POIService.Kind.tourist.symbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 28, height: 28)
+                    .background(Self.pinColor(.tourist))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
                     .shadow(radius: 2)
                     .accessibilityLabel("Food: \(place.name)")
             }

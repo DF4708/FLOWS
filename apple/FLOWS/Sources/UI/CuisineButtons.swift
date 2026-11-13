@@ -85,7 +85,10 @@ struct FoodSearchBlock: View {
                     asked = category.rawValue
                 }
             }
-            PlaceListView(kind: .food, route: route, search: asked)
+            // Nothing is looked up until a cuisine is picked or a name is typed.
+            if !asked.isEmpty {
+                PlaceListView(kind: .food, route: route, search: asked)
+            }
         }
     }
 }

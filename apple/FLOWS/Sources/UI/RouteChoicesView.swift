@@ -2529,6 +2529,8 @@ struct RouteChoicesView: View {
 
     private func highlight(_ route: PlannedRoute) {
         model.highlightChosen(route.id)
+        // Plan trip Yes: the tap also opens this road's options. No: it only selects.
+        if stage.planTrip { stage.openOptions(for: route.id) }
         // The map hides the roads while a train, bus or plane is drawn
         // (ContentView), so tapping a road card with one up moved the camera
         // to a route it never drew. The road the rider tapped is what shows;
