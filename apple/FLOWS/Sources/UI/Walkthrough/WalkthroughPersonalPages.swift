@@ -121,12 +121,13 @@ struct WalkthroughPlacesStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Your favourite places").walkthroughTitleFont()
-                Spacer()
+                Text("Your favorite places").walkthroughTitleFont()
                 Button {
                     if let last = rows.last { remove(last.id) }
                 } label: {
                     Image(systemName: "minus.circle.fill").font(.title2)
+                        .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(rows.isEmpty)
@@ -135,9 +136,12 @@ struct WalkthroughPlacesStep: View {
                     addRow()
                 } label: {
                     Image(systemName: "plus.circle.fill").font(.title2)
+                        .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a place")
+                Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.cta)
             Text("Type an address and press Find. You can skip any of them.")

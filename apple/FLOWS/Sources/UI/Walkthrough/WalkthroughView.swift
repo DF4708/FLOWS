@@ -55,7 +55,7 @@ struct WalkthroughView: View {
                     Spacer(minLength: 0)
                     card(
                         controlsOverlap: geo.size.width < Self.cardWidth + 2 * Self.cornerRoom,
-                        cap: geo.size.height * Self.cardShare
+                        cap: geo.size.height * capShare
                     )
                     .padding(.bottom, 4)
                     .onGeometryChange(for: CGFloat.self) {
@@ -105,6 +105,14 @@ struct WalkthroughView: View {
     /// The most of the window the card may take; past it the card scrolls, so
     /// the scene (and the car) always shows above it.
     private static let cardShare: CGFloat = 0.45
+
+    /// The garage card is capped lower: the picture can only lift the car about
+    /// a third of the window clear of the bottom, so a taller card would cover
+    /// the wheels. Every garage step shares this one cap and scrolls past it.
+    private var capShare: CGFloat {
+        state.page == .vehicle ? Self.garageCardShare : Self.cardShare
+    }
+    private static let garageCardShare: CGFloat = 0.28
 
     private var scene: PixelScenes.Scene {
         switch state.page {
