@@ -132,7 +132,8 @@ final class PlanRun: ObservableObject {
             FlowsDiag.log(.info, "plan", "run: routed \(routes.count)")
             var notice = model.plannerNotice
             if !unplanned.isEmpty {
-                let more = "FLOWS plans one stop on the way. Not on this route: "
+                let more =
+                    "FLOWS plans one stop on the way. Not on this route: "
                     + unplanned.joined(separator: ", ") + ". Add them from the route screen."
                 notice = [notice, more].compactMap { $0 }.joined(separator: " ")
             }

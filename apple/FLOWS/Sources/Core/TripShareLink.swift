@@ -71,7 +71,10 @@ enum TripShareLink {
             plan.avoidHighways.map { $0 ? 1 : 0 } ?? .nan,
             plan.routeIndex.map(Double.init) ?? .nan,
         ]
-        for s in plan.stops { nums.append(s.latitude); nums.append(s.longitude) }
+        for s in plan.stops {
+            nums.append(s.latitude)
+            nums.append(s.longitude)
+        }
         let names = [plan.start?.name ?? "", plan.end.name] + plan.stops.map(\.name)
         let column = RustTextColumn(names)
         return column.with { joined, lens, _ in

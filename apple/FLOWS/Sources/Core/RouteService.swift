@@ -523,7 +523,7 @@ struct TowingFilterHold: Equatable {
 /// returned corridors (a few hundred sampled points, not a graph).
 @MainActor
 final class RouteService: ObservableObject {
-    @Published internal(set) var isPlanning = false
+    @Published var isPlanning = false
 
     /// Geocode free text ("ZIP, county, or city" — same contract as the web
     /// planner) into a coordinate.

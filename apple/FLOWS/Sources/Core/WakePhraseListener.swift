@@ -118,7 +118,10 @@ final class WakePhraseListener: ObservableObject {
                 SFSpeechRecognizer.requestAuthorization { @Sendable [weak self] auth in
                     Task { @MainActor in
                         guard let self, self.wanted else { return }
-                        guard auth == .authorized else { self.send(.denied); return }
+                        guard auth == .authorized else {
+                            self.send(.denied)
+                            return
+                        }
                         if UIApplication.shared.applicationState == .active { self.send(.foreground) }
                     }
                 }

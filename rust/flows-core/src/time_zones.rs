@@ -155,9 +155,8 @@ impl<'a> Table<'a> {
     /// The standard offset in minutes of the first zone holding the point.
     #[must_use]
     pub fn standard_minutes(&self, lat: f64, lon: f64) -> Option<i16> {
-        if !(lat.is_finite() && lon.is_finite())
-            || !(COVER_SOUTH..=COVER_NORTH).contains(&lat)
-            || !(COVER_WEST..=COVER_EAST).contains(&lon)
+        // A NaN or infinite coordinate is in no range, so it answers nothing.
+        if !(COVER_SOUTH..=COVER_NORTH).contains(&lat) || !(COVER_WEST..=COVER_EAST).contains(&lon)
         {
             return None;
         }

@@ -11,7 +11,8 @@ import FlowsBridge
 import Foundation
 
 enum Meal: Int, Equatable, Sendable {
-    case breakfast = 0, lunch, dinner
+    case breakfast = 0
+    case lunch, dinner
 }
 
 /// A stretch of the road driven at meal time, drawn as an oval (P10).
@@ -89,7 +90,8 @@ enum MealWindows {
             let b = miles[Int(answer[i + 2])]
             guard let p = route.point(atMile: a), let q = route.point(atMile: b) else { continue }
             let mid = route.point(atMile: (a + b) / 2)
-            let centre = mid?.coordinate
+            let centre =
+                mid?.coordinate
                 ?? CLLocationCoordinate2D(
                     latitude: (p.coordinate.latitude + q.coordinate.latitude) / 2,
                     longitude: (p.coordinate.longitude + q.coordinate.longitude) / 2)

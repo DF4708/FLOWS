@@ -125,7 +125,10 @@ extension PlannedRoute {
     var flatCoordinates: [Double] {
         var out: [Double] = []
         for line in drawPolylines {
-            for c in line.coordinateList { out.append(c.latitude); out.append(c.longitude) }
+            for c in line.coordinateList {
+                out.append(c.latitude)
+                out.append(c.longitude)
+            }
         }
         return out
     }

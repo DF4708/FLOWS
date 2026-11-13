@@ -107,7 +107,9 @@ final class LinkSetup: ObservableObject {
         switch s {
         case .spotify:
             return [
-                LinkStep(text: "Open the Spotify developer page.", url: u("https://developer.spotify.com/documentation/web-api")),
+                LinkStep(
+                    text: "Open the Spotify developer page.",
+                    url: u("https://developer.spotify.com/documentation/web-api")),
                 LinkStep(text: "Make an app and get a token that can control the player.", url: nil),
                 LinkStep(text: "Paste the token here.", url: nil),
                 LinkStep(text: "Tap Test. The box turns green when it works.", url: nil),
@@ -119,10 +121,13 @@ final class LinkSetup: ObservableObject {
             ]
         case .smartcar:
             return [
-                LinkStep(text: "Open the Smartcar dashboard and make an app.", url: u("https://dashboard.smartcar.com/")),
+                LinkStep(
+                    text: "Open the Smartcar dashboard and make an app.", url: u("https://dashboard.smartcar.com/")),
                 LinkStep(text: "Add this web address as a redirect: flows://smartcar", url: nil),
                 LinkStep(text: "Paste the Client ID and the Client Secret here.", url: nil),
-                LinkStep(text: "Tap Test, then sign in to your car's account. The box turns green when the car answers.", url: nil),
+                LinkStep(
+                    text: "Tap Test, then sign in to your car's account. The box turns green when the car answers.",
+                    url: nil),
             ]
         case .other(let key):
             guard let info = otherKeys[key] else { return [] }
@@ -174,7 +179,8 @@ final class LinkSetup: ObservableObject {
         case .spotify:
             result = await testSpotify(trimmed["spotify.token"] ?? "")
         case .appleMusic:
-            result = await MusicKitCatalog.probe()
+            result =
+                await MusicKitCatalog.probe()
                 ? .pass : .fail("Apple Music did not say yes. Check Settings, then Privacy, then Media & Apple Music.")
         case .smartcar:
             result = testSmartcar(

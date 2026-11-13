@@ -89,9 +89,10 @@ final class VoiceChoices: ObservableObject {
             let found = await Task.detached(priority: .utility) { VoiceAnnouncer.installedVoices() }.value
             installed = found
             entries = Self.roster.enumerated().map { slot, r in
-                let exact = Self.index(of: found, want: slot).map {
-                    found[$0].name.lowercased() == r.name.lowercased()
-                } ?? false
+                let exact =
+                    Self.index(of: found, want: slot).map {
+                        found[$0].name.lowercased() == r.name.lowercased()
+                    } ?? false
                 return VoiceEntry(slot: slot, name: r.name, region: r.region, installed: exact)
             }
             NotificationCenter.default.post(name: .flowsVoiceListChanged, object: nil)
