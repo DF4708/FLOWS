@@ -2066,32 +2066,30 @@ struct RouteChoicesView: View {
             })
     }
 
-    private var routesTitle: some View {
-        HStack(spacing: 8) {
-            if stage.stage == .tripOptions {
-                Button("Routes") { stage.backToRoutes() }
-                    .scaledFont(.caption, weight: .bold)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.blue)
-            }
-            Text(stage.stage == .routes ? "Routes" : "Trip Options")
-                .scaledFont(size: 15, weight: .bold)
-                .lineLimit(1)
-                .fixedSize()  // a landscape phone wrapped this to "Route / s"
-        }
+    /// The Trip Options window's own title (the Routes window's "Routes" word
+    /// sits beside Drive | Walk, in `travelRows`).
+    private var tripOptionsTitle: some View {
+        Text("Trip Options")
+            .scaledFont(size: 15, weight: .bold)
+            .lineLimit(1)
+            .fixedSize()
     }
 
-    /// Walk ↔ drive, then train, bus, plane and rental car.
-    @ViewBuilder
-    private var modeToggles: some View {
+    /// "Routes [Drive|Walk]" over "Plan trip [Yes|No]".
+    private var travelRows: some View {
         // Drive | Walk: walking uses Apple's pedestrian network
         // (sidewalks/crossings where mapped, real pace). Two named choices —
         // an on/off switch read "off" for driving.
-        TravelAndPlanTripRows(showPlanTrip: stage.stage == .routes) { walking in
+        TravelAndPlanTripRows { walking in
             guard walking != model.walkingMode else { return }
             model.walkingMode = walking
             Task { await replanForMode() }
         }
+    }
+
+    /// Train, bus, plane, ferry and rental car.
+    @ViewBuilder
+    private var modeToggles: some View {
         // Train/bus/plane/rental are TOGGLES: tinted while active, tap again
         // to turn off. Any mix of them is one trip (TripShape): car, bus and
         // train drives to the train and takes the bus from the far station.
@@ -2131,24 +2129,32 @@ struct RouteChoicesView: View {
             // open) the mode toggles fold onto a second line instead of
             // pushing the card past its column. The header holds no state
             // of its own, so laying it out twice to measure is safe.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    routesTitle
-                    modeToggles
-                    Spacer()
-                    PrinterMenuButton()
-                    tuckButton
-                }
-                VStack(alignment: .leading, spacing: 6) {
+            if stage.stage == .routes {
+                travelRows
+                // The travel buttons, the printer and the X: one row, one size.
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        routesTitle
-                        Spacer()
+                        modeToggles
+                        Spacer(minLength: 0)
                         PrinterMenuButton()
                         tuckButton
                     }
-                    HStack(spacing: 8) {
-                        modeToggles
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) { modeToggles }
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            PrinterMenuButton()
+                            tuckButton
+                        }
                     }
+                }
+            } else {
+                // Trip Options: its title, the printer and the X. No travel rows.
+                HStack(spacing: 8) {
+                    tripOptionsTitle
+                    Spacer(minLength: 0)
+                    PrinterMenuButton()
+                    tuckButton
                 }
             }
             if let notice = model.plannerNotice {
@@ -2168,13 +2174,12 @@ struct RouteChoicesView: View {
             }
             if stage.stage == .tripOptions {
                 ScrollView {
-                    VStack(spacing: 0) {
-                        TripOptionsGrid(
-                            route: model.routeChoices.first { $0.id == stage.routeID })
-                        // Room under the last row so GO never sits on an Add.
-                        Color.clear.frame(height: GoButton.size(golden) + golden.padCard * 2 + 16)
-                    }
+                    TripOptionsGrid(
+                        route: model.routeChoices.first { $0.id == stage.routeID })
                 }
+                // GO sits below the list, centred, so it never covers an Add.
+                GoButton()
+                    .frame(maxWidth: .infinity)
             } else {
                 ScrollView {
                     // One snapshot for the whole list — every derived value the

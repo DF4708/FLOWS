@@ -120,8 +120,8 @@ struct PrinterMenuButton: View {
             }
         } label: {
             Image(systemName: "printer.fill")
-                .font(.system(size: golden.iconCircle * 0.45, weight: .semibold))
-                .frame(width: golden.iconCircle, height: golden.iconCircle)
+                .font(.system(size: golden.iconSmall * 0.46, weight: .semibold))
+                .frame(width: golden.iconSmall, height: golden.iconSmall)
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)

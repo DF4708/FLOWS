@@ -3152,7 +3152,6 @@ private struct PlanningChrome: View {
             ) {
                 if choosing {
                     RouteChoicesView(camera: $camera)
-                        .overlay(alignment: .bottomTrailing) { GoButton() }
                 } else {
                     PlannerPanel(camera: $camera)
                 }

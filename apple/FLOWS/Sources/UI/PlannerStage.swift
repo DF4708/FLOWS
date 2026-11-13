@@ -183,38 +183,40 @@ struct MiniSegmented: View {
     }
 }
 
-/// Drive | Walk with Plan trip Yes | No directly under it: the pair is as
-/// tall as the round toggles on its right (P1).
+/// "Routes [Drive|Walk]" with "Plan trip [Yes|No]" directly under it, each
+/// row as tall as a round travel button.
 struct TravelAndPlanTripRows: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
     @Environment(\.golden) private var golden
 
-    let showPlanTrip: Bool
     let setWalking: (Bool) -> Void
 
     var body: some View {
-        let total = ChromeMetrics.rowHeight(golden)
-        let row = showPlanTrip ? (total - 2) / 2 : total
-        VStack(alignment: .leading, spacing: showPlanTrip ? 2 : 0) {
-            MiniSegmented(
-                titles: ["Drive", "Walk"], selected: model.walkingMode ? 1 : 0, height: row
-            ) { setWalking($0 == 1) }
+        let row = ChromeMetrics.rowHeight(golden)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text("Routes")
+                    .scaledFont(.caption2, weight: .bold)
+                    .lineLimit(1)
+                    .fixedSize()
+                MiniSegmented(
+                    titles: ["Drive", "Walk"], selected: model.walkingMode ? 1 : 0, height: row
+                ) { setWalking($0 == 1) }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Travel by")
-            if showPlanTrip {
-                HStack(spacing: 4) {
-                    Text("Plan trip")
-                        .scaledFont(.caption2, weight: .bold)
-                        .lineLimit(1)
-                        .fixedSize()
-                    MiniSegmented(
-                        titles: ["Yes", "No"], selected: stage.planTrip ? 0 : 1, height: row
-                    ) { stage.planTrip = ($0 == 0) }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Plan trip")
+            HStack(spacing: 4) {
+                Text("Plan trip")
+                    .scaledFont(.caption2, weight: .bold)
+                    .lineLimit(1)
+                    .fixedSize()
+                MiniSegmented(
+                    titles: ["Yes", "No"], selected: stage.planTrip ? 0 : 1, height: row
+                ) { stage.planTrip = ($0 == 0) }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Plan trip")
         }
     }
 }
@@ -334,10 +336,13 @@ struct TripOptionsGrid: View {
                     .buttonStyle(.plain)
                 }
             }
-            Toggle("Meal timing", isOn: $model.mealTimingOn)
-                .scaledFont(.caption, weight: .semibold)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            // Meal timing belongs to Food: it shows once Food is pressed.
+            if stage.option == .food {
+                Toggle("Meal timing", isOn: $model.mealTimingOn)
+                    .scaledFont(.caption, weight: .semibold)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
             if stage.addingStop {
                 StopSearchField()
                 Text("Or tap the map where you want to stop.")
@@ -362,16 +367,11 @@ struct TripOptionsGrid: View {
     }
 }
 
-/// GO (P6): round, bottom right of the left menu, only on the options
-/// screen. Pressing it starts the drive on the road chosen.
+/// GO (P6): the same size and shape as an Add button, centred at the bottom of
+/// the Trip Options window. Pressing it starts the drive on the road chosen.
 struct GoButton: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
-    @Environment(\.golden) private var golden
-
-    /// The room the button takes, so a list never sits under it.
-    static func size(_ golden: GoldenScale) -> CGFloat { golden.iconCircle + 8 }
-
     var body: some View {
         if stage.tripPlanReady,
             let route = model.routeChoices.first(where: { $0.id == stage.routeID })
@@ -381,15 +381,14 @@ struct GoButton: View {
                 stage.backToRoutes()
             } label: {
                 Text("GO")
-                    .scaledFont(size: 16, weight: .heavy)
-                    .foregroundStyle(Theme.onCTA)
-                    .frame(width: Self.size(golden), height: Self.size(golden))
+                    .scaledFont(size: 12, weight: .heavy)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 30)
                     .background(Theme.cta)
-                    .clipShape(Circle())
-                    .shadow(color: Theme.cardShadow, radius: 6, y: 2)
+                    .foregroundStyle(Theme.onCTA)
+                    .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            .padding(golden.padCard)
             .accessibilityLabel("Go")
         }
     }

@@ -257,9 +257,9 @@ struct WindowCloseButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark.circle.fill")
-                .font(.system(size: golden.iconCircle * 0.55))
+                .font(.system(size: golden.iconSmall * 0.7))
                 .foregroundStyle(.secondary)
-                .frame(width: golden.iconCircle, height: golden.iconCircle)
+                .frame(width: golden.iconSmall, height: golden.iconSmall)
                 .onGeometryChange(for: CGSize.self) {
                     $0.size
                 } action: {
