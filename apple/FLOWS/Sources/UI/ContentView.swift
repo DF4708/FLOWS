@@ -735,6 +735,15 @@ struct ContentView: View {
                         center: fix.coordinate,
                         latitudinalMeters: 120_000, longitudinalMeters: 120_000)))
         }
+        .onChange(of: model.poi.touristDetail?.id) { old, new in
+            // The tourist card closed on the route screen: the map goes back
+            // to the whole route (D-K).
+            guard old != nil, new == nil, model.mode == .choosing,
+                let rect = model.lastRouteRect.flatMap(CameraZoom.usableRect)
+            else { return }
+            moveCamera(
+                .rect(rect.insetBy(dx: -rect.width * 0.2, dy: -rect.height * 0.2)))
+        }
         .onChange(of: model.poi.selected?.id) { _, _ in
             // POI quick action: zoom OUT to show both the vehicle and the
             // selected hit so the driver sees where it is relative to them.

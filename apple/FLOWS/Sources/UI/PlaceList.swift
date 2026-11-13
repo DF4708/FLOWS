@@ -57,7 +57,11 @@ struct PlaceListView: View {
         .task(id: Key(kind: kind, routeID: route.id, refresh: refresh, search: search)) {
             list = nil
             if search.isEmpty {
-                list = await PlacesAlongRoute.list(kind, route: route, refresh: refresh > 0)
+                list = await PlacesAlongRoute.list(
+                    kind, route: route, refresh: refresh > 0,
+                    stillLooking: kind == .truckParking
+                        ? { notice = PlacesAlongRoute.stillLookingText } : nil)
+                if notice == PlacesAlongRoute.stillLookingText { notice = nil }
             } else {
                 FoodSearchStars.shared.places = []
                 let found = await PlacesAlongRoute.search(search, route: route)
@@ -143,20 +147,14 @@ struct PlaceListView: View {
 
     // MARK: - Actions
 
-    private static func mapItem(_ place: AlongPlace) -> MKMapItem {
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: place.coordinate))
-        item.name = place.name
-        return item
-    }
-
     private func add(_ place: AlongPlace) {
-        let item = Self.mapItem(place)
+        let item = place.mapItem
         Task { notice = await model.addToTrip(item) }
     }
 
     private func showDetail(_ place: AlongPlace) {
         let ranked = POIService.RankedPOI(
-            item: Self.mapItem(place), aheadMeters: place.milesAlong * 1609.344,
+            item: place.mapItem, aheadMeters: place.milesAlong * 1609.344,
             detourMeters: place.milesFromRoute * 1609.344, pricePerUnit: nil)
         model.poi.choose(ranked)
         model.poi.touristDetail = ranked

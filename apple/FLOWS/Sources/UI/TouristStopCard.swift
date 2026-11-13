@@ -58,10 +58,11 @@ struct TouristStopCard: View {
 
             // Cost on the left, the website on the right.
             HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    sectionHeader("Cost to get in")
-                    Text(TouristInfo.feeNote(name: stop.item.name, table: Self.fees))
-                        .scaledFont(.footnote)
+                if let fee = TouristInfo.knownFeeNote(name: stop.item.name, table: Self.fees) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        sectionHeader("Cost to get in")
+                        Text(fee).scaledFont(.footnote)
+                    }
                 }
                 Spacer(minLength: 4)
                 if let url = stop.item.url { WebsiteButton(url: url) }
