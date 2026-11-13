@@ -5237,11 +5237,20 @@ private struct LegendCard: View {
         legendContent
             .allowsHitTesting(false)
             .overlay(alignment: .topTrailing) {
-                WindowCloseButton(id: "risk", label: "Tuck the key away") {
+                Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         _ = model.collapsedPanels.insert("legend")
                     }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .scaledFont(.body)
+                        .foregroundStyle(.secondary)
+                        // A fingertip target around the small glyph.
+                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Tuck the key away")
             }
     }
 
