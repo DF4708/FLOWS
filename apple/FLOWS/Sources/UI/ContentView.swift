@@ -2644,7 +2644,14 @@ struct ContentView: View {
                     }
                 }
                 Spacer()
-                WindowCloseButton(id: "hazard-info", label: "Close the warning") { hazardInfo = nil }
+                Button {
+                    hazardInfo = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .scaledFont(size: 18)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
             }
             .floatingCard()
             .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
@@ -3348,11 +3355,15 @@ struct FilterSlidersCard: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         // X = minimize into the round limits icon at the right.
-                        WindowCloseButton(id: "vehicle-limits", label: "Tuck the limits card away") {
+                        Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 _ = model.collapsedPanels.insert("sliders")
                             }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                         }
+                        .buttonStyle(.plain)
+                        .help("Tuck the limits card away")
                     }
                     if model.routeFilters.contains(.lowBridges) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -4853,9 +4864,18 @@ struct SettingsSheet: View {
                 Text("Settings")
                     .scaledFont(size: 17, weight: .bold)
                 Spacer()
-                WindowCloseButton(id: "settings-x", label: "Close settings") {
+                Button {
                     model.showSettings = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .scaledFont(size: 22)
+                        .foregroundStyle(.secondary)
+                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close settings")
+                .help("Close settings")
             }
             .padding(.leading, 20)
             .padding(.trailing, 8)
