@@ -16,9 +16,9 @@ use super::props::Light;
 use super::vehicles::{self, Kind, Style};
 use super::Picks;
 
-const FLOOR: i32 = 196;
+const FLOOR: i32 = 152;
 /// The row of the tyres.
-pub const CAR_ROW: i32 = 244;
+pub const CAR_ROW: i32 = 200;
 const CAR_X: i32 = 236;
 
 pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
@@ -26,15 +26,15 @@ pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
     let light = Light::new(0.0, -1.0);
 
     wall(c);
-    pegboard(c, 20, 40);
+    floor(c, light);
+    pegboard(c, 20, 26);
     shelves(c, 396, 40);
     bench(c, 18, FLOOR);
     door_window(c);
-    floor(c, light);
 
     // Fuel specifics: a charger for electric only.
     if picks.fuel == 2 {
-        charger(c, 96, 118);
+        charger(c, 96, 74);
     } else {
         cans(c);
     }
@@ -69,7 +69,7 @@ pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
 
     // The charging cable from the wall box to the car's port.
     if picks.fuel == 2 {
-        cable(c, (98, 128), drawn.port);
+        cable(c, (98, 84), drawn.port);
     }
     // Ceiling-lamp reflection on the roof and a warm bounce on the floor.
     c.glow(lx, (ground - 4) as f32, 90.0, 0xFFE0A0, 0.28);
@@ -121,8 +121,8 @@ fn floor(c: &mut Canvas, light: Light) {
     for x in 0..W {
         c.tint(x, FLOOR + 22, 0x080A10, 0.35);
     }
-    let mut oil = Mask::new(150, 226, 40, 14);
-    oil.add_ellipse(170.0, 233.0, 18.0, 5.0);
+    let mut oil = Mask::new(150, 182, 40, 14);
+    oil.add_ellipse(170.0, 189.0, 18.0, 5.0);
     c.shadow(&oil, 0x05060A, 0.4);
     let _ = light;
 }
@@ -167,8 +167,8 @@ fn shelves(c: &mut Canvas, x: i32, y: i32) {
         c.rect(x, sy, 70, 1, wood.tone(3));
         c.rect(x, sy + 4, 70, 2, 0x0A0804);
     }
-    c.rect(x + 2, y, 3, 140, wood.tone(1));
-    c.rect(x + 65, y, 3, 140, wood.tone(1));
+    c.rect(x + 2, y, 3, FLOOR + 14 - y, wood.tone(1));
+    c.rect(x + 65, y, 3, FLOOR + 14 - y, wood.tone(1));
     // Paint tins, a box, a bottle.
     for (i, col) in [0xC03A2A, 0x2A6AC0, 0xE0B02A].iter().enumerate() {
         let tx = x + 8 + i as i32 * 18;
@@ -262,20 +262,20 @@ fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32)) {
 fn cans(c: &mut Canvas) {
     // A red jerry can, an oil drum and a tyre stack by the right wall.
     let red = Ramp::new(&[0x400C0C, 0x801818, 0xC02A22, 0xE85A44]);
-    c.fill(366, 206, 18, 22, |x, y| red.dither(0.4 + (x - 366) as f32 * 0.02 - (y - 206) as f32 * 0.005, x, y));
-    c.rect(366, 206, 18, 2, 0xFF9A80);
-    c.rect(370, 202, 6, 4, 0x2A2E38);
+    c.fill(366, 162, 18, 22, |x, y| red.dither(0.4 + (x - 366) as f32 * 0.02 - (y - 162) as f32 * 0.005, x, y));
+    c.rect(366, 162, 18, 2, 0xFF9A80);
+    c.rect(370, 158, 6, 4, 0x2A2E38);
     let drum = Ramp::new(&[0x10202A, 0x1C3A48, 0x2C5A70, 0x4A88A0]);
-    c.fill(392, 196, 28, 42, |x, y| {
+    c.fill(392, 152, 28, 42, |x, y| {
         let k = (x - 392) as f32 / 28.0;
-        let band = if (y - 196) % 14 < 2 { -0.2 } else { 0.0 };
+        let band = if (y - 152) % 14 < 2 { -0.2 } else { 0.0 };
         drum.dither(0.3 + (1.0 - (k - 0.35).abs() * 1.6) * 0.5 + band, x, y)
     });
-    c.rect(392, 196, 28, 2, 0x8AC0D0);
+    c.rect(392, 152, 28, 2, 0x8AC0D0);
     for k in 0..3 {
-        c.rect(430, 232 - k * 8, 34, 8, 0x14141A);
-        c.rect(430, 232 - k * 8, 34, 1, 0x3A3A46);
-        c.rect(432, 234 - k * 8, 30, 1, 0x24242C);
+        c.rect(430, 188 - k * 8, 34, 8, 0x14141A);
+        c.rect(430, 188 - k * 8, 34, 1, 0x3A3A46);
+        c.rect(432, 190 - k * 8, 30, 1, 0x24242C);
     }
     let _ = H;
 }
