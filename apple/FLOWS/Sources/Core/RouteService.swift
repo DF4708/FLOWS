@@ -56,9 +56,16 @@ struct PlannedRoute: Identifiable, Sendable {
     let sourceName: String
     let destinationName: String
     var planKind: RoutePlanKind = .standard
-    /// A via detour is two requests joined: the second half. One tail only.
-    /// Distance, time and steps read the whole; the head is `route`.
-    var tail: SharedMapRoute?
+    /// A road through stops (or a via detour) is several requests joined: the
+    /// roads after the first, in driving order. Distance, time and steps read
+    /// the whole; the head is `route`.
+    var tails: [SharedMapRoute] = []
+    /// The first road after the head (the one-stop case).
+    var tail: SharedMapRoute? {
+        get { tails.first }
+        set { tails = newValue.map { [$0] } ?? [] }
+    }
+    private var tailSeconds: TimeInterval { tails.reduce(0) { $0 + $1.route.expectedTravelTime } }
 
     init(
         route: MKRoute, sourceName: String, destinationName: String,
@@ -186,14 +193,14 @@ struct PlannedRoute: Identifiable, Sendable {
     var isWalk: Bool { route.transportType == .walking || isWalkingEstimate }
     var etaOverride: TimeInterval?
     var eta: TimeInterval {
-        etaOverride ?? (route.expectedTravelTime + (tail?.route.expectedTravelTime ?? 0))
+        etaOverride ?? (route.expectedTravelTime + tailSeconds)
     }  // traffic-aware unless overridden
-    var distanceMeters: Double { route.distance + (tail?.route.distance ?? 0) }
+    var distanceMeters: Double { route.distance + tails.reduce(0) { $0 + $1.route.distance } }
     var riskBand: RiskBand { FlowsCore.riskBand(score: weatherRisk) }
     /// Apple's route descriptor, e.g. "I-90 E" — the "via …" line on cards.
     var via: String { route.name }
-    var hasTolls: Bool { route.hasTolls || (tail?.route.hasTolls ?? false) }
-    var hasHighways: Bool { route.hasHighways || (tail?.route.hasHighways ?? false) }
+    var hasTolls: Bool { route.hasTolls || tails.contains { $0.route.hasTolls } }
+    var hasHighways: Bool { route.hasHighways || tails.contains { $0.route.hasHighways } }
 
     /// Fraction of corridor samples per band — the card's stacked risk strip.
     /// Samples are uniformly spaced, so count-fractions ≈ distance-fractions.
@@ -784,7 +791,7 @@ final class RouteService: ObservableObject {
         return routes.map { r in
             guard r.etaOverride == nil, !r.isWalk else { return r }
             var out = r
-            out.etaOverride = (r.route.expectedTravelTime + (r.tail?.route.expectedTravelTime ?? 0)) * multiplier
+            out.etaOverride = (r.route.expectedTravelTime + r.tails.reduce(0) { $0 + $1.route.expectedTravelTime }) * multiplier
             return out
         }
     }

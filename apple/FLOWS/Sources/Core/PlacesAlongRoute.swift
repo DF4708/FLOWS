@@ -32,6 +32,8 @@ struct AlongPlace: Identifiable, Equatable, Sendable {
     let detail: String?
     let warning: String?
     let icon: PlaceIcon
+    /// The road and way a federal row serves ("I-94W"); nil for other sources.
+    var facing: String? = nil
 
     static func == (a: AlongPlace, b: AlongPlace) -> Bool { a.id == b.id }
 }
@@ -66,12 +68,20 @@ enum PlacesAlongRoute {
     private static let throttleWait: Duration = .seconds(3)
 
     static let emptyText = "None found on this route"
+    /// What a list says while the map's own rows are still coming, and how
+    /// long the screen waits before saying it.
+    static let stillLookingText = "Still looking…"
+    static let stillLookingAfterSeconds = 15.0
 
     /// `spread` thins the list so every 40-mile stretch keeps its share (the
     /// rows of a Trip Options list). The meal lists pass false and take every
     /// place found, since they cut by their own stretch of road.
+    /// `early` is called once, before the map's rows arrive, with the federal
+    /// rows already known (rest stops and truck parking only); the answer
+    /// that is returned holds both.
     static func list(
-        _ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false, spread: Bool = true
+        _ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false, spread: Bool = true,
+        early: ((PlaceList) -> Void)? = nil
     ) async -> PlaceList {
         let key = "\(route.id.uuidString)/\(kind)"
         if !refresh, let hit = cache[key] { return answer(hit, spread: spread) }
@@ -79,18 +89,46 @@ enum PlacesAlongRoute {
         guard flat.count >= 4 else { return .failed("This route has no road to look along.") }
         let total = route.distanceMeters / metersPerMile
         let candidates: [Candidate]?
+        var complete = true
         switch kind {
         case .showers, .rest, .truckParking:
-            candidates = await overpassCandidates(kind, flat: flat)
+            let found = await overpassCandidates(kind, flat: flat) { first in
+                guard let early else { return }
+                early(
+                    answer(
+                        sideChecked(corridor(first, flat: flat), route: route), spread: spread))
+            }
+            candidates = found?.rows
+            complete = found?.complete ?? true
         default:
             candidates = await mapKitCandidates(kind, route: route, totalMiles: total)
         }
         guard let candidates else {
             return .failed("Could not look for places right now. Check your connection and try again.")
         }
-        let places = corridor(candidates, flat: flat)
-        cache[key] = places
+        let places = sideChecked(corridor(candidates, flat: flat), route: route)
+        // A list missing the map's rows is shown but not remembered.
+        if complete { cache[key] = places }
         return answer(places, spread: spread)
+    }
+
+    /// The federal rows name the road and way they serve. A row for the other
+    /// way of a divided road is dropped; one the text and road cannot settle
+    /// stays, marked.
+    static func sideChecked(_ places: [AlongPlace], route: PlannedRoute) -> [AlongPlace] {
+        places.compactMap { p in
+            guard let facing = p.facing else { return p }
+            let bearing = route.point(atMile: p.milesAlong)?.bearingDegrees ?? .nan
+            switch RoadSide.classify(route: facing, bearing: bearing) {
+            case .same: return p
+            case .opposite: return nil
+            case .unclear:
+                return AlongPlace(
+                    id: p.id, name: p.name, coordinate: p.coordinate,
+                    milesFromRoute: p.milesFromRoute, milesAlong: p.milesAlong,
+                    detail: p.detail, warning: RoadSide.unclearNote, icon: p.icon, facing: facing)
+            }
+        }
     }
 
     private static func answer(_ places: [AlongPlace], spread: Bool) -> PlaceList {
@@ -111,11 +149,23 @@ enum PlacesAlongRoute {
         let detail: String?
         let warning: String?
         let icon: PlaceIcon
+        var facing: String? = nil
     }
 
     // MARK: - The road
 
-    private static func corridor(_ candidates: [Candidate], flat: [Double]) -> [AlongPlace] {
+    /// How far along the road (miles) the nearest point to `coordinate` lies,
+    /// however far off the road it is; nil when the road has no points.
+    static func milesAlong(of coordinate: CLLocationCoordinate2D, route: PlannedRoute) -> Double? {
+        let here = Candidate(
+            name: "", latitude: coordinate.latitude, longitude: coordinate.longitude,
+            detail: nil, warning: nil, icon: .sight)
+        return corridor([here], flat: route.flatCoordinates, maxOff: 100_000).first?.milesAlong
+    }
+
+    private static func corridor(
+        _ candidates: [Candidate], flat: [Double], maxOff: Double = maxOffMiles
+    ) -> [AlongPlace] {
         guard !candidates.isEmpty else { return [] }
         var pairs = flat.count / 2
         var road = flat
@@ -142,7 +192,7 @@ enum PlacesAlongRoute {
         let answer = Array(
             road.lent { r in
                 cand.lent { c in
-                    flows_places_corridor(r, Int64(pairs), c, Int64(candidates.count), maxOffMiles)
+                    flows_places_corridor(r, Int64(pairs), c, Int64(candidates.count), maxOff)
                 }
             })
         var out: [AlongPlace] = []
@@ -158,7 +208,7 @@ enum PlacesAlongRoute {
                     name: c.name,
                     coordinate: CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude),
                     milesFromRoute: answer[i + 1], milesAlong: answer[i + 2],
-                    detail: c.detail, warning: c.warning, icon: c.icon))
+                    detail: c.detail, warning: c.warning, icon: c.icon, facing: c.facing))
         }
         return out
     }
@@ -288,9 +338,19 @@ enum PlacesAlongRoute {
         let lat: Double
         let lon: Double
         let detail: String?
+        var facing: String? = nil
     }
 
-    private static func overpassCandidates(_ kind: PlaceKind, flat: [Double]) async -> [Candidate]? {
+    /// `complete` is false when the map did not answer and only the federal
+    /// rows are in `rows`.
+    private struct Found {
+        let rows: [Candidate]
+        let complete: Bool
+    }
+
+    private static func overpassCandidates(
+        _ kind: PlaceKind, flat: [Double], early: ([Candidate]) -> Void
+    ) async -> Found? {
         // A thin copy of the road for the query: at most about 60 points.
         let pairs = flat.count / 2
         let step = max(1, pairs / 60)
@@ -318,7 +378,19 @@ enum PlacesAlongRoute {
                 + "nwr[\"amenity\"=\"parking\"][\"parking\"=\"truck\"]\(around);"
         }
         let query = "[out:json][timeout:25];(\(body));out center 200;"
-        guard let elements = await LiveHazardFeedFetcher.overpassElements(post: query) else { return nil }
+        // The federal survey adds its public rest areas to rest stops and
+        // truck parking; each row says "Check that it is open" (rest_filter.rs).
+        // They are known at once, while the map's own rows take up to a
+        // minute on the mirror ladder, so they are handed over first.
+        let federal = (kind == .rest || kind == .truckParking) ? federalRows(flat: flat) : []
+        if !federal.isEmpty {
+            early(candidates(from: federal, kind: kind))
+        }
+        guard let elements = await LiveHazardFeedFetcher.overpassElements(post: query) else {
+            if federal.isEmpty { return nil }
+            placesLog.error("map rows unavailable; the list holds the federal rows only")
+            return Found(rows: candidates(from: federal, kind: kind), complete: false)
+        }
 
         var rows: [Row] = []
         for e in elements {
@@ -334,30 +406,36 @@ enum PlacesAlongRoute {
                 .joined(separator: ";")
             rows.append(Row(name: tags["name"] ?? "", tags: joined, lat: lat, lon: lon, detail: nil))
         }
-        // The federal survey adds its public rest areas to rest stops and
-        // truck parking; each row says "Check that it is open" (rest_filter.rs).
-        if kind == .rest || kind == .truckParking {
-            let lats = stride(from: 0, to: flat.count, by: 2).map { flat[$0] }
-            let lons = stride(from: 1, to: flat.count, by: 2).map { flat[$0] }
-            if let south = lats.min(), let north = lats.max(), let west = lons.min(), let east = lons.max() {
-                let margin = 0.2
-                let mapped = rows
-                for s in FederalTruckParking.within(
-                    minLatitude: south - margin, maxLatitude: north + margin,
-                    minLongitude: west - margin, maxLongitude: east + margin)
-                {
-                    // The same place already found on the map (within about 200 m) is not listed twice.
-                    if mapped.contains(where: { abs($0.lat - s.latitude) < 0.002 && abs($0.lon - s.longitude) < 0.002 })
-                    {
-                        continue
-                    }
-                    rows.append(
-                        Row(
-                            name: s.name, tags: "source=federal", lat: s.latitude, lon: s.longitude,
-                            detail: s.detail.isEmpty ? nil : s.detail))
-                }
-            }
+        let mapped = rows
+        for s in federal where !mapped.contains(where: {
+            // The same place already found on the map (within about 200 m) is not listed twice.
+            abs($0.lat - s.lat) < 0.002 && abs($0.lon - s.lon) < 0.002
+        }) {
+            rows.append(s)
         }
+        return Found(rows: candidates(from: rows, kind: kind), complete: true)
+    }
+
+    /// The federal survey's rows near the road, as rows to filter.
+    private static func federalRows(flat: [Double]) -> [Row] {
+        let lats = stride(from: 0, to: flat.count, by: 2).map { flat[$0] }
+        let lons = stride(from: 1, to: flat.count, by: 2).map { flat[$0] }
+        guard let south = lats.min(), let north = lats.max(), let west = lons.min(),
+            let east = lons.max()
+        else { return [] }
+        let margin = 0.2
+        return FederalTruckParking.within(
+            minLatitude: south - margin, maxLatitude: north + margin,
+            minLongitude: west - margin, maxLongitude: east + margin
+        ).map { s in
+            Row(
+                name: s.name, tags: "source=federal", lat: s.latitude, lon: s.longitude,
+                detail: s.detail.isEmpty ? nil : s.detail, facing: s.route)
+        }
+    }
+
+    /// The rows that are rest stops, truck parking or showers, as places.
+    private static func candidates(from rows: [Row], kind: PlaceKind) -> [Candidate] {
         guard !rows.isEmpty else { return [] }
         let names = RustTextColumn(rows.map(\.name))
         let tagColumn = RustTextColumn(rows.map(\.tags))
@@ -396,7 +474,7 @@ enum PlacesAlongRoute {
                 Candidate(
                     name: row.name.isEmpty ? fallback : row.name,
                     latitude: row.lat, longitude: row.lon,
-                    detail: row.detail, warning: warning, icon: icon))
+                    detail: row.detail, warning: warning, icon: icon, facing: row.facing))
         }
         return out
     }

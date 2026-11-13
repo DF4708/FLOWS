@@ -1727,7 +1727,33 @@ final class AppModel: ObservableObject {
     @Published private(set) var headingBack = false
     /// A stop added on the route screen (a tourist stop, a place tapped on
     /// the map): GO drives there first, then on to the destination.
-    @Published var plannedStop: MKMapItem?
+    /// Several may be added; they are kept in the order they lie on the road
+    /// (`plannedStops`), and `plannedStop` is the first of them.
+    var plannedStop: MKMapItem? {
+        get { plannedStops.first?.item }
+        set { plannedStops = newValue.map { [PlannedStop(item: $0, milesAlong: 0)] } ?? [] }
+    }
+    /// The stops added on the route screen, in driving order. Each Add
+    /// re-plans the roads through them (`addToTrip`); `removePlannedStop(at:)`
+    /// takes one off and re-plans.
+    @Published var plannedStops: [PlannedStop] = []
+    /// The roads are being re-planned through the stops.
+    @Published private(set) var stopsPlanning = false
+    /// The road the stops were placed along (the one shown before the first).
+    private var stopBaseRoute: PlannedRoute?
+    /// Newest re-plan wins.
+    private var stopReplanToken = 0
+    /// Stops still to drive after the one being driven to (set at GO).
+    private var stopQueue: [(coordinate: CLLocationCoordinate2D, name: String)] = []
+
+    struct PlannedStop: Identifiable, Equatable {
+        let id = UUID()
+        let item: MKMapItem
+        /// Miles along the road where the stop lies, for ordering.
+        let milesAlong: Double
+        var name: String { item.name ?? "Stop" }
+        static func == (a: PlannedStop, b: PlannedStop) -> Bool { a.id == b.id }
+    }
 
     /// Set when the final destination is reached; HUD shows the arrived
     /// banner until the driver dismisses it.
@@ -4358,7 +4384,8 @@ final class AppModel: ObservableObject {
         // the planner cleared it, so a trip planned by Siri, CarPlay or a
         // favourite showed the old stop and GO drove there first. (The same
         // trip replanned on foot or by car puts it back: replanForMode.)
-        plannedStop = nil
+        plannedStops = []
+        stopBaseRoute = nil
         // Apply the driver's learned pace to every ETA before anything reads
         // them — so the correction reaches the cards, the cost estimates
         // derived from ETA, the ranking, AND the arrival-time reasoning that
@@ -5407,6 +5434,7 @@ final class AppModel: ObservableObject {
         upcomingLeg = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
         // …and so does its transit overlay. present() cancels these; select()
         // did not, so a rail itinerary still computing when the driver hit GO
         // could land mid-drive and flip an active drive into passenger mode,
@@ -5463,9 +5491,16 @@ final class AppModel: ObservableObject {
             : nil
         // A stop chosen on the route screen: drive there first, then on —
         // the same chaining as a stop added while driving.
-        if let stop = plannedStop {
-            plannedStop = nil
-            Task { [weak self] in _ = await self?.addStop(stop) }
+        // Every stop is driven in order: the first now, the rest queued.
+        let stops = plannedStops
+        plannedStops = []
+        stopBaseRoute = nil
+        if let first = stops.first {
+            stopQueue = stops.dropFirst().map { ($0.item.placemark.coordinate, $0.name) }
+            Task { [weak self] in
+                guard let self else { return }
+                if await self.addStop(first.item) == false { self.stopQueue = [] }
+            }
         }
         askForTripPermissionsIfNeeded()  // lock-screen warnings + crash reply, at the first GO
         maybeOfferTripShare()  // a 200+ mile route triggers right at GO
@@ -5580,6 +5615,7 @@ final class AppModel: ObservableObject {
         finalDestination = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
         upcomingLeg = nil
         roundTripHome = nil
         headingBack = false
@@ -6223,6 +6259,7 @@ final class AppModel: ObservableObject {
         upcomingLeg = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
         if let feeds = scored.first(where: { $0.route.id == best.id })?.feeds {
             adoptCorridorFeeds(feeds)
         }
@@ -7328,7 +7365,7 @@ final class AppModel: ObservableObject {
         // The old guard returned SILENTLY without a GPS fix — on a Mac in
         // preview mode that read as "add stop freezes". Fall back to the
         // route-start position and always show progress.
-        guard let fix = effectivePosition, let dest = finalDestination,
+        guard let fix = effectivePosition, finalDestination != nil,
             let leg = navigation.route
         else { return .notReady }
         // A stop that fails to plan leaves the one already being driven to
@@ -7396,12 +7433,24 @@ final class AppModel: ObservableObject {
         leg1.planKind = leg.planKind  // later replans keep the driver's choice
         startLeg(leg1)
         noteFuelStop(addedFuel: addedFuel, leg1: leg1, coordinate: stopCoordinate)
+        planContinuation(from: stopCoordinate, name: name, like: leg)
+        return .added
+    }
+
+    /// The road on from a stop: to the next stop still queued, else to the
+    /// final destination. Planned while the driver is already moving.
+    private func planContinuation(
+        from stopCoordinate: CLLocationCoordinate2D, name: String, like leg: PlannedRoute
+    ) {
+        guard let dest = finalDestination else { return }
+        let gen = tripGeneration
+        let target = stopQueue.first ?? (dest.coordinate, dest.name)
         Task { [weak self] in
             guard let self else { return }
             let onward = await self.withAttributesIfFiltered(
                 await self.routes(
                     like: leg, from: stopCoordinate, fromName: name,
-                    to: dest.coordinate, toName: dest.name))
+                    to: target.0, toName: target.1))
             guard
                 var leg2 = FasterRoutePolicy.swapPick(
                     onward, leg: leg, filters: self.routeFilters,
@@ -7416,7 +7465,16 @@ final class AppModel: ObservableObject {
             else { return }
             self.upcomingLeg = scored
         }
-        return .added
+    }
+
+    /// A leg was just started that ends at the next queued stop: that stop
+    /// is now the one being driven to, and the road on from it is planned.
+    private func beginQueuedStop(leg: PlannedRoute) {
+        guard let next = stopQueue.first else { return }
+        stopQueue.removeFirst()
+        pendingStopName = next.name
+        pendingStopKind = nil
+        planContinuation(from: next.coordinate, name: next.name, like: leg)
     }
 
     /// Arrival at an added stop rolls into the pre-planned continuation leg;
@@ -7428,6 +7486,7 @@ final class AppModel: ObservableObject {
             upcomingLeg = nil
             pendingStopName = nil
             startLeg(next, resetsNeeds: true)  // a stop: the food/rest clocks restart
+            beginQueuedStop(leg: next)  // that leg ends at the next queued stop, if any
             return
         }
         // Arrived at an ADDED STOP whose continuation leg isn't ready (the
@@ -7450,13 +7509,15 @@ final class AppModel: ObservableObject {
             trafficDelayMinutes = nil
             clearTrafficOffer()
             let gen = tripGeneration
+            let queued = stopQueue.first
             Task { [weak self] in
                 guard let self else { return }
                 let from = self.effectivePosition ?? dest.coordinate
                 let onward = await self.withAttributesIfFiltered(
                     await self.routes(
                         like: arrivedLeg, from: from, fromName: stopName,
-                        to: dest.coordinate, toName: dest.name))
+                        to: queued?.coordinate ?? dest.coordinate,
+                        toName: queued?.name ?? dest.name))
                 if var leg = FasterRoutePolicy.swapPick(
                     onward, leg: arrivedLeg,
                     filters: self.routeFilters,
@@ -7471,6 +7532,7 @@ final class AppModel: ObservableObject {
                         self.pendingStopName == nil
                     else { return }
                     self.startLeg(scored, resetsNeeds: true)
+                    if queued != nil { self.beginQueuedStop(leg: scored) }
                 } else if self.mode == .navigating {
                     // Honest state: at the stop, continuation unavailable.
                     // (Mode guard: if the driver ended navigation during the
@@ -7535,7 +7597,8 @@ final class AppModel: ObservableObject {
     }
 
     private static func lastCoordinate(of route: PlannedRoute) -> CLLocationCoordinate2D? {
-        let poly = route.route.polyline
+        // The end of the whole road: the last tail when stops lie on the way.
+        let poly = route.tails.last?.route.polyline ?? route.route.polyline
         let n = poly.pointCount
         guard n > 0 else { return nil }
         return poly.coordinate(at: n - 1)
@@ -7559,8 +7622,7 @@ final class AppModel: ObservableObject {
                 ? "\(name) added — the route now stops there first."
                 : "Couldn't add \(name) to the route from here."
         case .choosing:
-            plannedStop = item
-            return "\(name) added — GO drives there first, then on."
+            return await addPlannedStop(item)
         case .planning:
             plannerDestination = name
             plannerDestinationPick = PlannerPick(
@@ -7569,6 +7631,92 @@ final class AppModel: ObservableObject {
             collapsedPanels.remove("planner")
             return "\(name) is your destination — press Plan route."
         }
+    }
+
+    /// "Stop near La Crosse" for a point tapped on the map (reverse geocoded).
+    func stopName(near coordinate: CLLocationCoordinate2D) async -> String {
+        await router.stopName(near: coordinate)
+    }
+
+    /// A stop added on the route screen: it falls where it lies on the road
+    /// among the stops already added, the roads are planned again through
+    /// all of them, and the routes shown are replaced by the result. Says
+    /// what happened in plain words; nothing changes when no road fits.
+    private func addPlannedStop(_ item: MKMapItem) async -> String {
+        let name = item.name ?? "That place"
+        guard plannedStops.count < RouteService.maxPlannedStops else {
+            return "FLOWS plans up to \(RouteService.maxPlannedStops) stops. Remove one first."
+        }
+        let base = stopBaseRoute ?? routeChoices.first(where: { $0.id == highlightedRouteID })
+            ?? routeChoices.first
+        let miles =
+            base.flatMap { PlacesAlongRoute.milesAlong(of: item.placemark.coordinate, route: $0) }
+            ?? .infinity
+        var next = plannedStops
+        next.insert(
+            PlannedStop(item: item, milesAlong: miles),
+            at: StopOrder.insertIndex(existing: next.map(\.milesAlong), miles: miles))
+        switch await replanThroughStops(next, base: base) {
+        case .added:
+            return "\(name) added. The route now goes through your \(next.count == 1 ? "stop" : "\(next.count) stops")."
+        case .noLegalRoute(let why): return why
+        case .notReady: return "Plan a drive first, then add the stop."
+        }
+    }
+
+    /// Take a stop off and plan the roads again through the rest.
+    func removePlannedStop(at index: Int) async {
+        guard plannedStops.indices.contains(index) else { return }
+        var next = plannedStops
+        next.remove(at: index)
+        _ = await replanThroughStops(next, base: stopBaseRoute)
+    }
+
+    /// The planned roads through `stops` replace the routes on the screen,
+    /// under the same limits and filters as a stop added while driving. With
+    /// no road that fits, the screen is left as it was and the answer says why.
+    func replanThroughStops(_ stops: [PlannedStop], base: PlannedRoute?) async -> AddStopResult {
+        guard mode == .choosing, !walkingMode, let ep = lastPlanEndpoints else { return .notReady }
+        stopReplanToken += 1
+        let token = stopReplanToken
+        stopsPlanning = true
+        defer { if token == stopReplanToken { stopsPlanning = false } }
+        let routes: [PlannedRoute]
+        do {
+            if stops.isEmpty {
+                routes = try await plan(
+                    from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+            } else {
+                let joined = try await router.planThrough(
+                    from: ep.from, fromName: ep.fromName,
+                    via: stops.map { ($0.item.placemark.coordinate, $0.name) },
+                    to: ep.to, toName: ep.toName)
+                routes = await withAttributesIfFiltered(joined)
+            }
+        } catch {
+            return .noLegalRoute(
+                "No road through "
+                    + (stops.count == 1 ? "that stop" : "those stops") + " was found. "
+                    + RouteError.plainMessage(for: error))
+        }
+        // Something newer was asked, or the screen moved on.
+        guard token == stopReplanToken, mode == .choosing else { return .notReady }
+        // Only roads that obey every limit and filter may replace the ones shown.
+        let passable = routes.filter { !$0.throughClosedRoad }
+        guard !RouteFilter.listed(passable, judged: judgingFilters, limits: judgingLimits).isEmpty
+        else {
+            return .noLegalRoute(
+                "No road through "
+                    + (stops.count == 1 ? "that stop" : "those stops")
+                    + " fits your trip settings.")
+        }
+        let chosenMode = activeTransitModes
+        present(routes: routes)  // clears the stops; they are put back below
+        guard mode == .choosing else { return .notReady }
+        activeTransitModes = chosenMode
+        plannedStops = stops
+        stopBaseRoute = stops.isEmpty ? nil : base
+        return .added
     }
 
     /// What the way back of a round trip is called: the start's own name,

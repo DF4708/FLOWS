@@ -117,7 +117,7 @@ extension PlannedRoute {
     /// The lines to draw for this road, in order (head, then any tail).
     var drawPolylines: [MKPolyline] {
         var lines = [route.polyline]
-        if let tail { lines.append(tail.route.polyline) }
+        lines.append(contentsOf: tails.map { $0.route.polyline })
         return lines
     }
 
@@ -138,7 +138,7 @@ extension PlannedRoute {
     var printableSteps: [PrintStep] {
         var steps: [PrintStep] = []
         var all = route.steps
-        if let tail { all += tail.route.steps }
+        for t in tails { all += t.route.steps }
         for s in all where !s.instructions.isEmpty {
             steps.append(PrintStep(text: s.instructions, miles: s.distance / 1609.344))
         }
@@ -160,8 +160,8 @@ extension PlannedRoute {
     /// The whole road as one line: the head, then the tail when the road is
     /// a detour of two requests. The attribute and weather passes read this.
     var fullPolyline: MKPolyline {
-        guard let tail else { return route.polyline }
-        return MapLines.line(route.polyline.coordinateList + tail.route.polyline.coordinateList)
+        guard !tails.isEmpty else { return route.polyline }
+        return MapLines.line(drawPolylines.flatMap { $0.coordinateList })
     }
 }
 
@@ -179,7 +179,7 @@ extension RouteService {
     ) async -> (routes: [PlannedRoute], notice: String?) {
         var all = pool
         guard let fastest = pool.map(\.eta).min() else { return (pool, nil) }
-        var seen = Set(all.map { Self.dedupeKey($0.route) + "|\($0.tail == nil ? 0 : 1)" })
+        var seen = Set(all.map { Self.dedupeKey($0.route) + "|\($0.tails.count)" })
         var extra = 0
         var dry = 0
         var attempt = 0
@@ -241,15 +241,29 @@ extension RouteService {
         return joined
     }
 
-    /// A stop the driver asked for on the way: the road to it and the road on
-    /// from it, each asked with alternates, then joined pair by pair (best
-    /// with best, up to three roads) as head and tail. Throws when either
-    /// half has no road, so a stop with no road to it never plans silently
-    /// without it.
+    /// The most stops FLOWS plans through on the route screen.
+    static let maxPlannedStops = 5
+
+    /// One stop on the way (the one-stop case of `planThrough`).
     func planVia(
         from: CLLocationCoordinate2D, fromName: String,
         via: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toName: String
     ) async throws -> [PlannedRoute] {
+        try await planThrough(
+            from: from, fromName: fromName, via: [(via, "Stop")], to: to, toName: toName)
+    }
+
+    /// The stops the driver asked for on the way, in driving order: every
+    /// hop (start to the first stop, stop to stop, last stop to the end) is
+    /// asked with alternates, all at once, then joined hop by hop (best with
+    /// best, up to three roads) as head and tails. Throws when any hop has no
+    /// road, so a stop with no road to it never plans silently without it.
+    func planThrough(
+        from: CLLocationCoordinate2D, fromName: String,
+        via: [(coordinate: CLLocationCoordinate2D, name: String)],
+        to: CLLocationCoordinate2D, toName: String
+    ) async throws -> [PlannedRoute] {
+        guard !via.isEmpty, via.count <= Self.maxPlannedStops else { throw RouteError.noRoute }
         isPlanning = true
         defer { isPlanning = false }
         @Sendable func request(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D)
@@ -263,19 +277,46 @@ extension RouteService {
             r.departureDate = Date()
             return r
         }
-        async let first = Self.calculate(
-            { request(from, via) }, seconds: Deadline.otherDirectionsSeconds)
-        async let second = Self.calculate(
-            { request(via, to) }, seconds: Deadline.otherDirectionsSeconds)
-        guard let heads = await first, let rests = await second else { throw RouteError.tookTooLong }
-        let pairs = min(heads.count, rests.count, RouteVariety.want)
+        let points = [from] + via.map(\.coordinate) + [to]
+        var hops: [[SharedMapRoute]?] = Array(repeating: nil, count: points.count - 1)
+        await withTaskGroup(of: (Int, [SharedMapRoute]?).self) { group in
+            for i in 0..<(points.count - 1) {
+                let a = points[i]
+                let b = points[i + 1]
+                group.addTask {
+                    (i, await Self.calculate({ request(a, b) }, seconds: Deadline.otherDirectionsSeconds))
+                }
+            }
+            for await (i, answer) in group { hops[i] = answer }
+        }
+        var answered: [[SharedMapRoute]] = []
+        for hop in hops {
+            guard let hop else { throw RouteError.tookTooLong }
+            answered.append(hop)
+        }
+        let pairs = min(answered.map(\.count).min() ?? 0, RouteVariety.want)
         guard pairs > 0 else { throw RouteError.noRoute }
         return (0..<pairs).map { i in
             var joined = PlannedRoute(
-                route: heads[i].route, sourceName: fromName, destinationName: toName,
+                route: answered[0][i].route, sourceName: fromName, destinationName: toName,
                 planKind: .standard)
-            joined.tail = rests[i]
+            joined.tails = answered.dropFirst().map { $0[i] }
             return joined
         }
+    }
+
+    /// "Stop near La Crosse" for a point the driver tapped on the map: the
+    /// nearest town by reverse geocoding, under a time limit. Without an
+    /// answer the name is "Stop on the way", never a pair of numbers.
+    func stopName(near coordinate: CLLocationCoordinate2D) async -> String {
+        let found = await Deadline.race(Deadline.geocodeSeconds) { () -> String? in
+            // A fresh geocoder per call, as `geocode` does.
+            let marks = try? await CLGeocoder().reverseGeocodeLocation(
+                CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            guard let pm = marks?.first else { return nil }
+            return pm.locality ?? pm.subAdministrativeArea ?? pm.administrativeArea
+        }
+        if let town = found ?? nil, !town.isEmpty { return "Stop near \(town)" }
+        return "Stop on the way"
     }
 }
