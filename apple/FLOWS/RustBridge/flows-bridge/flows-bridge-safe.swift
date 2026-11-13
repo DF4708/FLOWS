@@ -561,6 +561,10 @@ public func flows_meal_windows(_ table: Span<UInt8>, _ eta_s: Span<Double>, _ la
     _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustVec<Double> in _flowsLend(eta_s) { (eta_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lat) { (lat: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lon) { (lon: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(device_off_s) { (device_off_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_meal_windows(table, eta_s, lat, lon, device_off_s, n) } } } } }
 }
 
+public func flows_pixel_scene(_ scene: Int64, _ seed: Int64, _ picks: Span<Double>) -> RustVec<UInt32> {
+    _flowsLend(picks) { (picks: UnsafeBufferPointer<Double>) -> RustVec<UInt32> in flows_pixel_scene(scene, seed, picks) }
+}
+
 public func flows_readout_grade_at(_ mile: Double, _ stretches: Span<Double>, _ count: Int64) -> Double {
     _flowsLend(stretches) { (stretches: UnsafeBufferPointer<Double>) -> Double in flows_readout_grade_at(mile, stretches, count) }
 }

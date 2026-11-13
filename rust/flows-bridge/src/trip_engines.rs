@@ -23,7 +23,7 @@
 
 use crate::{contain, split_texts};
 use flows_core::{
-    charge_ask, fuel_points, link_setup, meal_windows, places_along, plan_run, pronounce,
+    charge_ask, fuel_points, link_setup, meal_windows, pixel_art, places_along, plan_run, pronounce,
     rest_clock, rest_filter, route_variety, share_link, spoken_text, traffic_ahead, voice_rules,
     wake_phrase, walkthrough_radio, wiki_text,
 };
@@ -177,6 +177,8 @@ mod ffi {
             device_off_s: &[f64],
             n: i64,
         ) -> Vec<f64>;
+
+        fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32>;
     }
 }
 
@@ -565,4 +567,16 @@ pub fn flows_meal_windows(
             )
         },
     )
+}
+
+/// One walkthrough scene: `480 * 270` pixel words (0xAARRGGBB, row by row)
+/// then the car's bottom row. `picks` is `[shape, colour, fuel, extras]`
+/// (anything missing is unanswered); an unknown scene draws the cliff road.
+/// A panic answers one zero word, which Swift treats as no picture.
+pub fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32> {
+    contain(vec![0], || {
+        let scene = u32::try_from(scene).unwrap_or(0);
+        let seed = u32::try_from(seed.rem_euclid(i64::from(u32::MAX))).unwrap_or(0);
+        pixel_art::render(scene, seed, &pixel_art::Picks::from_slots(picks))
+    })
 }

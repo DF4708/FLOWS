@@ -133,6 +133,7 @@ pub mod link_setup;
 pub mod meal_windows;
 pub mod time_zones;
 pub mod places_along;
+pub mod pixel_art;
 pub mod plan_run;
 pub mod rest_clock;
 pub mod rest_filter;

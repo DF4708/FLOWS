@@ -1,0 +1,198 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+//! The walkthrough's pixel scenes (A2): each is a full opaque 480 by 270
+//! picture, one seed gives one picture, and every garage pick changes it.
+
+use flows_core::pixel_art::canvas::{H, W};
+use flows_core::pixel_art::{render, Picks, BEACH, CLIFF_ROAD, COTTAGE, GARAGE};
+
+const N: usize = (W * H) as usize;
+const SCENES: [u32; 4] = [CLIFF_ROAD, BEACH, GARAGE, COTTAGE];
+
+fn picks(shape: i32, colour: i32, fuel: i32, extras: u32) -> Picks {
+    Picks { shape, colour, fuel, extras }
+}
+
+fn differing(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).filter(|(x, y)| x != y).count()
+}
+
+#[test]
+fn every_scene_is_a_full_opaque_picture_plus_the_car_row() {
+    let p = picks(0, -1, 0, 0);
+    for s in SCENES {
+        let out = render(s, 7, &p);
+        assert_eq!(out.len(), N + 1, "scene {s}");
+        assert!(out[..N].iter().all(|w| w >> 24 == 0xFF), "scene {s} has a see-through pixel");
+        let row = out[N] as i32;
+        assert!((0..H).contains(&row), "scene {s} car row {row}");
+        if s == GARAGE || s == CLIFF_ROAD {
+            assert!(row > H / 2, "scene {s} car row {row}");
+        } else {
+            assert_eq!(row, 0);
+        }
+    }
+}
+
+#[test]
+fn one_seed_gives_one_picture_and_other_seeds_differ() {
+    let p = picks(1, 0x22AA55, 2, 3);
+    for s in SCENES {
+        assert_eq!(render(s, 11, &p), render(s, 11, &p), "scene {s}");
+        let diff = differing(&render(s, 11, &p), &render(s, 12, &p));
+        assert!(diff > 300, "scene {s}: seeds differ in only {diff} pixels");
+    }
+}
+
+#[test]
+fn scenes_differ_from_each_other() {
+    let p = picks(0, -1, 0, 0);
+    for a in 0..SCENES.len() {
+        for b in a + 1..SCENES.len() {
+            let d = differing(&render(SCENES[a], 3, &p)[..N], &render(SCENES[b], 3, &p)[..N]);
+            assert!(d > N / 4, "scenes {a} and {b} look alike ({d})");
+        }
+    }
+}
+
+#[test]
+fn every_garage_pick_changes_the_picture() {
+    let base = picks(0, 0x3B6FD0, 0, 0);
+    let b = render(GARAGE, 5, &base);
+    let shapes: Vec<Vec<u32>> = (0..8).map(|s| render(GARAGE, 5, &picks(s, 0x3B6FD0, 0, 0))).collect();
+    for i in 0..8 {
+        for j in i + 1..8 {
+            assert!(differing(&shapes[i], &shapes[j]) > 400, "shapes {i} and {j} look alike");
+        }
+    }
+    assert!(differing(&b, &render(GARAGE, 5, &picks(0, 0xD03B3B, 0, 0))) > 1500);
+    assert!(differing(&b, &render(GARAGE, 5, &picks(0, 0x3B6FD0, 2, 0))) > 150);
+    for bit in [1, 2, 4] {
+        assert!(differing(&b, &render(GARAGE, 5, &picks(0, 0x3B6FD0, 0, bit))) > 20, "extra {bit}");
+    }
+}
+
+#[test]
+fn the_picked_colour_is_on_the_body() {
+    let reddish = |out: &[u32]| {
+        out[..N]
+            .iter()
+            .filter(|w| {
+                let (r, g, b) = ((**w >> 16) & 0xFF, (**w >> 8) & 0xFF, **w & 0xFF);
+                r > 140 && r > g * 2 && r > b * 2
+            })
+            .count()
+    };
+    let red = reddish(&render(GARAGE, 5, &picks(1, 0xD01818, 0, 0)));
+    let blue = reddish(&render(GARAGE, 5, &picks(1, 0x1830D0, 0, 0)));
+    assert!(red > blue + 800, "red {red} vs blue {blue}");
+}
+
+#[test]
+fn a_charger_shows_for_electric_only() {
+    // The charger's status light is a colour nothing else in the garage uses.
+    let green = |out: &[u32]| out[..N].iter().filter(|w| (**w & 0xFF_FFFF) == 0x3A_E08A).count();
+    assert!(green(&render(GARAGE, 5, &picks(0, -1, 2, 0))) > 20);
+    assert_eq!(green(&render(GARAGE, 5, &picks(0, -1, 0, 0))), 0);
+    assert_eq!(green(&render(GARAGE, 5, &picks(0, -1, 1, 0))), 0);
+}
+
+#[test]
+fn odd_numbers_are_the_unanswered_picks_and_never_panic() {
+    for shape in [-1, 8, 99, i32::MAX] {
+        for fuel in [-1, 3, 77] {
+            let out = render(GARAGE, 1, &picks(shape, -1, fuel, 255));
+            assert_eq!(out.len(), N + 1);
+        }
+    }
+    assert_eq!(render(99, 1, &picks(-1, -1, -1, 0)).len(), N + 1);
+    let none = Picks::from_slots(&[]);
+    assert_eq!((none.shape, none.colour, none.fuel, none.extras), (-1, -1, -1, 0));
+    let odd = Picks::from_slots(&[f64::NAN, f64::INFINITY, -9.0, 1e9]);
+    assert_eq!((odd.shape, odd.fuel, odd.extras), (-1, -1, 255));
+}
+
+/// `PIXEL_DUMP=<dir> cargo test --test pixel_art -- --ignored` writes each
+/// scene as a PNG so a person can look at it.
+#[test]
+#[ignore = "writes pictures for a look; needs PIXEL_DUMP"]
+fn dump_pngs_for_a_look() {
+    let Ok(dir) = std::env::var("PIXEL_DUMP") else { return };
+    let mut jobs: Vec<(String, u32, Picks)> = vec![
+        ("cliff".into(), CLIFF_ROAD, picks(0, -1, 0, 0)),
+        ("beach".into(), BEACH, picks(0, -1, 0, 0)),
+        ("cottage".into(), COTTAGE, picks(0, -1, 0, 0)),
+    ];
+    let names = ["car", "suv", "pickup", "van", "box", "semi", "moto", "bus"];
+    for (i, n) in names.iter().enumerate() {
+        let fuel = if i % 2 == 0 { 2 } else { 0 };
+        let colour = [0xD03B3B, 0x3B6FD0, 0x2FA05A, 0xE0B020][i % 4];
+        jobs.push((format!("garage_{n}"), GARAGE, picks(i as i32, colour, fuel, (i % 4) as u32 | 4)));
+    }
+    for (name, scene, p) in jobs {
+        let out = render(scene, 1, &p);
+        std::fs::write(format!("{dir}/{name}.png"), png(&out[..N])).unwrap();
+    }
+}
+
+fn crc(bytes: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for b in bytes {
+        c ^= u32::from(*b);
+        for _ in 0..8 {
+            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend((data.len() as u32).to_be_bytes());
+    let mut body = kind.to_vec();
+    body.extend(data);
+    out.extend(&body);
+    out.extend(crc(&body).to_be_bytes());
+}
+
+/// A PNG at 3x, with stored deflate blocks.
+fn png(px: &[u32]) -> Vec<u8> {
+    let k = 3usize;
+    let (w, h) = (W as usize * k, H as usize * k);
+    let mut raw = Vec::with_capacity((w * 3 + 1) * h);
+    for y in 0..h {
+        raw.push(0);
+        for x in 0..w {
+            let v = px[(y / k) * W as usize + x / k];
+            raw.extend([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+        }
+    }
+    let mut z = vec![0x78, 0x01];
+    let mut parts = raw.chunks(65_535).peekable();
+    while let Some(c) = parts.next() {
+        z.push(u8::from(parts.peek().is_none()));
+        z.extend((c.len() as u16).to_le_bytes());
+        z.extend((!(c.len() as u16)).to_le_bytes());
+        z.extend(c);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for v in &raw {
+        a = (a + u32::from(*v)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    z.extend(((b << 16) | a).to_be_bytes());
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut head = Vec::new();
+    head.extend((w as u32).to_be_bytes());
+    head.extend((h as u32).to_be_bytes());
+    head.extend([8, 2, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &head);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
