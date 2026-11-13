@@ -3723,6 +3723,9 @@ final class AppModel: ObservableObject {
         AlertLengthMemory.shared.erase()  // which alerts were seen, and how long they ran
         drivingInWindowSeconds = 0
         drivingSeconds = 0
+        restState = .rested
+        tooLongPrompt = nil
+        lastRestFix = nil
         UserDefaults.standard.removeObject(forKey: "flows.hos.window")
         UserDefaults.standard.removeObject(forKey: "flows.hos.windowAt")
         lastDrivingFix = nil
