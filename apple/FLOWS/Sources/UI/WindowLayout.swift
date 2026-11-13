@@ -15,8 +15,7 @@ import Foundation
 // no view keeps its own alignment, padding or width for a floating window.
 //
 // Deviations from design-screens.md section 1 (accepted by the coordinator):
-//  1. On medium and wide screens the right stack sits LEFT of the icon strip,
-//     not under it (under it wastes about 200 pt of height).
+//  1. (Undone, B7: the right stack ends at the screen edge, under the strip.)
 //  2. On a phone the open card sits beside the strip, not between the strip
 //     and the menu (that left under 120 pt on a 402x874 screen).
 //  3. While driving, the left-column cards stop at the instruments wall.
@@ -101,6 +100,10 @@ enum WindowLayout {
     /// Width of the right wall of driving instruments.
     static let instrumentWidth: CGFloat = 96
     static let popupMaxWidth: CGFloat = 480
+    /// The Settings panel: the share of the column height it opens to (1/phi) and
+    /// its floor, as the 3efb08a panel had.
+    static let settingsShare: CGFloat = 0.618
+    static let settingsMinHeight: CGFloat = 480
 
     /// Used when a window has not been measured yet.
     static let defaultHeights: [WindowSlot: CGFloat] = [
@@ -189,8 +192,9 @@ enum WindowLayout {
                 isOpen: isOpen, result: &result)
         }
 
-        // Settings sits over the gear's corner and may cover the others.
-        if isOpen(.settings) {
+        // Settings: placed with the right stack on Mac and iPad (never over the
+        // gear), here for the phone and while driving.
+        if isOpen(.settings), result.frames[.settings] == nil {
             result.frames[.settings] = settingsFrame(
                 input: input, metrics: m, bounds: bounds, safe: safe, cls: cls,
                 columnTop: columnTop, result: result)
@@ -298,9 +302,20 @@ enum WindowLayout {
         let leftUsed = (menuOpen || infoOnLeft) ? m.menu + m.g : 0
         // As at 3efb08a: the stack ends at the screen edge, under the icon strip
         // (not left of it), starting a gap below the strip's last icon.
-        let stackTop = max(columnTop, (result.frames[.iconColumn]?.maxY).map { $0 + m.g } ?? columnTop)
-        let stackAvail = max(columnBottom - stackTop, 0)
+        var stackTop = max(columnTop, (result.frames[.iconColumn]?.maxY).map { $0 + m.g } ?? columnTop)
         let stackWidth = min(m.card, max(bounds.maxX - (bounds.minX + leftUsed), 0))
+        // Settings (Mac) takes the top of this column, as at 3efb08a: under the
+        // strip, never under the gear, its own height whatever the menu beside
+        // it measures. The other cards make room by standing below it, or
+        // shrinking to their icons.
+        if isOpen(.settings) {
+            let room = max(columnBottom - stackTop, 0)
+            let h = min(room, max(bounds.height * settingsShare, settingsMinHeight))
+            result.frames[.settings] = CGRect(
+                x: bounds.maxX - stackWidth, y: stackTop, width: stackWidth, height: h)
+            stackTop += h + m.g
+        }
+        let stackAvail = max(columnBottom - stackTop, 0)
         func total(_ items: [WindowSlot]) -> CGFloat {
             items.map { height($0) }.reduce(0, +) + CGFloat(max(items.count - 1, 0)) * m.g
         }

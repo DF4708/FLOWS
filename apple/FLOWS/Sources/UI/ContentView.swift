@@ -3609,7 +3609,7 @@ struct SettingsGear: View {
 
     var body: some View {
         Button {
-            model.showSettings = true
+            model.showSettings.toggle()
         } label: {
             Image(systemName: "gearshape.fill")
                 // Both sides improved this: golden sizing AND Dynamic Type.
