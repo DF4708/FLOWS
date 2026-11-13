@@ -38,6 +38,13 @@ struct MealListsView: View {
                         .scaledFont(.caption, weight: .bold)
                         .underline()
                         .frame(maxWidth: .infinity, alignment: .center)
+                    // "11:30 to 1:30, miles 51 to 230", one line per stretch
+                    // (a long trip can pass a meal time on two days).
+                    ForEach(stage.ovals.filter { $0.meal == entry.meal }, id: \.fromMile) { oval in
+                        Text(oval.stretchText)
+                            .scaledFont(.caption2).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                     section(entry.meal)
                 }
             }
@@ -88,10 +95,13 @@ struct MealListsView: View {
         }
     }
 
-    /// Which stops belong under a meal: those inside its stretch of road.
+    /// Which stops belong under a meal: those inside any of its stretches of
+    /// road (a two-day trip has a dinner on each day).
     static func rows(_ places: [AlongPlace], meal: Meal, ovals: [MealOval]) -> [AlongPlace] {
-        guard let oval = ovals.first(where: { $0.meal == meal }) else { return [] }
-        return places.filter { $0.milesAlong >= oval.fromMile && $0.milesAlong <= oval.toMile }
+        let stretches = ovals.filter { $0.meal == meal }
+        return places.filter { place in
+            stretches.contains { place.milesAlong >= $0.fromMile && place.milesAlong <= $0.toMile }
+        }
     }
 
     private func row(_ place: AlongPlace) -> some View {

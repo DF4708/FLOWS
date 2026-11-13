@@ -56,7 +56,12 @@ struct MealOval: Equatable, Sendable {
         case .lunch: name = "Lunch"
         case .dinner: name = "Dinner"
         }
-        return "\(name), \(Self.clockText(fromClockSeconds)) to \(Self.clockText(toClockSeconds)), "
+        return "\(name), \(stretchText)"
+    }
+
+    /// "11:30 to 1:30, miles 120 to 230": the line under a meal's heading.
+    var stretchText: String {
+        "\(Self.clockText(fromClockSeconds)) to \(Self.clockText(toClockSeconds)), "
             + "miles \(Int(fromMile.rounded())) to \(Int(toMile.rounded()))"
     }
 
