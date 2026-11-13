@@ -16,9 +16,12 @@ use super::canvas::{fbm, shade, Canvas, Ramp, H, W};
 use super::coast::{palm, sand, sea, sunset_sky, waves};
 use super::Picks;
 
-const HORIZON: i32 = 112;
-const SHORE: i32 = 150;
-const SUN: (f32, f32) = (330.0, 112.0);
+const HORIZON: i32 = 80;
+const SHORE: i32 = 118;
+const SUN: (f32, f32) = (330.0, 80.0);
+/// The lowest row of the towel: the picture is framed so this row stays above
+/// the walkthrough card, and the couple, umbrella and towel sit above it.
+const PEOPLE_BOTTOM: i32 = 172;
 
 fn skin() -> Ramp {
     Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880, 0xF4C8A0])
@@ -37,11 +40,11 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
         c.put(x, y, dry.tone(0));
         c.put(x + 1, y, dry.tone(2));
     }
-    0
+    PEOPLE_BOTTOM
 }
 
 pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
-    passing_clouds(c, frame, (30.0, 90.0), 34.0);
+    passing_clouds(c, frame, (30.0, 58.0), 34.0);
     waves(c, frame, HORIZON, SHORE, SUN.0);
     palm(c, 36.0, 176.0, 62.0, 10.0, frame, 4);
     palm(c, 452.0, 178.0, 52.0, -9.0, frame, 5);
@@ -59,7 +62,7 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
 }
 
 fn towel(c: &mut Canvas) {
-    let (x0, y0) = (196, 206);
+    let (x0, y0) = (196, 146);
     c.poly(
         &[(x0 as f32, y0 as f32), ((x0 + 120) as f32, y0 as f32), ((x0 + 134) as f32, (y0 + 22) as f32), ((x0 - 14) as f32, (y0 + 22) as f32)],
         |x, y| {
@@ -75,7 +78,7 @@ fn couple(c: &mut Canvas, frame: u32) {
     let sk = skin();
     let breath = wave(frame, 2.0, 0.0).round() as i32;
     // Seen from behind, side by side, heads to the sea and the half-set sun.
-    let by = 216;
+    let by = 156;
     // A seated back: shoulders `sw` wide, narrowing to the waist, lit on the right.
     let back = |c: &mut Canvas, cx: i32, sw: i32, top: i32, base: f32| {
         c.poly(
@@ -135,7 +138,7 @@ fn couple(c: &mut Canvas, frame: u32) {
 }
 
 fn umbrella(c: &mut Canvas) {
-    let (cx, top) = (252, 138);
+    let (cx, top) = (252, 78);
     c.rect(cx, top + 8, 2, 70, 0xD8D0C0);
     c.rect(cx + 1, top + 8, 1, 70, 0x9A9288);
     c.poly(

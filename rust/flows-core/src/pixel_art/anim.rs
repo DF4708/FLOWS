@@ -43,7 +43,7 @@ const HEAD: [(i32, i32); 18] = [
     (-1, -1), (0, -1), (1, -1), (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1),
     (-1, 2), (0, 2), (1, 2), (-2, 2), (2, 2),
 ];
-const FLAG: [(i32, i32); 8] = [(4, -12), (5, -11), (6, -10), (6, -9), (6, -8), (5, -7), (4, -6), (4, -11)];
+const FLAG: [(i32, i32); 9] = [(4, -12), (5, -12), (5, -11), (6, -11), (6, -10), (7, -10), (7, -9), (7, -8), (6, -7)];
 
 /// One note (an eighth note, or two joined by a beam), drawn with a dark edge
 /// so it reads on any picture, faded by `a`.
@@ -90,7 +90,7 @@ pub fn notes(c: &mut Canvas, x: i32, y: i32, frame: u32, cols: &[Rgb]) {
         }
         let u = age as f32 / 15.0;
         let pop = ((age + 1) as f32 / 3.0).min(1.0);
-        let fade = (1.0 - u).powf(0.8) * pop;
+        let fade = (1.0 - ((u - 0.8) / 0.2).max(0.0)).clamp(0.0, 1.0) * pop;
         let rise = u * 34.0;
         let sway = (std::f32::consts::TAU * u + s as f32 * 2.0).sin() * 3.0;
         note(

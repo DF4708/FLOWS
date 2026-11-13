@@ -36,10 +36,10 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     let wall = Ramp::new(&[0x0E1020, 0x181A30, 0x262842, 0x3A3A58, 0x544A64, 0x76606C]);
     c.fill(0, 0, W, FLOOR, |x, y| {
         let d = ((x as f32 - LAMP.0).powi(2) + (y as f32 - LAMP.1).powi(2)).sqrt();
-        let warm = (1.0 - d / 150.0).clamp(0.0, 1.0);
+        let warm = (1.0 - d / 36.0).clamp(0.0, 1.0);
         let wd = ((x as f32 - 266.0).powi(2) + (y as f32 - 90.0).powi(2)).sqrt();
         let cold = (1.0 - wd / 200.0).clamp(0.0, 1.0);
-        wall.pick(0.12 + warm * 0.55 + cold * 0.12)
+        wall.pick(0.12 + warm * 0.1 + cold * 0.12)
     });
     // Wainscot and a picture rail.
     let wood = Ramp::new(&[0x0C0808, 0x1A100C, 0x2C1E14, 0x443020, 0x5E4630]);
@@ -97,8 +97,8 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     }
     c.glow_solid(266.0, 90.0, 110.0, 0x6A80D0, 0.22);
     // The lamp: low, yellow-red, over everything near it.
-    c.glow_solid(LAMP.0, LAMP.1, 120.0, 0xFF9A3A, 0.5);
-    c.glow_solid(LAMP.0, LAMP.1, 36.0, 0xFFC060, 0.75);
+    c.glow_solid(LAMP.0, LAMP.1, 40.0, 0xFF9A3A, 0.4);
+    c.glow_solid(LAMP.0, LAMP.1, 16.0, 0xFFC060, 0.7);
     // Dark vignette.
     for y in 0..270 {
         for x in 0..W {
@@ -293,11 +293,11 @@ fn sleeper(c: &mut Canvas, lift: f32) {
             c.put(x, y, shade(quilt(x, y + 4, seed), shade_k.clamp(0.4, 1.2)));
         }
     }
-    // His arm relaxed: bent up from the shoulder, the hand tucked under his cheek.
+    // His arm lies flat on the quilt from the shoulder, the hand resting on it.
     let l = lift.round() as i32;
-    c.line(bx + 38, by - 13 - l, bx + 31, by - 6 - l, 0x7A4A36, 5);
-    c.line(bx + 38, by - 14 - l, bx + 31, by - 7 - l, 0xA87050, 3);
-    c.disc(bx as f32 + 30.0, by as f32 - 5.0 - l as f32, 3.0, 0xC89070);
+    c.line(bx + 41, by - 16 - l, bx + 52, by - 12 - l, 0x7A4A36, 3);
+    c.line(bx + 41, by - 17 - l, bx + 52, by - 13 - l, 0xA87050, 2);
+    c.rect(bx + 52, by - 14 - l, 4, 3, 0xC89070);
 }
 
 /// A dog curled at the foot of the bed, breathing twice a loop.
@@ -399,8 +399,10 @@ fn woman(c: &mut Canvas, frame: u32) {
         if y >= 168 {
             return col;
         }
-        let toward = ((x - 338) as f32 / 26.0).clamp(0.0, 1.0);
-        mix(col, GREEN, ((0.08 + 0.2 * toward) * (flick / 0.34)).clamp(0.0, 0.3))
+        // Far side darker, a green rim only on the front facing the screen.
+        let toward = ((x - 340) as f32 / 24.0).clamp(0.0, 1.0);
+        let dim = mix(col, 0x0A0818, 0.3 * (1.0 - toward));
+        mix(dim, GREEN, ((0.02 + 0.17 * toward * toward) * (flick / 0.34)).clamp(0.0, 0.2))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.
@@ -417,8 +419,8 @@ fn woman(c: &mut Canvas, frame: u32) {
     let (hx, hy) = (357.0, 140.0);
     c.rect(354, 146, 5, 8, lit(skin.tone(2), 356, 150));
     c.ellipse(hx, hy, 7.0, 8.0, |x, y| Some(lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x, y)));
-    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, y| Some(lit(0x3A2418, x, y)));
-    c.disc(hx - 8.0, hy - 5.0, 3.5, lit(0x3A2418, 350, 135));
+    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, y| Some(mix(0x3A2418, 0x1A1008, 0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)))));
+    c.disc(hx - 8.0, hy - 5.0, 3.5, 0x2A1A10);
     c.put(hx as i32 + 4, hy as i32 - 1, 0x14141A);
     c.put(hx as i32 + 7, hy as i32 + 2, lit(skin.tone(1), 364, 142));
     c.rect(hx as i32 + 2, hy as i32 + 4, 3, 1, 0xB05060);

@@ -93,7 +93,8 @@ pub fn base(c: &mut Canvas, picks: &Picks) -> i32 {
         cable(c, (104, TABLE_TOP - 34), drawn.port, true);
     }
     // Ceiling-lamp reflection on the roof and a warm bounce on the floor.
-    c.glow(lx, (ground - 4) as f32, 90.0, 0xFFE0A0, 0.28);
+    c.glow(lx, (ground + 12) as f32, 64.0, 0xFFE0A0, 0.14);
+    c.glow(lx, (ground - 66) as f32, 40.0, 0xFFE0A0, 0.12);
     CAR_ROW
 }
 
@@ -111,7 +112,7 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
             let shift = (k * 56.0) as i32;
             let (a, b) = (x - shift + 2, x + 54 - shift - (k * 10.0) as i32);
             for px in a..b {
-                c.tint(px, y, 0xFFC080, alpha * (1.0 - k * 0.55));
+                c.tint(px, y, 0xFFC080, alpha * 0.6 * (1.0 - k * 0.7));
             }
         }
         // Dust motes drifting down inside the beam, one pass per loop.

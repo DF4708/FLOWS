@@ -915,13 +915,29 @@ fn bel_air_trim(c: &mut Canvas, cx: f32, gy: f32, st: &Style, chrome: &Ramp) {
         c.line(ix(w[0].0), iy(w[0].1), ix(w[1].0), iy(w[1].1), chrome.tone(2), 2);
         c.line(ix(w[0].0), iy(w[0].1) - 1, ix(w[1].0), iy(w[1].1) - 1, chrome.tone(5), 1);
     }
-    // Bullet guards on the front bumper and a rear one.
-    for bx in [74.0, -78.0] {
-        c.disc(cx + bx, gy - 17.5, 2.4, chrome.tone(4));
-        c.put(ix(bx) - 1, iy(-18.0), chrome.tone(6));
-    }
-    // The windshield: forward-leaning lower pillar, raked upper pillar, header.
+    // Bullet guard on the front bumper.
+    c.disc(cx + 74.0, gy - 17.5, 2.4, chrome.tone(4));
+    c.put(ix(74.0) - 1, iy(-18.0), chrome.tone(6));
+    // Rear: a plain chrome bumper bar with a red tail light above it.
+    c.rect(ix(-82.0), iy(-19.0), 10, 3, chrome.tone(2));
+    c.rect(ix(-82.0), iy(-19.0), 10, 1, chrome.tone(5));
+    c.rect(ix(-82.0), iy(-17.0), 10, 1, chrome.tone(0));
+    c.rect(ix(-81.0), iy(-26.0), 3, 6, 0x8A0A12);
+    c.rect(ix(-81.0), iy(-26.0), 2, 5, 0xE01824);
+    c.put(ix(-81.0), iy(-26.0), 0xFF8A80);
+    // The windshield: a pale blue-tinted glass pane that curves round the
+    // front corner, inside a thin chrome frame.
     let sky = mix(st.glass_top, 0xD8EAF8, 0.55);
+    let glass = [(31.0, -37.0), (26.0, -44.0), (14.0, -53.0), (9.0, -53.0), (12.0, -46.0), (19.0, -40.0), (24.0, -37.0)];
+    let pts: Vec<(f32, f32)> = glass.iter().map(|p| (cx + p.0, gy + p.1)).collect();
+    c.poly(&pts, |_, y| {
+        let k = ((y as f32 - gy + 53.0) / 16.0).clamp(0.0, 1.0);
+        Some(mix(0xDCEEFF, 0x9CC4E8, k))
+    });
+    c.line(ix(27.0), iy(-39.0), ix(15.0), iy(-50.0), 0xF4FAFF, 1);
+    c.line(ix(24.0), iy(-37.0), ix(19.0), iy(-40.0), chrome.tone(4), 1);
+    c.line(ix(19.0), iy(-40.0), ix(12.0), iy(-46.0), chrome.tone(3), 1);
+    c.line(ix(12.0), iy(-46.0), ix(9.0), iy(-53.0), chrome.tone(3), 1);
     c.line(ix(31.0), iy(-37.0), ix(26.0), iy(-44.0), chrome.tone(3), 2);
     c.line(ix(26.0), iy(-44.0), ix(14.0), iy(-53.0), chrome.tone(3), 2);
     c.line(ix(24.0), iy(-43.0), ix(13.0), iy(-52.0), sky, 1);

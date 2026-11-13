@@ -34,6 +34,10 @@ fn every_scene_is_a_full_opaque_picture_plus_the_car_row() {
         assert!((0..H).contains(&row), "scene {s} car row {row}");
         if s == GARAGE || s == CLIFF_ROAD {
             assert!(row > H / 2, "scene {s} car row {row}");
+        } else if s == BEACH {
+            // Owner decision "Move the people up": the beach reports the couple's
+            // lowest row so the walkthrough card never covers them.
+            assert!((H / 4..H * 2 / 3).contains(&row), "scene {s} people row {row}");
         } else {
             assert_eq!(row, 0);
         }

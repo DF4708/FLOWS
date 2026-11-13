@@ -14,16 +14,18 @@
 //! and grass slide past once a loop at their own speeds (nearer is faster).
 
 use super::anim::{beat, notes, passing_clouds, unit, wave};
-use super::canvas::{fbm, hash01, mix, shade, Canvas, Ramp, Rgb, H, W};
-use super::coast::{bloom, palm, sand, sea, sunset_sky, waves};
+use super::canvas::{fbm, hash01, mix, shade, Canvas, Mask, Ramp, Rgb, H, W};
+use super::coast::{bloom, palm_scaled, sand, sea, sunset_sky, waves_fine};
 use super::props::Light;
 use super::Picks;
 use super::vehicles::{self, Kind, Style};
 
 const HORIZON: i32 = 126;
-const SHORE: i32 = 146;
-/// Where the beach ends and the rock face of the cliff begins.
-const CLIFF_TOP: i32 = 162;
+const SHORE: i32 = 140;
+/// Where the far beach ends and the rock of the cliff begins.
+const CLIFF_TOP: i32 = 154;
+/// The cliff lip, right behind the rail.
+const LIP: i32 = 181;
 const SUN: (f32, f32) = (300.0, 126.0);
 const ROAD_TOP: i32 = 200;
 const ROAD_BOTTOM: i32 = 244;
@@ -97,31 +99,86 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     CAR_ROW
 }
 
-/// The rock face the road's edge drops down: ragged at the top where it
-/// meets the beach, layered strata, lit warm from the sun's side, dark in the
-/// cracks and under the rail, with scrub clinging to the lip.
+/// The cliff top: a jagged lip right behind the rail, and below it, on the
+/// far side, the rock dropping away to the small beach. Strata, cracks, haze
+/// toward the far foot, scrub along the lip and a dark shadow under the rail.
 fn cliff_face(c: &mut Canvas, seed: u32) {
     let rock = Ramp::new(&[0x241A2A, 0x3E2C3A, 0x62444C, 0x8C6060, 0xB88070, 0xDCA088]);
     for x in 0..W {
-        let top = CLIFF_TOP + ((fbm(x as f32 / 11.0, 3.5, seed ^ 0xE1, 3) - 0.5) * 9.0) as i32;
-        for y in top..190 {
-            let f = (y - top) as f32 / (190 - top).max(1) as f32;
-            let strata = ((y as f32 * 0.55 + fbm(x as f32 / 30.0, y as f32 / 4.0, seed ^ 0xE2, 2) * 5.0).sin()) * 0.12;
+        let top = CLIFF_TOP + ((fbm(x as f32 / 11.0, 3.5, seed ^ 0xE1, 3) - 0.5) * 6.0) as i32;
+        let lip = lip_at(x, seed);
+        for y in top..lip {
+            let f = (y - top) as f32 / (lip - top).max(1) as f32;
+            let strata = ((y as f32 * 0.7 + fbm(x as f32 / 30.0, y as f32 / 4.0, seed ^ 0xE2, 2) * 5.0).sin()) * 0.1;
             let crack = fbm(x as f32 / 2.2, y as f32 / 14.0, seed ^ 0xE3, 3) - 0.5;
-            let sun = (x as f32 / W as f32) * 0.16;
-            let t = 0.62 - f * 0.42 + strata + crack * 0.42 + sun;
-            c.put(x, y, rock.dither(t, x, y));
+            let sun = (x as f32 / W as f32) * 0.14;
+            // Far foot hazy and violet, the near lip crisp and warm.
+            let t = 0.12 + f * f * 0.62 + strata + crack * 0.55 + sun * 0.6;
+            let mut col = rock.dither(t, x, y);
+            if f < 0.0 {
+                col = mix(col, 0x9A7C98, (0.45 - f) * 0.9);
+            }
+            c.put(x, y, col);
         }
-        // The shadow the lip throws on the sand, and a sunlit edge on the rock.
-        for d in 1..=3 {
-            c.tint(x, top - d, 0x1C1030, 0.34 - d as f32 * 0.09);
-        }
-        c.put(x, top, rock.tone(5));
-        // Scrub on the lip.
-        if hash01(x, 9, seed ^ 0xE4) > 0.8 {
+        // The sunlit rim of the lip and scrub growing on it.
+        c.put(x, lip, rock.tone(5));
+        c.put(x, lip - 1, rock.tone(4));
+        if hash01(x, 9, seed ^ 0xE4) > 0.78 {
             let h = 2 + (hash01(x, 10, seed ^ 0xE5) * 3.0) as i32;
             for k in 1..=h {
-                c.put(x, top - k, grass().pick(0.35 + k as f32 / h as f32 * 0.4));
+                c.put(x, lip - 1 - k, grass().pick(0.35 + k as f32 / h as f32 * 0.4));
+            }
+        }
+        // Under the lip, between it and the grass: deep shadow.
+        for y in (lip + 1)..188 {
+            let k = (y - lip) as f32 / (188 - lip).max(1) as f32;
+            c.put(x, y, rock.dither(0.05 + k * 0.1, x, y));
+        }
+        for d in 1..=3 {
+            c.tint(x, lip - 1 - d, 0x1C1030, 0.3 - d as f32 * 0.07);
+        }
+    }
+}
+
+/// The row of the cliff lip at column `x`: ragged, a few pixels either way.
+fn lip_at(x: i32, seed: u32) -> i32 {
+    LIP + ((fbm(x as f32 / 7.0, 8.5, seed ^ 0xE6, 3) - 0.5) * 9.0).round() as i32
+}
+
+/// A rock headland that juts out into the sea and drops to the surf: dark
+/// against the sunset with a warm rim on its sunward side and foam at its foot.
+fn headland(c: &mut Canvas, x0: i32, w: i32, peak: i32, seed: u32, tag: i32) {
+    let rock = Ramp::new(&[0x1A1226, 0x2E2038, 0x4C3444, 0x7A5058, 0xB87C70, 0xF0A878]);
+    let base = SHORE + 8;
+    let mut m = Mask::new(x0 - 4, peak - 4, w + 8, base - peak + 12);
+    let mut pts: Vec<(f32, f32)> = (0..=12)
+        .map(|i| {
+            let t = i as f32 / 12.0;
+            let hump = (std::f32::consts::PI * t).sin().powf(0.7);
+            let jag = (hash01(i, tag, seed ^ 0x77A) - 0.5) * 3.0;
+            ((x0 as f32) + t * w as f32, base as f32 - hump * (base - peak) as f32 + jag * hump)
+        })
+        .collect();
+    pts.push(((x0 + w) as f32, (base + 4) as f32));
+    pts.push((x0 as f32, (base + 4) as f32));
+    m.add_poly(&pts);
+    c.paint(&m, |x, y, m| {
+        let f = (y - peak) as f32 / (base - peak).max(1) as f32;
+        let n = fbm(x as f32 / 4.0, y as f32 / 2.5, seed ^ 0x77B, 3) - 0.5;
+        let mut t = 0.28 + f * 0.1 + n * 0.3;
+        let d = m.depth(x, y, -1, -1, 4);
+        if d <= 1 {
+            t += 0.55;
+        } else if d <= 2 {
+            t += 0.25;
+        }
+        Some(rock.dither(t, x, y))
+    });
+    // Foam where it meets the water.
+    for x in (x0 - 2)..(x0 + w + 3) {
+        for d in 0..3 {
+            if hash01(x / 2, d + tag * 5, seed ^ 0x77C) < 0.8 - d as f32 * 0.25 {
+                c.tint(x, base + 1 - d, 0xFFFFFF, 0.8 - d as f32 * 0.2);
             }
         }
     }
@@ -132,12 +189,15 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     let seed = c.seed;
     let u = unit(frame);
     passing_clouds(c, frame, (44.0, 100.0), 38.0);
-    waves(c, frame, HORIZON, SHORE, SUN.0);
+    waves_fine(c, frame, HORIZON, SHORE, SUN.0, 0.5);
+    // Headlands jutting into the sea, dropping to the surf.
+    headland(c, 318, 92, 122, seed, 1);
+    headland(c, 24, 58, 130, seed, 2);
 
-    // Palms on the beach, swaying.
-    palm(c, 62.0, 163.0, 40.0, 8.0, frame, 1);
-    palm(c, 122.0, 164.0, 30.0, -6.0, frame, 2);
-    palm(c, 404.0, 163.0, 38.0, -9.0, frame, 3);
+    // Distant palms on the far beach, swaying.
+    palm_scaled(c, 112.0, 158.0, 40.0, 8.0, frame, 1, 0.34);
+    palm_scaled(c, 132.0, 159.0, 30.0, -6.0, frame, 2, 0.32);
+    palm_scaled(c, 220.0, 158.0, 36.0, -8.0, frame, 3, 0.34);
 
     // Grass and wildflowers under the rail, sliding at the rail's speed.
     strip(c, (u * POST_SLIDE) as i32, seed);
@@ -259,29 +319,20 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     let pulse = beat(frame);
     let bob = wave(frame, 5.0, 0.0).round() as i32;
 
-    // Seat backs: cream leather with a red edge, a low front bench and a low rear bench.
-    for (sx, h) in [(cx - 31, 11), (cx - 62, 9)] {
-        c.fill(sx, belt - h, 8, h, |px, py| {
-            let k = (px - sx) as f32 / 8.0 + (py - (belt - h)) as f32 * 0.004;
-            Ramp::new(&[0x8A7E66, 0xC8BC9E, 0xE8DCC0, 0xFFF4DA]).dither(0.78 - k * 0.5, px, py)
-        });
-        c.rect(sx, belt - h, 8, 1, 0xB02A2A);
-        c.rect(sx + 7, belt - h, 1, h, 0xB02A2A);
-    }
-
-    // The woman, further back, hair flying.
-    let wx = cx - 19;
+    // The woman on the same front bench, just behind the driver's shoulder
+    // and partly hidden by him, at the same body size.
+    let wx = cx - 13;
     c.poly(
         &[
             ((wx - 8) as f32, belt as f32),
-            ((wx - 7) as f32, (belt - 17) as f32),
-            ((wx + 2) as f32, (belt - 19) as f32),
+            ((wx - 7) as f32, (belt - 20) as f32),
+            ((wx + 2) as f32, (belt - 22) as f32),
             ((wx + 4) as f32, belt as f32),
         ],
         |x, y| Some(Ramp::new(&[0xA84A5A, 0xD8667A, 0xF08A9C, 0xFFB0BC]).dither(0.4 + (x - wx) as f32 * 0.04 - (y - belt) as f32 * 0.003, x, y)),
     );
-    c.rect(wx - 3, belt - 23, 4, 5, skin.tone(3));
-    let (hx, hy) = (wx - 1, belt - 30 + bob);
+    c.rect(wx - 3, belt - 26, 4, 5, skin.tone(3));
+    let (hx, hy) = (wx - 1, belt - 32 + bob);
     for s in 0..5 {
         let mut prev = (hx - 3, hy - 3 + s * 2);
         for j in 1..=7 {
