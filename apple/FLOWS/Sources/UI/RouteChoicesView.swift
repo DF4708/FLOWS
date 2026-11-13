@@ -2132,22 +2132,24 @@ struct RouteChoicesView: View {
             // pushing the card past its column. The header holds no state
             // of its own, so laying it out twice to measure is safe.
             if stage.stage == .routes {
-                travelRows
-                // The travel buttons, the printer and the X: one row, one size.
+                // Routes and Plan trip stacked to one travel button's height, left
+                // of the travel buttons, the printer and the X: one row.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
+                        travelRows
                         modeToggles
                         Spacer(minLength: 0)
                         PrinterMenuButton()
                         tuckButton
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) { modeToggles }
                         HStack(spacing: 8) {
+                            travelRows
                             Spacer(minLength: 0)
                             PrinterMenuButton()
                             tuckButton
                         }
+                        HStack(spacing: 8) { modeToggles }
                     }
                 }
             } else {

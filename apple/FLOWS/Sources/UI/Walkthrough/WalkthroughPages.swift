@@ -155,6 +155,8 @@ struct WalkthroughSettingsPage: View {
     @Binding var draft: WalkthroughDraft
     @ObservedObject private var setup = LinkSetup.shared
     @State private var showTerms = false
+    /// The services whose connect box is open (both can be).
+    @State private var boxes: Set<LinkService> = []
 
     private static let yesNo: [(value: Bool, title: String)] = [(true, "Yes"), (false, "No")]
 
@@ -240,8 +242,8 @@ struct WalkthroughSettingsPage: View {
                     musicButton(.spotify, "Spotify")
                     musicButton(.appleMusic, "Apple")
                 }
-                if let service = connecting {
-                    connectBox(service)
+                ForEach([LinkService.spotify, .appleMusic], id: \.self) { service in
+                    if boxes.contains(service) { connectBox(service) }
                 }
             }
             ForEach(SettingsSwitchRow.all) { row in
@@ -263,37 +265,38 @@ struct WalkthroughSettingsPage: View {
         .sheet(isPresented: $showTerms) { WalkthroughTermsView() }
     }
 
-    /// The service whose connect box shows (the one picked).
-    private var connecting: LinkService? {
-        switch draft.music {
-        case .appleMusic?: .appleMusic
-        case .spotify?: .spotify
-        default: nil
-        }
-    }
-
-    /// Picked or connected turns the button green.
+    /// A press connects that service and checks it; green only once the check
+    /// passed. Each service is its own button, so both can be green.
     private func musicButton(_ choice: WalkthroughMusic, _ title: String) -> some View {
         let service: LinkService = choice == .spotify ? .spotify : .appleMusic
         var connected = false
         if case .pass? = setup.results[service] { connected = true }
-        let on = draft.music == choice
         return Button {
-            draft.music = on ? .radio : choice
+            connect(choice, service)
         } label: {
             HStack(spacing: 6) {
                 if connected { Image(systemName: "checkmark.circle.fill") }
                 Text(title)
             }
             .walkthroughOptionFont()
-            .foregroundStyle(connected ? Color.white : (on ? Theme.onCTA : Color.primary))
+            .foregroundStyle(connected ? Color.white : Color.primary)
             .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
             .background(
-                connected ? Theme.riskGreen : (on ? Theme.cta : Color.primary.opacity(0.14)),
+                connected ? Theme.riskGreen : Color.primary.opacity(0.14),
                 in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .onChange(of: connected) { _, now in
+            if now { draft.music = choice }
+        }
+    }
+
+    /// Apple Music: the real MusicKit check runs at once. Spotify needs its
+    /// token, so its box opens and the check runs from there.
+    private func connect(_ choice: WalkthroughMusic, _ service: LinkService) {
+        boxes.insert(service)
+        guard choice == .appleMusic else { return }
+        Task { _ = await setup.test(service, values: [:]) }
     }
 
     private func connectBox(_ service: LinkService) -> some View {

@@ -112,7 +112,10 @@ struct LinkSetupView: View {
             })
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if walkthroughLook {
+                if walkthroughLook, field.label == title {
+                    // The box title and the step link already say this once.
+                    EmptyView()
+                } else if walkthroughLook {
                     Text(field.label).walkthroughOptionFont()
                     Spacer(minLength: 4)
                     Link("Where to get it", destination: field.whereToGetURL)

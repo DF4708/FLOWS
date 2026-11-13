@@ -183,8 +183,8 @@ struct MiniSegmented: View {
     }
 }
 
-/// "Routes [Drive|Walk]" with "Plan trip [Yes|No]" directly under it, each
-/// row as tall as a round travel button.
+/// "Routes [Drive|Walk]" with "Plan trip [Yes|No]" directly under it; the two
+/// rows together are as tall as one round travel button.
 struct TravelAndPlanTripRows: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
@@ -193,8 +193,10 @@ struct TravelAndPlanTripRows: View {
     let setWalking: (Bool) -> Void
 
     var body: some View {
-        let row = ChromeMetrics.rowHeight(golden)
-        VStack(alignment: .leading, spacing: 4) {
+        // The two rows together are one travel button tall.
+        let gap: CGFloat = 2
+        let row = (ChromeMetrics.rowHeight(golden) - gap) / 2
+        VStack(alignment: .leading, spacing: gap) {
             HStack(spacing: 4) {
                 Text("Routes")
                     .scaledFont(.caption2, weight: .bold)

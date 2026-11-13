@@ -62,10 +62,19 @@ struct MealListsView: View {
                 FoodSearchStars.shared.places = []
                 let found = await PlacesAlongRoute.search(search, route: route)
                 list = found
-                if case .ready(let places) = found { FoodSearchStars.shared.places = places }
+                updateStars()
             }
         }
+        .onChange(of: stage.ovals) { _, _ in updateStars() }
         .onDisappear { if !search.isEmpty { FoodSearchStars.shared.places = [] } }
+    }
+
+    /// The map's green stars: only the places inside a meal oval, the same
+    /// ones the three lists show.
+    private func updateStars() {
+        guard !search.isEmpty, case .ready(let places)? = list else { return }
+        let inside = Self.meals.flatMap { Self.rows(places, meal: $0.meal, ovals: stage.ovals) }
+        FoodSearchStars.shared.places = places.filter { p in inside.contains { $0.id == p.id } }
     }
 
     @ViewBuilder

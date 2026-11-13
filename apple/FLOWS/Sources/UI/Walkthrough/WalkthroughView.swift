@@ -48,18 +48,21 @@ struct WalkthroughView: View {
                     let frame = reduceMotion ? 0 : Self.frameNumber(at: context.date)
                     PixelSceneView(
                         picture: frames.picture(scene, Self.sceneSeed, picks, frame: frame),
-                        clearBottom: clearBottom)
+                        clearBottom: clearBottom(in: geo.size.height))
                 }
                 .ignoresSafeArea()
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    card(controlsOverlap: geo.size.width < Self.cardWidth + 2 * Self.cornerRoom)
-                        .padding(.bottom, 4)
-                        .onGeometryChange(for: CGFloat.self) {
-                            $0.size.height
-                        } action: {
-                            cardHeight = $0
-                        }
+                    card(
+                        controlsOverlap: geo.size.width < Self.cardWidth + 2 * Self.cornerRoom,
+                        cap: geo.size.height * Self.cardShare
+                    )
+                    .padding(.bottom, 4)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        cardHeight = $0
+                    }
                 }
                 WalkthroughControls(
                     isFirst: state.isFirstStep, isLast: state.isLastStep,
@@ -92,7 +95,16 @@ struct WalkthroughView: View {
     private static let sceneSeed = 7
 
     /// The card's own top padding and bottom gap, and a little air.
-    private var clearBottom: CGFloat { cardHeight > 0 ? cardHeight + 4 + 10 : 0 }
+    /// The garage keeps ONE framing on every vehicle step: it always clears the
+    /// tallest the card may be, not the step's own height.
+    private func clearBottom(in height: CGFloat) -> CGFloat {
+        if state.page == .vehicle { return height * Self.cardShare + 4 + 10 }
+        return cardHeight > 0 ? cardHeight + 4 + 10 : 0
+    }
+
+    /// The most of the window the card may take; past it the card scrolls, so
+    /// the scene (and the car) always shows above it.
+    private static let cardShare: CGFloat = 0.45
 
     private var scene: PixelScenes.Scene {
         switch state.page {
@@ -156,8 +168,8 @@ struct WalkthroughView: View {
     private static let cardWidth: CGFloat = 520
     private static let cornerRoom: CGFloat = 150
 
-    private func card(controlsOverlap: Bool) -> some View {
-        ScrollWhenTight {
+    private func card(controlsOverlap: Bool, cap: CGFloat) -> some View {
+        ScrollWhenTight(maxHeight: cap) {
             VStack(alignment: .leading, spacing: 12) {
                 stepView
                     .id(state.position)
