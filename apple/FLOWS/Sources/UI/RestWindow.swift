@@ -93,7 +93,7 @@ struct RestWindow: View {
                     _ = model.collapsedPanels.insert("rest")
                 }
             } label: {
-                CloseGlyph()
+                CloseGlyph(tint: .primary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Tuck the rest window away")

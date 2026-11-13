@@ -19,6 +19,8 @@ struct RouteChoicesView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
     @Environment(\.golden) private var golden
+    /// The Trip Options grid's own height, so its window hugs the rows.
+    @State private var tripGridHeight: CGFloat = 0
     @Binding var camera: MapCameraPosition
     /// Compact stacks this panel across the BOTTOM (the map's top half is
     /// the most valuable space on the screen, and the cards sit near the
@@ -2176,12 +2178,19 @@ struct RouteChoicesView: View {
                 // The window hugs its rows: a ScrollView takes every point it is
                 // offered, which left an empty gap above GO. It scrolls only when
                 // the rows (an opened list) are taller than the room.
-                let grid = TripOptionsGrid(
-                    route: model.routeChoices.first { $0.id == stage.routeID })
-                ViewThatFits(in: .vertical) {
-                    grid
-                    ScrollView { grid }
+                // One ScrollView whose height is the grid's own, capped at a
+                // share of the window: the grid's identity never changes, so
+                // its search state survives results arriving.
+                ScrollView {
+                    TripOptionsGrid(
+                        route: model.routeChoices.first { $0.id == stage.routeID }
+                    )
+                    .onGeometryChange(
+                        for: CGFloat.self,
+                        of: { $0.size.height },
+                        action: { tripGridHeight = $0 })
                 }
+                .frame(height: min(tripGridHeight, golden.size.height * 0.6))
                 // GO sits below the list, centred, so it never covers an Add.
                 GoButton()
                     .frame(maxWidth: .infinity)

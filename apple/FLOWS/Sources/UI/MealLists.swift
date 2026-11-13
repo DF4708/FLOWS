@@ -52,9 +52,13 @@ struct MealListsView: View {
                 list = await PlacesAlongRoute.list(
                     .food, route: route, refresh: refresh > 0, spread: false)
             } else {
-                list = await PlacesAlongRoute.search(search, route: route)
+                FoodSearchStars.shared.places = []
+                let found = await PlacesAlongRoute.search(search, route: route)
+                list = found
+                if case .ready(let places) = found { FoodSearchStars.shared.places = places }
             }
         }
+        .onDisappear { if !search.isEmpty { FoodSearchStars.shared.places = [] } }
     }
 
     @ViewBuilder

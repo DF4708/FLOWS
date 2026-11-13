@@ -124,7 +124,7 @@ struct PopupBand: View {
             Button {
                 model.dismissPrompt(kind.promptKind)
             } label: {
-                CloseGlyph()
+                CloseGlyph(tint: .primary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")

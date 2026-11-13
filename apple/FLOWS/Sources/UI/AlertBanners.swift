@@ -128,7 +128,7 @@ struct ImminentBannerView: View {
                 Button {
                     onDismiss()
                 } label: {
-                    CloseGlyph()
+                    CloseGlyph(tint: isRed ? .white : .black)
                         .opacity(0.8)
                 }
                 .buttonStyle(.plain)
