@@ -295,7 +295,6 @@ fn sleeper(c: &mut Canvas, lift: f32) {
             let shade_k = 1.0 - (k as f32 / rise.max(1) as f32) * 0.3 + (1.0 - t) * 0.08;
             c.put(x, y, shade(quilt(x, y + 4, seed), shade_k.clamp(0.4, 1.2)));
         }
-        c.put(x, by - rise, 0xE8C890);
     }
     // His arm over the quilt near the pillow.
     c.rect(bx + 30, by - 11, 14, 4, 0xA87050);
@@ -399,11 +398,14 @@ fn cat(c: &mut Canvas) {
 /// her arms take turns on the keys.
 fn woman(c: &mut Canvas, frame: u32) {
     let flick = 0.34 + 0.04 * wave(frame, 5.0, 0.0);
-    // Green light on a colour: strongest toward the screen and on the top half.
+    // Green light as a tint, on the side facing the screen and only on the top
+    // half; the colour underneath stays her own.
     let lit = move |col: u32, x: i32, y: i32| -> u32 {
-        let toward = ((x - 326) as f32 / 46.0).clamp(0.0, 1.0);
-        let high = if y < 168 { 1.0 } else { 0.25 };
-        mix(col, GREEN, (flick * (0.35 + 0.65 * toward) * high).clamp(0.0, 0.8))
+        if y >= 168 {
+            return col;
+        }
+        let toward = ((x - 338) as f32 / 26.0).clamp(0.0, 1.0);
+        mix(col, GREEN, (flick * 0.8 * toward * toward).clamp(0.0, 0.3))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.

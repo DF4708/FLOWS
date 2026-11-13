@@ -292,13 +292,12 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     // Far arm out to the wheel.
     c.line(mx, belt - 15, mx + 13, belt - 11, skin.tone(2), 3);
     c.rect(mx + 13, belt - 20, 2, 12, 0x14141A);
-    // Near arm: elbow back, forearm along the door, fingers tapping.
-    c.line(mx - 3, belt - 15, mx - 11, belt - 3, 0x2A8CA8, 4);
-    c.line(mx - 11, belt - 2, mx + 6, belt - 2, skin.tone(3), 3);
-    c.rect(mx + 6, belt - 4, 5, 3, skin.tone(3));
-    let lift = if pulse > 0.5 { 3 } else if pulse > 0.3 { 1 } else { 0 };
-    for (i, off) in [0, 1, 2, 3].iter().enumerate() {
-        c.rect(mx + 11 + off, belt - 3 - lift * (i as i32 % 2 + 1) / 2, 2, 1, skin.tone(3));
-    }
+    // Near arm: upper arm down to an elbow on the door top, forearm resting
+    // along it, the hand lifting and dropping on every beat (10 a loop).
+    let lift = if pulse > 0.9 { 4 } else if pulse > 0.4 { 2 } else { 0 };
+    c.line(mx - 3, belt - 15, mx - 9, belt - 3, 0x2A8CA8, 4);
+    c.line(mx - 9, belt - 3, mx + 1, belt - 3, skin.tone(3), 3);
+    c.rect(mx + 1, belt - 5 - lift, 5, 3, skin.tone(3));
+    c.rect(mx + 6, belt - 5 - lift, 2, 2, skin.tone(4));
     let _ = (mix(0, 0, 0.0), fbm(0.0, 0.0, 0, 1));
 }

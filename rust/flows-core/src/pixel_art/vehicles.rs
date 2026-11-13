@@ -462,7 +462,7 @@ pub fn draw(
         let (x, y) = ((cxf + x0) as i32, (gy - 22.0) as i32);
         c.fill(x, y, w as i32, 9, |px, py| {
             let t = 0.3 + (py - y) as f32 * -0.04 + (px as f32 > cxf) as i32 as f32 * 0.1;
-            chrome.dither(if py - y < 2 { 0.9 } else { t }, px, py)
+            chrome.dither(if py - y < 1 { 0.8 } else { t }, px, py)
         });
     }
     let nx = (cxf + lay.nose - 8.0) as i32;
@@ -493,9 +493,10 @@ pub fn draw(
         }
         _ => {
             if kind != Kind::Bus && kind != Kind::Semi {
-                let ex = (cxf + lay.tail - 3.0) as i32;
-                c.rect(ex, (gy - 8.0) as i32, 5, 3, chrome.tone(1));
-                c.rect(ex, (gy - 8.0) as i32, 5, 1, chrome.tone(4));
+                let ex = (cxf + lay.tail - 1.0) as i32;
+                let ey = if kind == Kind::Car { (gy - 13.0) as i32 } else { (gy - 8.0) as i32 };
+                c.rect(ex, ey, 4, 3, chrome.tone(1));
+                c.rect(ex, ey, 4, 1, chrome.tone(3));
             }
         }
     }

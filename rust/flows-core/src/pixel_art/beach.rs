@@ -74,41 +74,64 @@ fn towel(c: &mut Canvas) {
 fn couple(c: &mut Canvas, frame: u32) {
     let sk = skin();
     let breath = wave(frame, 2.0, 0.0).round() as i32;
-    // Seated figures in profile, backs to us a little, facing right (the sun).
-    // Man: teal trunks.
-    let mx = 232;
-    let by = 214;
-    c.poly(
-        &[(mx as f32, by as f32), ((mx + 12) as f32, by as f32), ((mx + 10) as f32, (by - 24 + breath) as f32), ((mx + 1) as f32, (by - 22) as f32)],
-        |x, y| Some(sk.dither(0.55 + (x - mx) as f32 * 0.02 - (y - by) as f32 * 0.003, x, y)),
-    );
-    c.rect(mx, by - 2, 34, 6, 0x1F9FA8);
-    c.rect(mx + 20, by - 8, 28, 5, sk.tone(3));
-    c.rect(mx + 46, by - 3, 3, 6, sk.tone(2));
-    c.disc((mx + 7) as f32, (by - 30 + breath) as f32, 6.0, sk.tone(3));
-    c.ellipse((mx + 6) as f32, (by - 34 + breath) as f32, 6.5, 4.0, |_, _| Some(0x3A2418));
-    c.put(mx + 12, by - 30 + breath, 0x14141A);
-    c.line(mx + 6, by - 14, mx + 24, by - 8, sk.tone(3), 3);
-    // Woman: coral bikini, long hair.
-    let wx = 276;
-    c.poly(
-        &[(wx as f32, by as f32), ((wx + 12) as f32, by as f32), ((wx + 10) as f32, (by - 22 + breath) as f32), ((wx + 1) as f32, (by - 20) as f32)],
-        |x, y| Some(sk.dither(0.62 + (x - wx) as f32 * 0.02 - (y - by) as f32 * 0.003, x, y)),
-    );
-    c.rect(wx + 1, by - 17 + breath, 10, 5, 0xFF6A5A);
-    c.rect(wx, by - 2, 28, 6, 0xFF6A5A);
-    c.rect(wx + 18, by - 8, 26, 5, sk.tone(3));
-    c.rect(wx + 42, by - 3, 3, 6, sk.tone(2));
-    c.disc((wx + 7) as f32, (by - 28 + breath) as f32, 5.5, sk.tone(3));
-    c.ellipse((wx + 3) as f32, (by - 28 + breath) as f32, 6.0, 6.0, |x, _| if x > wx + 5 { None } else { Some(0xC88A3C) });
-    for k in 0..9 {
+    // Seen from behind, side by side, heads to the sea and the half-set sun.
+    let by = 216;
+    // A seated back: shoulders `sw` wide, narrowing to the waist, lit on the right.
+    let back = |c: &mut Canvas, cx: i32, sw: i32, top: i32, base: f32| {
+        c.poly(
+            &[
+                ((cx - sw) as f32, (top + 3) as f32),
+                ((cx - sw + 3) as f32, top as f32),
+                ((cx + sw - 3) as f32, top as f32),
+                ((cx + sw) as f32, (top + 3) as f32),
+                ((cx + sw - 3) as f32, by as f32),
+                ((cx - sw + 3) as f32, by as f32),
+            ],
+            |x, y| {
+                let lit = (x - cx) as f32 / sw as f32 * 0.28;
+                Some(sk.dither(base + lit - (y - top) as f32 * 0.004, x, y))
+            },
+        );
+        c.rect(cx, top + 4, 1, by - top - 6, sk.tone(1));
+        c.rect(cx + sw - 3, top + 2, 1, by - top - 6, 0xFFD8A0);
+    };
+    let (mx, wx) = (226, 264);
+
+    // Man: broad back, short dark hair, a sliver of cheek to the sun.
+    let mt = by - 25 + breath;
+    back(c, mx, 12, mt, 0.5);
+    c.rect(mx - 3, mt - 3, 6, 4, sk.tone(2));
+    c.disc(mx as f32, (mt - 8) as f32, 6.5, sk.tone(2));
+    c.ellipse(mx as f32 - 0.5, (mt - 10) as f32, 7.0, 5.5, |_, _| Some(0x3A2418));
+    c.rect(mx + 6, mt - 7, 1, 3, 0xFFD8A0);
+    // Teal trunks over the hips.
+    c.rect(mx - 12, by - 6, 25, 8, 0x1F9FA8);
+    c.rect(mx - 12, by - 6, 25, 1, 0x57D0D0);
+    c.rect(mx, by - 5, 1, 7, 0x137078);
+    // Arms: the near one reaches behind her back.
+    c.line(mx - 11, mt + 4, mx - 14, by - 6, sk.tone(2), 3);
+    c.line(mx + 11, mt + 4, mx + 18, by - 12, sk.tone(3), 3);
+
+    // Woman: slimmer back, long fair hair down it, a coral bikini.
+    let wt = by - 23 + breath;
+    back(c, wx, 10, wt, 0.6);
+    c.rect(wx - 2, wt - 3, 5, 4, sk.tone(3));
+    c.disc(wx as f32, (wt - 8) as f32, 6.0, sk.tone(3));
+    c.ellipse(wx as f32 - 0.5, (wt - 8) as f32, 7.0, 6.5, |_, _| Some(0xC88A3C));
+    for k in 0..12 {
         let sway = (wave(frame, 2.0, k as f32 * 0.05) * 1.0).round() as i32;
-        c.put(wx - 2 + sway, by - 24 + breath + k * 2, 0xC88A3C);
-        c.put(wx - 3 + sway, by - 23 + breath + k * 2, 0xE0A850);
+        c.rect(wx - 6 + sway, wt - 5 + k * 2, 12, 2, if k % 3 == 0 { 0xE0A850 } else { 0xC88A3C });
     }
-    c.put(wx + 12, by - 28 + breath, 0x14141A);
-    // Hands held between them.
-    c.rect(mx + 28, by - 4, 6, 2, sk.tone(3));
+    c.rect(wx + 5, wt - 11, 2, 4, 0xFFD8A0);
+    c.rect(wx - 10, wt + 8, 20, 2, 0xFF6A5A);
+    c.line(wx - 7, wt + 4, wx - 4, wt + 8, 0xFF6A5A, 1);
+    c.line(wx + 7, wt + 4, wx + 4, wt + 8, 0xFF6A5A, 1);
+    c.rect(wx - 10, by - 5, 21, 7, 0xFF6A5A);
+    c.rect(wx - 10, by - 5, 21, 1, 0xFFA090);
+    c.line(wx - 9, wt + 4, wx - 12, by - 3, sk.tone(3), 3);
+    c.line(wx + 9, wt + 4, wx + 12, by - 4, sk.tone(4), 3);
+    // His hand rests on the towel behind them.
+    c.rect(mx + 14, by - 5, 6, 3, sk.tone(3));
 }
 
 fn umbrella(c: &mut Canvas) {
