@@ -2462,8 +2462,10 @@ final class AppModel: ObservableObject {
             // If the active combination just emptied the list, try to
             // FORMULATE a route with those options considered (combined
             // request-level preferences + more alternates).
-            if filteredChoices.isEmpty, mode == .choosing, let ep = lastPlanEndpoints {
-                Task { await formulateConstrainedRoute(ep) }
+            if filteredChoices.count < Self.legalRoutesWanted, mode == .choosing,
+                let ep = lastPlanEndpoints
+            {
+                Task { await fillToLegalRoutes(ep) }
             }
         }
         ensureHighlightValid()
@@ -2515,8 +2517,10 @@ final class AppModel: ObservableObject {
             self.ensureHighlightValid()
             // Only when the limits have emptied the list: otherwise the
             // driver still has roads that fit and a replan would just churn.
-            guard self.filteredChoices.isEmpty, let ep = self.lastPlanEndpoints else { return }
-            await self.formulateConstrainedRoute(ep)
+            guard self.filteredChoices.count < Self.legalRoutesWanted,
+                let ep = self.lastPlanEndpoints
+            else { return }
+            await self.fillToLegalRoutes(ep)
         }
     }
     private var limitReplanTask: Task<Void, Never>?
@@ -2598,6 +2602,57 @@ final class AppModel: ObservableObject {
         // Through the tracked task, cancelling the previous loop: an
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
+        restartRiskHydration()
+    }
+
+    /// Owner 2026-11-13: at least this many legal roads after the filters.
+    static let legalRoutesWanted = 3
+
+    /// Whether each road passes the driver's limits and No highways.
+    private func legalJudge() -> ([PlannedRoute]) -> [Bool] {
+        let limits = judgingLimits
+        let avoid = routeFilters.contains(.noHighways)
+        return { RouteVariety.legal($0, limits: limits, avoidHighways: avoid) }
+    }
+
+    private var lastDetourTopUp: (key: String, at: Date)?
+
+    /// Fewer than three roads pass the filters: ask the router again with the
+    /// filters in mind, then add detours through a point beside the middle of
+    /// the trip until three pass or the search is spent.
+    private func fillToLegalRoutes(
+        _ ep: (
+            from: CLLocationCoordinate2D, fromName: String,
+            to: CLLocationCoordinate2D, toName: String
+        )
+    ) async {
+        await formulateConstrainedRoute(ep)
+        guard !walkingMode, mode == .choosing,
+            filteredChoices.count < Self.legalRoutesWanted
+        else { return }
+        let limits = judgingLimits
+        let key =
+            Self.routerAskKey(ep.from, ep.to, tollFree: routeFilters.contains(.noTolls))
+            + "|\(routeFilters.map(\.rawValue).sorted())|\(limits.vehicleHeightMeters)|\(limits.maxGradePercent)|\(limits.rigWeightLbs ?? 0)"
+        if let last = lastDetourTopUp, last.key == key, Date().timeIntervalSince(last.at) < 300 { return }
+        lastDetourTopUp = (key, Date())
+        routeSearchesInFlight += 1
+        defer { routeSearchesInFlight -= 1 }
+        let walking = walkingMode
+        let more = await router.addDetours(
+            to: routeChoices, from: ep.from, fromName: ep.fromName, to: ep.to,
+            toName: ep.toName, legal: legalJudge())
+        let known = Set(routeChoices.map(\.id))
+        let planned = RouteService.applyPersonalPace(
+            more.routes.filter { !known.contains($0.id) }, multiplier: DrivingProfileStore.shared.etaMultiplier)
+        let fresh = planned.filter { candidate in
+            !routeChoices.contains {
+                abs($0.eta - candidate.eta) < 45
+                    && abs($0.distanceMeters - candidate.distanceMeters) < 400
+            }
+        }
+        guard !fresh.isEmpty, mode == .choosing, stillThePlan(ep, walking: walking) else { return }
+        routeChoices.append(contentsOf: fresh)
         restartRiskHydration()
     }
 
@@ -2717,7 +2772,8 @@ final class AppModel: ObservableObject {
         if !walking {
             lastRouterAsk = (Self.routerAskKey(from, to, tollFree: routeFilters.contains(.noTolls)), Date())
             let more = await router.addDetours(
-                to: routes, from: from, fromName: fromName, to: to, toName: toName)
+                to: routes, from: from, fromName: fromName, to: to, toName: toName,
+                legal: legalJudge())
             routes = more.routes
             varietyNotice = more.notice
             try superseded()
@@ -5538,6 +5594,15 @@ final class AppModel: ObservableObject {
         favorites.favorites.first(where: { $0.symbol == .home })?.coordinate
     }
 
+    /// At Home, or at the place the last trip ended at when that place has no
+    /// business or point of interest (a long stay there counts too).
+    private func isAtChargeStay(_ here: CLLocationCoordinate2D?) -> Bool {
+        if isAtHome(here) { return true }
+        guard let here, let stay = ChargeAskStore.shared.stayCoordinate else { return false }
+        let at = CLLocationCoordinate2D(latitude: stay.latitude, longitude: stay.longitude)
+        return POIRanking.meters(here, at) <= ChargeAsk.homeRadiusMeters
+    }
+
     private func isAtHome(_ here: CLLocationCoordinate2D?) -> Bool {
         guard let here, let home = homeCoordinate else { return false }
         return POIRanking.meters(here, home) <= ChargeAsk.homeRadiusMeters
@@ -5548,18 +5613,29 @@ final class AppModel: ObservableObject {
     func askChargeIfDue() {
         let store = ChargeAskStore.shared
         let here = location.coordinate
-        guard isAtHome(here) else { return }
+        guard isAtChargeStay(here) else {
+            store.leftHome()
+            return
+        }
         let now = Date()
         let fresh = smartcar.fuelReading.map { now.timeIntervalSince($0.at) < 900 } ?? false
         let readable = fresh || vehicle.telemetry().fuelFraction != nil
         let dwell = ChargeAsk.dwell(arrivedHomeAt: store.arrivedHomeAt, now: now, atHomeNow: true)
         if ChargeAsk.shouldAsk(
             isElectric: vehicle.profile?.fuelType == .electric, chargeReadable: readable,
-            homeDwellSeconds: dwell, alreadyAsked: store.asked)
+            homeDwellSeconds: dwell, alreadyAsked: store.asked), store.stayCounts
         {
             chargePrompt = true
         }
         store.leftHome()
+    }
+
+    /// Looks for a business or point of interest within 100 m of where the
+    /// trip ended; a failed search leaves the stay counting.
+    private func checkStayForPOI(_ here: CLLocationCoordinate2D) async {
+        let request = MKLocalPointsOfInterestRequest(center: here, radius: 100)
+        guard let reply = try? await MKLocalSearch(request: request).start() else { return }
+        ChargeAskStore.shared.setStayHasPOI(!reply.mapItems.isEmpty)
     }
 
     /// A trip ended: at Home the stay starts; anywhere else it is over.
@@ -5567,6 +5643,9 @@ final class AppModel: ObservableObject {
         let store = ChargeAskStore.shared
         if isAtHome(location.coordinate) {
             store.arrivedHome(at: Date())
+        } else if let here = location.coordinate {
+            store.arrivedElsewhere(at: Date(), latitude: here.latitude, longitude: here.longitude)
+            Task { [weak self] in await self?.checkStayForPOI(here) }
         } else {
             store.leftHome()
         }

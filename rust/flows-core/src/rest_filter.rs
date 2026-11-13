@@ -62,6 +62,7 @@ fn is_truck_stop(name: &str, tags: &str) -> bool {
     let joined = w.join(" ");
     w.iter().any(|x| matches!(x.as_str(), "pilot" | "loves" | "petro" | "ta"))
         || joined.contains("flying j")
+        || joined.contains("buc ee")
         || joined.contains("travelcenters")
         || joined.contains("travel centers of america")
 }
@@ -128,6 +129,11 @@ pub fn classify(name: &str, tags: &str) -> [f64; 3] {
         }
         _ => {}
     }
+    // The rest list also takes the big travel centers (Love's, Buc-ee's):
+    // free restrooms and room to stop and stretch.
+    if tag(tags, "fee") != Some("yes") && is_truck_stop(name, tags) {
+        return [1.0, KIND_SERVICES, chain_note(&lower)];
+    }
     if tag(tags, "fee") == Some("yes") || tag(tags, "amenity") == Some("fuel") {
         return drop;
     }
@@ -142,7 +148,8 @@ pub fn classify(name: &str, tags: &str) -> [f64; 3] {
         _ => {}
     }
     if amenity == Some("toilets") {
-        return [1.0, KIND_TOILETS, NOTE_NONE];
+        let open = !matches!(tag(tags, "access"), Some("private" | "no" | "customers"));
+        return [if open { 1.0 } else { 0.0 }, KIND_TOILETS, NOTE_NONE];
     }
     if amenity == Some("parking") {
         let hgv = matches!(tag(tags, "hgv"), Some("yes" | "designated"));

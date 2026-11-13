@@ -92,8 +92,7 @@ enum TrafficAhead {
         n == 11 || n == 18 || String(n).hasPrefix("8") ? "an" : "a"
     }
 
-    /// The notice, in the plan's words (D3). The jam's start and speed are
-    /// estimates, so each figure says "about".
+    /// The notice, in the plan's words (D3). The owner's wording has no "about".
     static func prompt(
         mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double
     ) -> TrafficAheadPrompt {
@@ -102,8 +101,8 @@ enum TrafficAhead {
         let toJam = max(1, Int(toJamMinutes.rounded()))
         let speed = max(1, Int(mph.rounded()))
         let text =
-            "Traffic up ahead, expect to slow down in about \(toJam) minute\(toJam == 1 ? "" : "s") "
-            + "to about \(speed) miles per hour and about \(article(for: delay)) \(delay) minute delay. "
+            "Traffic up ahead, expect to slow down in \(toJam) minute\(toJam == 1 ? "" : "s") "
+            + "to \(speed) miles per hour and \(article(for: delay)) \(delay) minute delay. "
             + "If a faster route appears, I will automatically re-route you to it."
         return TrafficAheadPrompt(
             text: text, jamMph: mph, delayMinutes: delay, clearMinutes: clear)

@@ -38,6 +38,9 @@ struct AlongPlace: Identifiable, Equatable, Sendable {
     var website: URL? = nil
     /// MapKit's own category word for the place, when it gave one.
     var categoryRaw: String? = nil
+    /// A public roadside toilet (the blue toilet icon); false for every other
+    /// stop, rest areas and travel centers included.
+    var isPublicToilet: Bool = false
 
     static func == (a: AlongPlace, b: AlongPlace) -> Bool { a.id == b.id }
 }
@@ -202,7 +205,8 @@ enum PlacesAlongRoute {
                     id: p.id, name: p.name, coordinate: p.coordinate,
                     milesFromRoute: p.milesFromRoute, milesAlong: p.milesAlong,
                     detail: p.detail, warning: RoadSide.unclearNote, icon: p.icon, facing: facing,
-                    website: p.website, categoryRaw: p.categoryRaw)
+                    website: p.website, categoryRaw: p.categoryRaw,
+                    isPublicToilet: p.isPublicToilet)
             }
         }
         switch kind {
@@ -285,6 +289,7 @@ enum PlacesAlongRoute {
         var facing: String? = nil
         var website: URL? = nil
         var categoryRaw: String? = nil
+        var isPublicToilet: Bool = false
     }
 
     // MARK: - The road
@@ -344,7 +349,8 @@ enum PlacesAlongRoute {
                     coordinate: CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude),
                     milesFromRoute: answer[i + 1], milesAlong: answer[i + 2],
                     detail: c.detail, warning: c.warning, icon: c.icon, facing: c.facing,
-                    website: c.website, categoryRaw: c.categoryRaw))
+                    website: c.website, categoryRaw: c.categoryRaw,
+                    isPublicToilet: c.isPublicToilet))
         }
         return out
     }
@@ -520,7 +526,7 @@ enum PlacesAlongRoute {
     private static let truckStopTable = ShowerAvailability.LocationTable.loadBundled()
 
     /// Name pattern of the chains that run truck stops with showers and parking.
-    private static let truckStopNames = "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel"
+    private static let truckStopNames = "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel|Buc-ee"
 
     /// The kind's word for the filter in rest_filter.rs.
     private static func wantTag(_ kind: PlaceKind) -> String? {
@@ -560,6 +566,10 @@ enum PlacesAlongRoute {
             body =
                 "nwr[\"highway\"=\"rest_area\"]\(around);nwr[\"highway\"=\"services\"]\(around);"
                 + "nwr[\"amenity\"=\"toilets\"]\(around);"
+                // Travel centers with public restrooms (Love's, Buc-ee's) and free
+                // truck parking where a rig or a family can stop and stretch.
+                + stops
+                + "nwr[\"amenity\"=\"parking\"][\"hgv\"~\"yes|designated\"][\"fee\"!=\"yes\"]\(around);"
         case .weighStations:
             body = "nwr[\"amenity\"=\"weighbridge\"]\(around);nwr[\"highway\"=\"weigh_station\"]\(around);"
         default:
@@ -705,7 +715,7 @@ enum PlacesAlongRoute {
                 default:
                     switch restKind {
                     case 1: (icon, fallback) = (.store, "Service plaza")
-                    case 2: (icon, fallback) = (.restroom, "Restrooms")
+                    case 2: (icon, fallback) = (.restroom, "Public restroom")
                     default: (icon, fallback) = (.restroom, "Rest area")
                     }
                 }
@@ -721,7 +731,7 @@ enum PlacesAlongRoute {
                 Candidate(
                     name: row.name.isEmpty ? fallback : row.name,
                     latitude: row.lat, longitude: row.lon,
-                    detail: row.detail, warning: warning, icon: icon, facing: row.facing))
+                    detail: row.detail, warning: warning, icon: icon, facing: row.facing, isPublicToilet: restKind == 2 && kind == .rest))
         }
         return out
     }

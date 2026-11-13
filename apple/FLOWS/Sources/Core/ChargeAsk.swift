@@ -44,6 +44,11 @@ final class ChargeAskStore {
     private struct Saved: Codable {
         var arrivedHomeAt: Double?
         var askedForArrival: Double?
+        /// Where the stay is when it is not Home, and whether a business or
+        /// point of interest was found there (nil: not known yet).
+        var stayLat: Double?
+        var stayLon: Double?
+        var stayHasPOI: Bool?
     }
 
     private let url: URL
@@ -72,6 +77,35 @@ final class ChargeAskStore {
         saved.askedForArrival = nil
         persist()
     }
+
+    /// The car came to rest somewhere that is not Home. Whether a business or
+    /// point of interest is there is filled in by `setStayHasPOI`; until then
+    /// the stay counts (failing toward asking is fine).
+    func arrivedElsewhere(at date: Date, latitude: Double, longitude: Double) {
+        guard saved.arrivedHomeAt == nil else { return }
+        saved.arrivedHomeAt = date.timeIntervalSince1970
+        saved.askedForArrival = nil
+        saved.stayLat = latitude
+        saved.stayLon = longitude
+        saved.stayHasPOI = nil
+        persist()
+    }
+
+    func setStayHasPOI(_ has: Bool) {
+        guard saved.stayLat != nil else { return }
+        saved.stayHasPOI = has
+        persist()
+    }
+
+    /// The stay place when it is not Home.
+    var stayCoordinate: (latitude: Double, longitude: Double)? {
+        guard let la = saved.stayLat, let lo = saved.stayLon else { return nil }
+        return (la, lo)
+    }
+
+    /// A Home stay always counts; another place counts when no business or
+    /// point of interest was found at it (or that is not known).
+    var stayCounts: Bool { saved.stayLat == nil || saved.stayHasPOI != true }
 
     /// The car left Home; the next stay starts fresh.
     func leftHome() {

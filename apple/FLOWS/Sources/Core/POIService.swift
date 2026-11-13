@@ -341,8 +341,17 @@ final class POIService: ObservableObject {
             // plaza" depending on the state — search all three.
             // (Trucker parking/scales have their own buttons — mixing
             // "truck parking" here surfaced CAT Scales as rest areas.)
+            // Owner 2026-11-13: official State rest areas, public roadside
+            // restrooms, and known public places where an RV, a truck or a
+            // family can stop and stretch (restrooms and/or overnight
+            // parking); Buc-ee's and Love's are examples. No Amtrak, no
+            // paid parking.
             await search(
-                kind, queries: ["rest area", "welcome center", "service plaza"],
+                kind,
+                queries: [
+                    "rest area", "welcome center", "service plaza", "public restroom",
+                    "Buc-ee's", "Love's Travel Stop",
+                ],
                 aheadOf: position)
         case .hotel:
             // Plain lodging queries — the category filter guarantees hotels;

@@ -175,16 +175,21 @@ extension RouteService {
     /// answer carries one plain sentence when still fewer than three.
     func addDetours(
         to pool: [PlannedRoute], from: CLLocationCoordinate2D, fromName: String,
-        to: CLLocationCoordinate2D, toName: String
+        to: CLLocationCoordinate2D, toName: String,
+        legal: (([PlannedRoute]) -> [Bool])? = nil
     ) async -> (routes: [PlannedRoute], notice: String?) {
         var all = pool
         guard let fastest = pool.map(\.eta).min() else { return (pool, nil) }
+        // Roads that pass the driver's filters count, not every road found.
+        func legalCount(_ roads: [PlannedRoute]) -> Int {
+            legal.map { $0(roads).filter { $0 }.count } ?? roads.count
+        }
         var seen = Set(all.map { Self.dedupeKey($0.route) + "|\($0.tails.count)" })
         var extra = 0
         var dry = 0
         var attempt = 0
         let began = Date()
-        var step = RouteVariety.next(legalCount: all.count, extraUsed: 0, flavoursLeft: 0, dryStreak: 0)
+        var step = RouteVariety.next(legalCount: legalCount(all), extraUsed: 0, flavoursLeft: 0, dryStreak: 0)
         while step == .detour {
             if Date().timeIntervalSince(began) >= Self.detourBudgetSeconds {
                 step = .budgetSpent
@@ -207,7 +212,7 @@ extension RouteService {
                 dry += 1
             }
             step = RouteVariety.next(
-                legalCount: all.count, extraUsed: extra, flavoursLeft: 0, dryStreak: dry)
+                legalCount: legalCount(all), extraUsed: extra, flavoursLeft: 0, dryStreak: dry)
         }
         FlowsDiag.log(.info, "plan", "detours: \(all.count - pool.count) added, \(extra) asked")
         let notice = RouteVariety.reason(shown: all.count, step: step)

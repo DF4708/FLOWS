@@ -41,8 +41,9 @@ fn sentence_ends(text: &str) -> Vec<usize> {
 }
 
 /// The first two to four whole sentences that fit in `max` characters. When
-/// even the first sentence is too long it is cut at a word and closed with an
-/// ellipsis. Empty text gives `-` (never an empty string across the bridge).
+/// even the first sentence is too long it is still kept whole (the cut always
+/// ends on a sentence); text with no sentence end is cut at a word and closed
+/// with an ellipsis. Empty text gives `-` (never an empty string across the bridge).
 #[must_use]
 pub fn trim(text: &str, max: usize) -> String {
     let text = text.trim();
@@ -59,7 +60,9 @@ pub fn trim(text: &str, max: usize) -> String {
     }
     let end = if take == 0 { text.len() } else { ends[take - 1] };
     let piece = text[..end].trim();
-    if piece.chars().count() <= max {
+    // Owner rule: the cut ends on a whole sentence, so a long first sentence
+    // is kept whole. Only text with no sentence end at all is cut at a word.
+    if piece.chars().count() <= max || take >= 1 {
         return piece.to_string();
     }
     let cut: String = piece.chars().take(max.saturating_sub(1)).collect();
