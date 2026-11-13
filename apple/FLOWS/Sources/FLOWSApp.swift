@@ -3330,6 +3330,21 @@ final class AppModel: ObservableObject {
         Task { await GooglePlacesLink.shared.setKey(gKey) }
         Task { await self.smartcar.refreshData() }  // reconnects silently if tokens exist
         Self.shared = self
+        // "Hey Flows, play ...": the words after the phrase are a music ask,
+        // nothing else; said alone, FLOWS asks what to play.
+        WakePhraseListener.shared.onWake = { [weak self] said in
+            guard let self else { return }
+            let ask = said.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !ask.isEmpty {
+                self.playMusicAsk(ask)
+                return
+            }
+            VoiceAnnouncer.shared.announce("What do you want to hear?")
+            VoiceReply.shared.listenForDictation { [weak self] heard in
+                guard let heard, !heard.isEmpty else { return }
+                self?.playMusicAsk(heard)
+            }
+        }
     }
 
     /// Seamless towing auto-detect: poll the telemetry ladder each GPS tick;

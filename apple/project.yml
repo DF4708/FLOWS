@@ -99,11 +99,16 @@ targets:
         NSAppleMusicUsageDescription: >-
           FLOWS plays and controls your Apple Music while you drive, on the
           phone and in CarPlay.
+        INAlternativeAppNames:
+          - INAlternativeAppName: Flow
+            INAlternativeAppNamePronunciation: flow
         NSMicrophoneUsageDescription: >-
           When FLOWS asks a question out loud — a crash check-in, or a
           faster-route offer — it listens briefly for your spoken yes-or-no
           reply; the mic buttons listen for what to play (a music ask, a
-          radio station). Nothing records outside those short moments.
+          radio station). If you turn on "Hey Flows" in Settings, it also
+          listens for those words, only while FLOWS is open and only on this
+          iPhone. Nothing records outside those moments.
         NSSpeechRecognitionUsageDescription: >-
           Understands short spoken answers ("yes", "no", "I'm okay") and
           asks ("classic country", "the weather radio") to crash check-ins,
@@ -261,7 +266,7 @@ targets:
         NSMicrophoneUsageDescription: >-
           Hears your spoken answer after a crash check-in or a route offer,
           and your music and radio asks — only while FLOWS is listening for
-          one, never in the background.
+          one, and only while FLOWS is open.
         CFBundleURLTypes:
           - CFBundleURLName: com.flows.app.mac
             CFBundleURLSchemes:

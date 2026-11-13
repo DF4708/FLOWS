@@ -126,6 +126,22 @@ enum Onboarding {
             UserDefaults.standard.set(on, forKey: key)
         }
         guard let model = AppModel.shared else { return }
+        // The model reads these keys once, at launch: set each matching
+        // property too, so the screens change at once. A key the model does
+        // not own stays in the preferences only.
+        for (key, on) in answers.switches {
+            switch key {
+            case "flows.notifyImminent": model.notifyImminent = on
+            case "flows.notifyEscalation": model.notifyEscalation = on
+            case "flows.notifyTraffic": model.notifyTraffic = on
+            case "flows.notifyFuel": model.notifyFuel = on
+            case "flows.radioAutoSwitch": model.radioAutoSwitch = on
+            case "flows.refuelCheckIns": model.refuelCheckInsEnabled = on
+            case "flows.mealTimingOn": model.mealTimingOn = on
+            case "flows.tripNeedsEnabled": model.tripNeedsEnabled = on
+            default: break
+            }
+        }
         model.truckerUI = answers.truckerMode
         model.speakTurns = answers.voiceTurnByTurn
         if let music = answers.music {
