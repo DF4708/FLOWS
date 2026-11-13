@@ -21,7 +21,9 @@ use super::Picks;
 use super::vehicles::{self, Kind, Style};
 
 const HORIZON: i32 = 126;
-const SHORE: i32 = 166;
+const SHORE: i32 = 146;
+/// Where the beach ends and the rock face of the cliff begins.
+const CLIFF_TOP: i32 = 162;
 const SUN: (f32, f32) = (300.0, 126.0);
 const ROAD_TOP: i32 = 200;
 const ROAD_BOTTOM: i32 = 244;
@@ -49,7 +51,8 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     let seed = c.seed;
     sunset_sky(c, HORIZON, SUN);
     sea(c, HORIZON, SHORE, SUN.0);
-    sand(c, SHORE + 2, 196);
+    sand(c, SHORE + 2, CLIFF_TOP + 6);
+    cliff_face(c, seed);
 
     // The grass strip under the rail, between the beach and the road.
     let g = grass();
@@ -94,6 +97,36 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     CAR_ROW
 }
 
+/// The rock face the road's edge drops down: ragged at the top where it
+/// meets the beach, layered strata, lit warm from the sun's side, dark in the
+/// cracks and under the rail, with scrub clinging to the lip.
+fn cliff_face(c: &mut Canvas, seed: u32) {
+    let rock = Ramp::new(&[0x241A2A, 0x3E2C3A, 0x62444C, 0x8C6060, 0xB88070, 0xDCA088]);
+    for x in 0..W {
+        let top = CLIFF_TOP + ((fbm(x as f32 / 11.0, 3.5, seed ^ 0xE1, 3) - 0.5) * 9.0) as i32;
+        for y in top..190 {
+            let f = (y - top) as f32 / (190 - top).max(1) as f32;
+            let strata = ((y as f32 * 0.55 + fbm(x as f32 / 30.0, y as f32 / 4.0, seed ^ 0xE2, 2) * 5.0).sin()) * 0.12;
+            let crack = fbm(x as f32 / 2.2, y as f32 / 14.0, seed ^ 0xE3, 3) - 0.5;
+            let sun = (x as f32 / W as f32) * 0.16;
+            let t = 0.62 - f * 0.42 + strata + crack * 0.42 + sun;
+            c.put(x, y, rock.dither(t, x, y));
+        }
+        // The shadow the lip throws on the sand, and a sunlit edge on the rock.
+        for d in 1..=3 {
+            c.tint(x, top - d, 0x1C1030, 0.34 - d as f32 * 0.09);
+        }
+        c.put(x, top, rock.tone(5));
+        // Scrub on the lip.
+        if hash01(x, 9, seed ^ 0xE4) > 0.8 {
+            let h = 2 + (hash01(x, 10, seed ^ 0xE5) * 3.0) as i32;
+            for k in 1..=h {
+                c.put(x, top - k, grass().pick(0.35 + k as f32 / h as f32 * 0.4));
+            }
+        }
+    }
+}
+
 /// The moving layer, drawn over `base` for one frame of the loop.
 pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     let seed = c.seed;
@@ -102,9 +135,9 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     waves(c, frame, HORIZON, SHORE, SUN.0);
 
     // Palms on the beach, swaying.
-    palm(c, 62.0, 188.0, 58.0, 9.0, frame, 1);
-    palm(c, 122.0, 190.0, 42.0, -7.0, frame, 2);
-    palm(c, 404.0, 189.0, 54.0, -11.0, frame, 3);
+    palm(c, 62.0, 163.0, 40.0, 8.0, frame, 1);
+    palm(c, 122.0, 164.0, 30.0, -6.0, frame, 2);
+    palm(c, 404.0, 163.0, 38.0, -9.0, frame, 3);
 
     // Grass and wildflowers under the rail, sliding at the rail's speed.
     strip(c, (u * POST_SLIDE) as i32, seed);
@@ -226,8 +259,8 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     let pulse = beat(frame);
     let bob = wave(frame, 5.0, 0.0).round() as i32;
 
-    // Seat backs: cream leather with a red edge, the front one and the rear one.
-    for (sx, h) in [(cx - 22, 20), (cx - 58, 17)] {
+    // Seat backs: cream leather with a red edge, a low front bench and a low rear bench.
+    for (sx, h) in [(cx - 31, 11), (cx - 62, 9)] {
         c.fill(sx, belt - h, 8, h, |px, py| {
             let k = (px - sx) as f32 / 8.0 + (py - (belt - h)) as f32 * 0.004;
             Ramp::new(&[0x8A7E66, 0xC8BC9E, 0xE8DCC0, 0xFFF4DA]).dither(0.78 - k * 0.5, px, py)
@@ -237,7 +270,7 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     }
 
     // The woman, further back, hair flying.
-    let wx = cx - 40;
+    let wx = cx - 19;
     c.poly(
         &[
             ((wx - 8) as f32, belt as f32),
@@ -267,7 +300,7 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     c.put(hx + 5, hy + 2, skin.tone(1));
     c.put(hx + 2, hy + 3, 0xD04058);
     c.put(hx + 3, hy + 3, 0xD04058);
-    c.rect(wx - 2, belt - 3, 12, 3, skin.tone(3));
+    c.rect(wx - 2, belt - 3, 9, 3, skin.tone(3));
 
     // The man at the wheel.
     let mx = cx - 4;

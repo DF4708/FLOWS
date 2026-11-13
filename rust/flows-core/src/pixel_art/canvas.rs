@@ -469,6 +469,25 @@ impl Canvas {
         }
     }
 
+    /// Like `glow`, but in a few flat bands with no dithering at all.
+    pub fn glow_solid(&mut self, cx: f32, cy: f32, r: f32, c: Rgb, strength: f32) {
+        let y0 = ((cy - r).floor() as i32).max(0);
+        let y1 = ((cy + r).ceil() as i32).min(H - 1);
+        let x0 = ((cx - r).floor() as i32).max(0);
+        let x1 = ((cx + r).ceil() as i32).min(W - 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt() / r;
+                if d < 1.0 {
+                    let q = ((1.0 - d).powi(2) * strength * 4.0).floor() / 4.0;
+                    if q > 0.0 {
+                        self.tint(x, y, c, q.min(1.0));
+                    }
+                }
+            }
+        }
+    }
+
     /// Darkens the pixels of a mask toward `c` by `a` (cast shadows).
     pub fn shadow(&mut self, m: &Mask, c: Rgb, a: f32) {
         for y in m.y0.max(0)..(m.y0 + m.h).min(H) {

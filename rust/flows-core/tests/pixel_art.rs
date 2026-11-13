@@ -299,7 +299,7 @@ fn the_cliff_road_lines_are_white() {
 fn dump_loop_frames_for_a_look() {
     let Ok(dir) = std::env::var("PIXEL_DUMP") else { return };
     for (name, s) in [("cliff", CLIFF_ROAD), ("beach", BEACH), ("garage", GARAGE), ("cottage", COTTAGE)] {
-        for f in [0u32, 15] {
+        for f in [0u32, 10, 15, 20] {
             let out = render_frame(s, 1, &picks(-1, -1, -1, 0), f);
             std::fs::write(format!("{dir}/{name}_f{f}.png"), png(&out[..N])).unwrap();
         }

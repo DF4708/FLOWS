@@ -98,8 +98,8 @@ fn layout(kind: Kind) -> Layout {
             // A 1950s open convertible: long low shell, tail fin, a thin raked
             // windshield and an open cockpit between the rear deck and the cowl.
             body: vec![vec![
-                (-80.0, -12.0), (-83.0, -24.0), (-82.0, -37.0), (-77.0, -42.0), (-72.0, -41.0),
-                (-66.0, -36.0), (-58.0, -34.0), (20.0, -34.0), (26.0, -36.0), (44.0, -38.0),
+                (-80.0, -12.0), (-83.0, -24.0), (-83.0, -40.0), (-82.0, -47.0), (-70.0, -41.0),
+                (-58.0, -34.0), (20.0, -34.0), (26.0, -36.0), (44.0, -38.0),
                 (66.0, -36.0), (78.0, -30.0), (81.0, -22.0), (79.0, -12.0),
             ]],
             glass: vec![vec![(24.0, -37.0), (13.0, -51.0), (17.0, -51.0), (29.0, -37.0)]],
@@ -420,7 +420,7 @@ pub fn draw(
         st.glass_low,
         mix(st.glass_low, 0xFFFFFF, 0.35),
     ]);
-    for gp in &glass_polys {
+    for gp in glass_polys.iter().filter(|_| kind != Kind::Car) {
         let gm = mask_of(std::slice::from_ref(gp));
         c.paint(&gm, |x, y, gm| {
             let f = (y as f32 - gy0) / (gy1 - gy0).max(1.0);
@@ -452,10 +452,12 @@ pub fn draw(
         c.rect(x, y, 9, 2, chrome.tone(2));
         c.rect(x, y, 9, 1, chrome.tone(5));
     }
-    // Side mirror.
+    // Side mirror (the Bel Air has none drawn).
     let (mx, my) = ((cxf + lay.mirror.0) as i32, (gy + lay.mirror.1) as i32);
-    c.rect(mx, my, 6, 4, shade(st.body, 0.55));
-    c.rect(mx + 1, my, 4, 1, chrome.tone(4));
+    if kind != Kind::Car {
+        c.rect(mx, my, 6, 4, shade(st.body, 0.55));
+        c.rect(mx + 1, my, 4, 1, chrome.tone(4));
+    }
 
     // Bumpers, grille and trim.
     for (x0, w) in [(lay.nose - 9.0, 11.0), (lay.tail - 2.0, 11.0)] {
@@ -467,7 +469,12 @@ pub fn draw(
     }
     let nx = (cxf + lay.nose - 8.0) as i32;
     for k in 0..4 {
-        c.rect(nx, (gy - 38.0) as i32 + k * 4, 6, 1, 0x0B0B10);
+        if kind != Kind::Car {
+            c.rect(nx, (gy - 38.0) as i32 + k * 4, 6, 1, 0x0B0B10);
+        }
+    }
+    if kind == Kind::Car {
+        bel_air_trim(c, cxf, gy, st, &chrome);
     }
 
     if kind == Kind::Semi {
@@ -476,6 +483,9 @@ pub fn draw(
     // Wheels.
     for &(wx, r) in &lay.wheels {
         wheel(c, cxf + wx, gy - r, r, &tyre, &chrome, st, extras & 4 != 0, if kind == Kind::Motorcycle { 0.74 } else { 0.62 }, if kind == Kind::Motorcycle { 10 } else { 5 });
+        if kind == Kind::Car {
+            whitewall(c, cxf + wx, gy - r, r, 0.62);
+        }
     }
 
     // Lamps.
@@ -891,4 +901,44 @@ fn motorcycle(c: &mut Canvas, lay: &Layout, cx: i32, ground: i32, st: &Style, ex
         bottom: ground,
         port: (cx - 10, ground - 48),
     }
+}
+
+/// The 1950s Chevrolet Bel Air's chrome: the side spear that dips between
+/// the wheels, the bullet bumper guards and the wraparound windshield (its
+/// pillar leans forward at the cowl and sweeps back to a short header).
+fn bel_air_trim(c: &mut Canvas, cx: f32, gy: f32, st: &Style, chrome: &Ramp) {
+    let ix = |v: f32| (cx + v) as i32;
+    let iy = |v: f32| (gy + v) as i32;
+    // The side spear: along the shoulder, down between the wheels, back up.
+    let spear: [(f32, f32); 6] = [(74.0, -30.0), (40.0, -30.0), (30.0, -23.0), (-28.0, -23.0), (-38.0, -31.0), (-79.0, -31.0)];
+    for w in spear.windows(2) {
+        c.line(ix(w[0].0), iy(w[0].1), ix(w[1].0), iy(w[1].1), chrome.tone(2), 2);
+        c.line(ix(w[0].0), iy(w[0].1) - 1, ix(w[1].0), iy(w[1].1) - 1, chrome.tone(5), 1);
+    }
+    // Bullet guards on the front bumper and a rear one.
+    for bx in [74.0, -78.0] {
+        c.disc(cx + bx, gy - 17.5, 2.4, chrome.tone(4));
+        c.put(ix(bx) - 1, iy(-18.0), chrome.tone(6));
+    }
+    // The windshield: forward-leaning lower pillar, raked upper pillar, header.
+    let sky = mix(st.glass_top, 0xD8EAF8, 0.55);
+    c.line(ix(31.0), iy(-37.0), ix(26.0), iy(-44.0), chrome.tone(3), 2);
+    c.line(ix(26.0), iy(-44.0), ix(14.0), iy(-53.0), chrome.tone(3), 2);
+    c.line(ix(24.0), iy(-43.0), ix(13.0), iy(-52.0), sky, 1);
+    c.line(ix(14.0), iy(-54.0), ix(9.0), iy(-54.0), chrome.tone(5), 1);
+    c.line(ix(15.0), iy(-53.0), ix(10.0), iy(-53.0), chrome.tone(2), 1);
+    c.put(ix(30.0), iy(-38.0), chrome.tone(6));
+}
+
+/// White sidewalls: a cream ring between the rim and the tread.
+fn whitewall(c: &mut Canvas, cx: f32, cy: f32, r: f32, rim_k: f32) {
+    c.ellipse(cx, cy, r * 0.88, r * 0.88, |x, y| {
+        let nx = (x as f32 + 0.5 - cx) / r;
+        let ny = (y as f32 + 0.5 - cy) / r;
+        let rad = (nx * nx + ny * ny).sqrt();
+        if rad < rim_k + 0.1 {
+            return None;
+        }
+        Some(mix(0xF6F2E6, 0xB4AC9E, (ny * 0.5 + 0.5).clamp(0.0, 1.0) * 0.6))
+    });
 }

@@ -39,9 +39,7 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
         let warm = (1.0 - d / 150.0).clamp(0.0, 1.0);
         let wd = ((x as f32 - 266.0).powi(2) + (y as f32 - 90.0).powi(2)).sqrt();
         let cold = (1.0 - wd / 200.0).clamp(0.0, 1.0);
-        let stripe = if x % 16 < 2 { 0.02 } else { 0.0 };
-        let n = fbm(x as f32 / 16.0, y as f32 / 16.0, seed ^ 0x91, 3) - 0.5;
-        wall.dither(0.12 + warm * 0.55 + cold * 0.12 + stripe + n * 0.06, x, y)
+        wall.pick(0.12 + warm * 0.55 + cold * 0.12)
     });
     // Wainscot and a picture rail.
     let wood = Ramp::new(&[0x0C0808, 0x1A100C, 0x2C1E14, 0x443020, 0x5E4630]);
@@ -83,7 +81,6 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     sleeper_head(c);
     desk(c);
     chair(c);
-    cat(c);
 
     // Moonlight: a faint blue slanted patch from the window across the floor
     // and the wall below it, the muntins casting dark bars across it.
@@ -98,10 +95,10 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
             }
         }
     }
-    c.glow(266.0, 90.0, 110.0, 0x6A80D0, 0.22);
+    c.glow_solid(266.0, 90.0, 110.0, 0x6A80D0, 0.22);
     // The lamp: low, yellow-red, over everything near it.
-    c.glow(LAMP.0, LAMP.1, 120.0, 0xFF9A3A, 0.5);
-    c.glow(LAMP.0, LAMP.1, 36.0, 0xFFC060, 0.75);
+    c.glow_solid(LAMP.0, LAMP.1, 120.0, 0xFF9A3A, 0.5);
+    c.glow_solid(LAMP.0, LAMP.1, 36.0, 0xFFC060, 0.75);
     // Dark vignette.
     for y in 0..270 {
         for x in 0..W {
@@ -131,20 +128,20 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     let breath = wave(frame, 1.0, 0.0);
     sleeper(c, 1.5 * breath);
     dog(c, wave(frame, 2.0, 0.0));
-    // The cat's tail swishing.
+    // The cat on the sill, its tail swishing.
+    cat(c);
     let tail = wave(frame, 2.0, 0.0);
-    let (tx0, ty0) = (262, 132);
-    let tx1 = tx0 + 8 + (5.0 * tail) as i32;
-    let ty1 = ty0 + 18;
-    c.line(tx0, ty0, tx0 + 6 + (2.0 * tail) as i32, ty0 + 9, 0x20202C, 3);
-    c.line(tx0 + 6 + (2.0 * tail) as i32, ty0 + 9, tx1, ty1, 0x20202C, 3);
-    c.put(tx1, ty1, 0x3A3A4C);
+    let (tx0, ty0) = (266, 134);
+    let tx1 = tx0 + 6 + (4.0 * tail) as i32;
+    let ty1 = ty0 - 14;
+    c.line(tx0, ty0, tx0 + 5 + (2.0 * tail) as i32, ty0 - 7, 0x07080E, 3);
+    c.line(tx0 + 5 + (2.0 * tail) as i32, ty0 - 7, tx1, ty1, 0x07080E, 3);
 
     woman(c, frame);
     screen(c, frame);
     // The green glow of the screen over the desk and the room.
-    let flick = 0.38 + 0.04 * wave(frame, 5.0, 0.0) + 0.02 * wave(frame, 7.0, 0.3);
-    c.glow(420.0, 156.0, 90.0, GREEN, flick * 0.7);
+    let flick = 0.38 + 0.1 * wave(frame, 5.0, 0.0) + 0.03 * wave(frame, 7.0, 0.3);
+    c.glow_solid(420.0, 156.0, 90.0, GREEN, flick * 0.7);
     let _ = u;
 }
 
@@ -169,7 +166,7 @@ fn window(c: &mut Canvas, x: i32, y: i32) {
         let sy = y + 3 + (hash01(i, 2, seed ^ 0x98) * 44.0) as i32;
         c.put(sx, sy, if i % 4 == 0 { 0xFFFFFF } else { 0x9CB0E0 });
     }
-    c.glow(MOON.0, MOON.1, 48.0, 0xA8C0FF, 0.8);
+    c.glow_solid(MOON.0, MOON.1, 48.0, 0xA8C0FF, 0.8);
     c.disc(MOON.0, MOON.1, 14.0, 0xF4F0E0);
     c.disc(MOON.0 + 3.0, MOON.1 - 3.0, 11.0, 0xFFFFF4);
     c.disc(MOON.0 - 5.0, MOON.1 + 3.0, 3.0, 0xD0CCBC);
@@ -296,8 +293,11 @@ fn sleeper(c: &mut Canvas, lift: f32) {
             c.put(x, y, shade(quilt(x, y + 4, seed), shade_k.clamp(0.4, 1.2)));
         }
     }
-    // His arm over the quilt near the pillow.
-    c.rect(bx + 30, by - 11, 14, 4, 0xA87050);
+    // His arm relaxed: bent up from the shoulder, the hand tucked under his cheek.
+    let l = lift.round() as i32;
+    c.line(bx + 38, by - 13 - l, bx + 31, by - 6 - l, 0x7A4A36, 5);
+    c.line(bx + 38, by - 14 - l, bx + 31, by - 7 - l, 0xA87050, 3);
+    c.disc(bx as f32 + 30.0, by as f32 - 5.0 - l as f32, 3.0, 0xC89070);
 }
 
 /// A dog curled at the foot of the bed, breathing twice a loop.
@@ -375,23 +375,18 @@ fn chair(c: &mut Canvas) {
 }
 
 fn cat(c: &mut Canvas) {
-    // Back to us on the sill, ears up, head turned to the glass.
-    let fur = Ramp::new(&[0x101018, 0x20202C, 0x34344A, 0x505068]);
-    let (x, y) = (252.0, 128.0);
-    c.ellipse(x, y, 10.0, 12.0, |px, py| Some(fur.pick(0.5 - (py as f32 - y) * 0.015 + (px as f32 - x) * 0.012)));
-    c.disc(x, y - 16.0, 7.0, fur.tone(2));
-    c.poly(&[(x - 7.0, y - 18.0), (x - 4.0, y - 28.0), (x - 1.0, y - 20.0)], |_, _| Some(fur.tone(2)));
-    c.poly(&[(x + 1.0, y - 20.0), (x + 4.0, y - 28.0), (x + 7.0, y - 18.0)], |_, _| Some(fur.tone(2)));
-    c.put(x as i32 - 4, y as i32 - 26, 0x8A6070);
-    c.put(x as i32 + 4, y as i32 - 26, 0x8A6070);
-    // Moon rim light down the cat's right side.
-    for k in 0..16 {
-        c.tint(x as i32 + 8, y as i32 - 8 + k, 0x9CB0E8, 0.5);
-    }
-    for k in 0..6 {
-        c.tint(x as i32 + 6, y as i32 - 20 + k, 0x9CB0E8, 0.45);
-    }
-    c.rect(x as i32 - 10, 134, 22, 3, fur.tone(1));
+    // A clear dark silhouette on the sill, back to us, ears up, against the
+    // moon; a thin moon-lit rim on the side that faces it.
+    let ink = 0x07080E;
+    let mut m = Mask::new(240, 78, 40, 62);
+    m.add_ellipse(257.0, 122.0, 11.0, 14.0);
+    m.add_ellipse(257.0, 102.0, 8.0, 8.0);
+    m.add_poly(&[(249.0, 99.0), (250.0, 86.0), (256.0, 96.0)]);
+    m.add_poly(&[(258.0, 96.0), (264.0, 86.0), (265.0, 99.0)]);
+    c.paint(&m, |x, y, m| {
+        let rim = (!m.inside(x + 1, y) || !m.inside(x, y - 1)) && x >= 255;
+        Some(if rim { 0x8CA4E0 } else { ink })
+    });
 }
 
 /// The woman at the desk, side on, her upper half lit green by the screen;
@@ -405,7 +400,7 @@ fn woman(c: &mut Canvas, frame: u32) {
             return col;
         }
         let toward = ((x - 338) as f32 / 26.0).clamp(0.0, 1.0);
-        mix(col, GREEN, (flick * 0.8 * toward * toward).clamp(0.0, 0.3))
+        mix(col, GREEN, ((0.08 + 0.2 * toward) * (flick / 0.34)).clamp(0.0, 0.3))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Legs: thigh forward, shin down.
@@ -502,5 +497,5 @@ fn screen(c: &mut Canvas, frame: u32) {
             c.tint(xx, yy, 0x000000, 0.12);
         }
     }
-    c.glow((sx + sw / 2) as f32, (sy + sh / 2) as f32, 34.0, GREEN, 0.25);
+    c.glow_solid((sx + sw / 2) as f32, (sy + sh / 2) as f32, 34.0, GREEN, 0.25);
 }
