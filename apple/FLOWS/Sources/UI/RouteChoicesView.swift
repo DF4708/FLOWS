@@ -2161,13 +2161,6 @@ struct RouteChoicesView: View {
                 let ctx = makeCardContext()
                 // Lazy: only the cards on screen are built when the window opens (W13).
                 LazyVStack(spacing: 8) {
-                    // Tourist stops on: the attractions along the highlighted
-                    // route, each one tap from being a stop on the way. They
-                    // were pins on the map with no list and no way to add
-                    // them, so the chip seemed to do nothing.
-                    if model.routeFilters.contains(.tourist), !model.walkingMode {
-                        touristList
-                    }
                     // Transit cards scroll WITH the route cards: three open
                     // itineraries stack taller than a phone screen, and
                     // outside the scroll they pushed the route list off the
@@ -2315,82 +2308,6 @@ struct RouteChoicesView: View {
         .padding(8)
         .background(Theme.fill(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    /// The tourist stops along the highlighted route, spread over the whole
-    /// drive (one per stretch, nearest the road first), each with Add.
-    @ViewBuilder
-    private var touristList: some View {
-        // Already spread over the whole drive (POIService's tourist search).
-        let stops = model.poi.activeKind == .tourist ? Array(model.poi.results.prefix(8)) : []
-        VStack(alignment: .leading, spacing: 4) {
-            Label("Tourist stops along this route", systemImage: "star.fill")
-                .scaledFont(.caption, weight: .bold)
-                .foregroundStyle(Theme.riskGreen)
-            if model.poi.isSearching, stops.isEmpty {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Looking along the route…")
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } else if stops.isEmpty {
-                Text(
-                    model.poi.emptyResultMessage
-                        ?? "None found within a short detour of this route."
-                )
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-            }
-            ForEach(stops) { stop in
-                touristRow(stop)
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.riskGreen.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    private func touristRow(_ stop: POIService.RankedPOI) -> some View {
-        let added =
-            model.plannedStop.map {
-                $0.placemark.coordinate.latitude
-                    == stop.item.placemark.coordinate.latitude
-                    && $0.placemark.coordinate.longitude == stop.item.placemark.coordinate.longitude
-            } ?? false
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(stop.item.name ?? "Stop")
-                    .scaledFont(size: 13, weight: .semibold)
-                    .lineLimit(1)
-                Text(
-                    String(
-                        "\((max(stop.aheadMeters, 0) / 1609.344).fixed(0)) mi along · about +\((2 * stop.detourMeters / POIRanking.detourSpeedMps / 60).fixed(0)) min off the route"
-                    )
-                )
-                .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
-            Button(added ? "Added" : "Add") {
-                Task { _ = await model.addToTrip(stop.item) }
-            }
-            .scaledFont(size: 12, weight: .heavy)
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(added ? Theme.riskGreen : Theme.cta)
-            .foregroundStyle(added ? Color.white : Theme.onCTA)
-            .clipShape(Capsule())
-            .disabled(added)
-        }
-        .contentShape(Rectangle())
-        // Tapping the row shows where it is and what it costs to get in.
-        .onTapGesture {
-            model.poi.choose(stop)
-            model.poi.touristDetail = stop
-        }
     }
 
     /// Plan identity for the walk+ride offer: the walking toggle + the plan's
@@ -2543,15 +2460,6 @@ struct RouteChoicesView: View {
                     ))
             }
         }
-        // Tourist filter on → each card counts the attractions within a
-        // worthwhile detour of ITS corridor, so scenic options impact choice.
-        // (model.touristCounts — the same per-route sweep the tourist sort
-        // uses.)
-        if model.routeFilters.contains(.tourist), let near = model.touristCounts[route.id],
-            near > 0
-        {
-            points.append(("\(near) tourist stop\(near == 1 ? "" : "s") along this route", true))
-        }
         if let shortest = choices.map(\.distanceMeters).min(),
             route.distanceMeters <= shortest
         {
@@ -2577,12 +2485,6 @@ struct RouteChoicesView: View {
         }
         if route.planKind == .avoidHighways {
             points.append(("Back roads — slower but steadier", true))
-        }
-        // The same judgment as the Avoid traffic chip: slower in traffic than
-        // the calmest card on the same kind of road. (Traffic is no walk's
-        // concern.)
-        if !route.isWalk, !RouteFilter.avoidTraffic.passes(route, among: choices) {
-            points.append(("More traffic than a similar route right now", false))
         }
         if (route.familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin {
             points.append(("Strong winds — take care in a tall vehicle", false))
