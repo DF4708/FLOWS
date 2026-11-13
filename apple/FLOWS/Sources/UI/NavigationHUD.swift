@@ -181,8 +181,8 @@ struct NavigationHUD: View {
                 if registry.iconFrames.indices.contains(index) {
                     let frame = registry.iconFrames[index]
                     StripIconView(icon: icon, makeRoom: makeRoom)
-                        .position(x: frame.midX, y: frame.midY)
                         .chromeRegion("icon." + icon.id)
+                        .position(x: frame.midX, y: frame.midY)
                 }
             }
         }
