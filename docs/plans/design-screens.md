@@ -238,3 +238,14 @@ Kokoro is held; Apple voices only. B's part is one line. `SettingsSheet` gets a 
 
 ## Calls B needed added in both design files
 All are now in A's section 23 and my section 12. Open items are only the four under "Mismatch" in section 12.
+## As built (Phase 3, B)
+All B items are built. Where the build differs from the plan above:
+- D1 is the four-button fuel question (GasGaugeCard is gone). The rest chip is `RestWindow` and shows for any rest state. `PopupHost` shows one notice at a time, in priority order.
+- Share link is SwiftUI `ShareLink` with `TripShareLink`; printing lives in `PlanSharing.swift`.
+- Lists: the tourist list moved from the route card to Trip Options (`PlaceListView`). Add stop outside driving uses `addToTrip`; `addStop(PlannerPick)` is used only while navigating.
+- P10: with Meal timing off, Food is `FoodSearchBlock` (a name filter plus `CuisineButtons`; cuisine buttons use `poi.chooseFood`). `MealOval.usesDeviceClock` shows "Times use this phone's clock."
+- V6: the Settings picker lists six slots, absent ones marked in the label; picking one opens the help card. S1 "Guided set-up" is a group in Settings.
+- T1 reads `PlanRun.shared.isRunning`; failures still show through `errorMessage`.
+- Sweep: popup events set the real `tooLongPrompt`; `tripOptions` opens the real T1 screen through `PlannerStageModel.openOptions` and resets on exit.
+- Walkthrough page 1 requires terms = Yes; users onboarded who never saw the walkthrough see it once; the Redo row closes Settings.
+- Layout deviations: M/W right stack sits left of the icon strip; left cards stop at the instruments wall while driving; Settings stays an iOS sheet; the VL icon shows only while a limit filter is on; the crash check-in shares the popup band.

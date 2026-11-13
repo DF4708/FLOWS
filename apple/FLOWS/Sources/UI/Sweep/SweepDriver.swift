@@ -220,12 +220,11 @@ import SwiftUI
 
         private struct Step {
             let name: String
-            let run: @MainActor () -> Void
+            let run: () -> Void
         }
 
         private func report(_ line: String) {
-            print("[sweep] \(line)")
-            fflush(stdout)
+            FileHandle.standardOutput.write(Data("[sweep] \(line)\n".utf8))
             FlowsDiag.log(.warn, "sweep", line)
         }
 
