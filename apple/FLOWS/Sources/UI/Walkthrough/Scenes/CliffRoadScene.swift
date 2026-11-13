@@ -44,7 +44,7 @@ struct CliffRoadScene: PixelScene {
             let y = horizon + 1 + row * 2
             let w = 14 - row * 2
             let shift = PixelMotion.swing(p, 1, 2.0, phase: Double(row) * 0.13)
-            f.rect(112 - w / 2 + shift, y, w, 1, c["Y"] ?? 0)
+            f.frect(3 * (112 - w / 2) + shift, 3 * y, 3 * w, 2, c["Y"] ?? 0)
         }
 
         // Waves: dashes of lighter sea that slide two whole cycles a loop.
@@ -52,15 +52,15 @@ struct CliffRoadScene: PixelScene {
             for i in 0..<12 {
                 let shift = PixelMotion.swing(
                     p, 2, 3, phase: Double(i) * 0.37 + Double(rowIndex) * 0.21)
-                f.rect(i * 14 + 3 + shift + rowIndex * 4, y, 6, 1, c["B"] ?? 0)
+                f.frect(3 * (i * 14 + 3 + rowIndex * 4) + shift, 3 * y, 18, 2, c["B"] ?? 0)
             }
         }
 
-        // Small clouds, drifting one cloud spacing (80 px) a loop.
+        // Small clouds, drifting one cloud spacing (80 units) a loop.
         let drift = PixelMotion.drift(p, 80)
         for (cx, cy) in [(14, 12), (50, 22), (30, 31)] {
             for k in -1...2 {
-                Self.cloud(&f, x: cx + k * 80 - drift, y: cy, c["C"] ?? 0)
+                Self.cloud(&f, x: 3 * (cx + k * 80) - drift, y: 3 * cy, c["C"] ?? 0)
             }
         }
 
@@ -76,7 +76,9 @@ struct CliffRoadScene: PixelScene {
         f.rect(0, 58, 160, 6, c["G"] ?? 0)
         for i in 0..<22 {
             let colour = i % 2 == 0 ? (c["Y"] ?? 0) : (c["B"] ?? 0)
-            f.px(i * 7 + 3, 59 + (i * 5) % 4, colour)
+            let fx = 3 * (i * 7 + 3) + 1
+            let fy = 3 * (59 + (i * 5) % 4) + 1
+            f.fdisc(Double(fx) + 0.5, Double(fy) + 0.5, 2.5, colour)
         }
 
         // The guard rail: posts and two bars, over the shadow under it.
@@ -93,7 +95,7 @@ struct CliffRoadScene: PixelScene {
         f.rect(0, 83, 160, 1, c["J"] ?? 0)
         let dash = PixelMotion.drift(p, 20)
         for k in -1...8 {
-            f.rect(k * 20 - dash, 76, 10, 1, c["J"] ?? 0)
+            f.frect(60 * k - dash, 3 * 76 + 1, 30, 2, c["J"] ?? 0)
         }
         f.rect(0, 86, 160, 4, c["A"] ?? 0)
 
@@ -104,32 +106,40 @@ struct CliffRoadScene: PixelScene {
         Self.people(&f, carX: carX, carY: carY, p: p, c)
         for (i, offset) in [0.0, 0.31, 0.62].enumerated() {
             let rise = PixelMotion.rise(p, offset: offset, 28)
-            PixelPeople.note(&f, x: carX + 14 + i * 12, y: 58 - rise, c["Y"] ?? 0)
+            PixelPeople.note(
+                &f, x: 3 * (carX + 14 + i * 12), y: 3 * 58 - rise, c["Y"] ?? 0)
         }
         return f
     }
 
+    /// A cloud on the fine grid (42 by 9 pixels): round puffs on a flat base.
     private static func cloud(_ f: inout PixelFrame, x: Int, y: Int, _ rgb: UInt32) {
-        f.rect(x + 3, y, 8, 1, rgb)
-        f.rect(x, y + 1, 14, 1, rgb)
-        f.rect(x + 2, y + 2, 10, 1, rgb)
+        f.frect(x + 4, y + 6, 36, 3, rgb)
+        f.fdisc(Double(x) + 14, Double(y) + 5, 5.5, rgb)
+        f.fdisc(Double(x) + 24, Double(y) + 4, 6.5, rgb)
+        f.fdisc(Double(x) + 33, Double(y) + 6, 4.5, rgb)
     }
 
-    /// A palm: a leaning trunk and six fronds that move with the sway.
+    /// A palm: a leaning trunk and six fronds that move with the sway. All
+    /// on the fine grid; the fronds bow upward in the middle.
     private static func palm(
         _ f: inout PixelFrame, baseX: Int, sway: Int, _ c: [Character: UInt32]
     ) {
-        let topX = baseX + 3 + sway / 2
-        let topY = 38
-        f.line(baseX, 57, topX, topY, c["H"] ?? 0)
-        f.line(baseX + 1, 57, topX + 1, topY, c["H"] ?? 0)
+        let bx = 3 * baseX + 1
+        let topX = bx + 10 + sway / 2
+        let topY = 3 * 38
+        f.fline(bx, 3 * 57, topX, topY, c["H"] ?? 0, thick: 5)
         let green = c["G"] ?? 0
         let tips: [(Int, Int)] = [(-11, 5), (-7, 1), (-3, -3), (5, -3), (9, 1), (13, 5)]
         for (dx, dy) in tips {
-            f.line(topX, topY, topX + dx + sway, topY + dy + abs(sway) / 2, green)
-            f.line(topX, topY + 1, topX + dx + sway, topY + dy + 1 + abs(sway) / 2, green)
+            let tipX = topX + 3 * dx + sway
+            let tipY = topY + 3 * dy + abs(sway) / 2
+            let midX = topX + (3 * dx + sway) / 2
+            let midY = topY + (3 * dy + abs(sway) / 2) / 2 - 5
+            f.fline(topX, topY, midX, midY, green, thick: 3)
+            f.fline(midX, midY, tipX, tipY, green, thick: 3)
         }
-        f.disc(topX, topY, 1, c["H"] ?? 0)
+        f.fdisc(Double(topX) + 0.5, Double(topY) + 0.5, 4.5, c["H"] ?? 0)
     }
 
     /// The driver (right seat) and the passenger (left), the wind in her
@@ -143,17 +153,18 @@ struct CliffRoadScene: PixelScene {
         let shirt = c["P"] ?? 0
         let white = c["J"] ?? 0
         // Passenger.
-        let flutter = 1 + PixelMotion.swing(p, 3, 1.0)
+        let flutter = 9 + PixelMotion.swing(p, 3, 1.0)
         f.rect(carX + 14, carY + 3, 5, 5, white)
         PixelPeople.head(
-            &f, cx: carX + 16, cy: carY + 1, skin: skin, hair: hair,
-            hairBack: 2 + flutter)
+            &f, cx: 3 * (carX + 16) + 1, cy: 3 * (carY + 1) + 1, skin: skin, hair: hair,
+            hairBack: flutter)
         // Driver.
         f.rect(carX + 24, carY + 3, 5, 5, shirt)
-        PixelPeople.head(&f, cx: carX + 26, cy: carY + 1, skin: skin, hair: hair)
+        PixelPeople.head(
+            &f, cx: 3 * (carX + 26) + 1, cy: 3 * (carY + 1) + 1, skin: skin, hair: hair)
         // The arm out to the door and the tapping hand.
         let tap = PixelMotion.beat(p, 5)
         f.rect(carX + 27, carY + 5, 4, 2, skin)
-        f.rect(carX + 30, carY + 6 + tap, 3, 2, skin)
+        f.frect(3 * (carX + 30), 3 * (carY + 6) + 3 * tap, 9, 6, skin)
     }
 }

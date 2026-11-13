@@ -49,10 +49,10 @@ struct GarageScene: PixelScene {
         f.rect(112, 0, 1, 14, c["I"] ?? 0)
         f.rect(108, 14, 9, 3, c["K"] ?? 0)
         f.rect(109, 17, 7, 2, c["D"] ?? 0)
-        for y in 19..<46 {
-            let half = (y - 17) / 2 + 3
-            for x in (112 - half)...(112 + half) where (x + y) % 2 == 0 {
-                f.px(x, y, c["Y"] ?? 0)
+        for fy in (3 * 19)..<(3 * 46) {
+            let half = (fy - 51) / 2 + 9
+            for fx in (337 - half)...(337 + half) where (fx + fy) % 2 == 0 {
+                f.fpx(fx, fy, c["Y"] ?? 0)
             }
         }
 
@@ -68,7 +68,7 @@ struct GarageScene: PixelScene {
         f.rect(137, 53, 4, 1, c["K"] ?? 0)
         for (i, offset) in [0.0, 0.33, 0.66].enumerated() {
             let rise = PixelMotion.rise(p, offset: offset, 30)
-            PixelPeople.note(&f, x: 126 + i * 6, y: 42 - rise, c["Y"] ?? 0)
+            PixelPeople.note(&f, x: 3 * (126 + i * 6), y: 3 * 42 - rise, c["Y"] ?? 0)
         }
 
         // The man under the car, on a creeper: boots toward the back, the
@@ -80,10 +80,10 @@ struct GarageScene: PixelScene {
         f.rect(carX + 12, 68, 2, 3, c["I"] ?? 0)
         f.rect(carX + 44, 67, 3, 4, c["I"] ?? 0)
         PixelPeople.head(
-            &f, cx: carX + 18, cy: 67, skin: c["O"] ?? 0, hair: c["H"] ?? 0)
+            &f, cx: 3 * (carX + 18) + 1, cy: 3 * 67 + 1, skin: c["O"] ?? 0, hair: c["H"] ?? 0)
         let work = PixelMotion.swing(p, 3, 1.0)
-        f.rect(carX + 22, 65 + work, 8, 1, c["O"] ?? 0)
-        f.rect(carX + 29, 64 + work, 3, 1, c["L"] ?? 0)
+        f.frect(3 * (carX + 22), 3 * 65 + 1 + work, 24, 2, c["O"] ?? 0)
+        f.frect(3 * (carX + 29), 3 * 64 + 1 + work, 9, 2, c["L"] ?? 0)
         f.rect(carX + 16, 70, 24, 1, c["K"] ?? 0)
 
         PixelCar.draw(&f, x: carX, y: carY, colors: c, p: p, spin: false)

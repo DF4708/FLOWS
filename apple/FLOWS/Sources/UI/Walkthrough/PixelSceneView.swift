@@ -9,10 +9,9 @@
 import SwiftUI
 
 /// Draws a `PixelScene` over the whole of the space it is given, twelve
-/// frames a second over a five second loop. The picture is drawn three times
-/// finer than its grid (`PixelFrame.fine`), scaled up until it covers the
-/// space with no bars (never stretched: the longer side is cropped) and
-/// centred on its middle. With Reduce Motion on it draws one still picture (a
+/// frames a second over a five second loop. The picture is drawn natively on
+/// a 480 by 270 grid, scaled up until it covers the space with no bars (never
+/// stretched: the longer side is cropped) and centred on its middle. With Reduce Motion on it draws one still picture (a
 /// quarter of the way round) and stops.
 struct PixelSceneView: View {
     let scene: any PixelScene
@@ -29,30 +28,23 @@ struct PixelSceneView: View {
     }
 
     private func canvas(phase: Double) -> some View {
-        let fine = scene.draw(phase).fine()
+        let runs = scene.draw(phase).mergedRuns()
         return Canvas { gc, size in
-            guard fine.width > 0, fine.height > 0, size.width > 0, size.height > 0 else { return }
-            let w = CGFloat(fine.width)
-            let h = CGFloat(fine.height)
+            guard size.width > 0, size.height > 0 else { return }
+            let w = CGFloat(PixelFrame.width)
+            let h = CGFloat(PixelFrame.height)
             // Cover: the larger of the two fits, so no edge of the space is bare.
             let scale = max(size.width / w, size.height / h)
             let originX = (size.width - w * scale) / 2
             let originY = (size.height - h * scale) / 2
-            // One path per colour; each row's same-colour stretch is one
-            // rectangle. A hair of overlap keeps seams from showing.
+            // One path per colour; the picture's merged runs are the
+            // rectangles. A hair of overlap keeps seams from showing.
             var paths: [UInt32: Path] = [:]
-            for y in 0..<fine.height {
-                var x = 0
-                while x < fine.width {
-                    let colour = fine.pixels[y * fine.width + x]
-                    var end = x + 1
-                    while end < fine.width, fine.pixels[y * fine.width + end] == colour { end += 1 }
-                    paths[colour, default: Path()].addRect(
-                        CGRect(
-                            x: originX + CGFloat(x) * scale, y: originY + CGFloat(y) * scale,
-                            width: CGFloat(end - x) * scale + 0.5, height: scale + 0.5))
-                    x = end
-                }
+            for run in runs {
+                paths[run.rgb, default: Path()].addRect(
+                    CGRect(
+                        x: originX + CGFloat(run.x) * scale, y: originY + CGFloat(run.y) * scale,
+                        width: CGFloat(run.w) * scale + 0.5, height: CGFloat(run.h) * scale + 0.5))
             }
             for (colour, path) in paths {
                 gc.fill(

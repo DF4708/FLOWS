@@ -33,27 +33,32 @@ struct CottageScene: PixelScene {
         f.disc(88, 19, 4, c["B"] ?? 0)
         for i in 0..<7 {
             let lit = PixelMotion.wave(p, 1, phase: Double(i) * 0.14) > 0
-            f.px(67 + i * 4, 13 + (i * 5) % 9, lit ? (c["C"] ?? 0) : (c["E"] ?? 0))
+            f.frect(
+                3 * (67 + i * 4) + 1, 3 * (13 + (i * 5) % 9) + 1, 2, 2,
+                lit ? (c["C"] ?? 0) : (c["E"] ?? 0))
         }
         f.rect(79, 10, 2, 30, c["K"] ?? 0)
         f.rect(64, 25, 32, 1, c["K"] ?? 0)
         // The sill, and a faint moonbeam across the floor.
         f.rect(60, 42, 40, 3, c["M"] ?? 0)
-        for y in 46..<80 {
-            let w = 20 + (y - 46) / 2
-            for x in stride(from: 70, to: 70 + w, by: 2) where (x + y) % 4 == 0 {
-                f.px(x, y, c["B"] ?? 0)
+        // A fine dither, one pixel in every other row and column.
+        for fy in stride(from: 3 * 46, to: 3 * 80, by: 2) {
+            let w = 3 * (20 + (fy / 3 - 46) / 2)
+            for fx in stride(from: 3 * 70, to: 3 * 70 + w, by: 2) where (fx / 2 + fy / 2) % 2 == 0 {
+                f.fpx(fx, fy, c["B"] ?? 0)
             }
         }
         // The cat on the sill, tail swaying two cycles a loop.
         f.rect(86, 36, 8, 6, c["O"] ?? 0)
         f.disc(90, 34, 3, c["O"] ?? 0)
-        f.px(88, 31, c["O"] ?? 0)
-        f.px(92, 31, c["O"] ?? 0)
-        f.px(89, 34, c["D"] ?? 0)
-        f.px(91, 34, c["D"] ?? 0)
+        for earX in [3 * 88, 3 * 92] {
+            f.frect(earX + 1, 3 * 31, 1, 1, c["O"] ?? 0)
+            f.frect(earX, 3 * 31 + 1, 3, 2, c["O"] ?? 0)
+        }
+        f.frect(3 * 89 + 1, 3 * 34 + 1, 2, 2, c["D"] ?? 0)
+        f.frect(3 * 91 + 1, 3 * 34 + 1, 2, 2, c["D"] ?? 0)
         let tail = PixelMotion.swing(p, 2, 2.0)
-        f.line(94, 41, 97 + tail, 37, c["O"] ?? 0)
+        f.fline(3 * 94 + 1, 3 * 41 + 1, 3 * 97 + 1 + tail, 3 * 37 + 1, c["O"] ?? 0, thick: 3)
 
         // The floor.
         f.rect(0, 72, 160, 18, c["O"] ?? 0)
@@ -64,23 +69,23 @@ struct CottageScene: PixelScene {
         f.rect(6, 52, 48, 8, c["E"] ?? 0)
         f.rect(6, 52, 10, 5, c["J"] ?? 0)
         let breath = PixelMotion.swing(p, 2, 1.0)
-        f.rect(16, 50 - (breath > 0 ? 1 : 0), 34, 7, c["E"] ?? 0)
-        PixelPeople.head(&f, cx: 11, cy: 52, skin: c["L"] ?? 0, hair: c["H"] ?? 0)
+        f.frect(48, 150 - max(breath, 0), 102, 21, c["E"] ?? 0)
+        PixelPeople.head(&f, cx: 3 * 11 + 1, cy: 3 * 52 + 1, skin: c["L"] ?? 0, hair: c["H"] ?? 0)
         // The dog at the foot, curled, with a tail that wags three times.
         f.rect(42, 46, 11, 6, c["N"] ?? 0)
         f.disc(43, 46, 3, c["N"] ?? 0)
-        f.px(41, 43, c["O"] ?? 0)
+        f.frect(3 * 41, 3 * 43 + 1, 3, 2, c["O"] ?? 0)
         let wag = PixelMotion.swing(p, 3, 2.0)
-        f.line(53, 48, 56, 46 + wag, c["N"] ?? 0)
+        f.fline(3 * 53 + 1, 3 * 48 + 1, 3 * 56 + 1, 3 * 46 + 1 + wag, c["N"] ?? 0, thick: 3)
         // The nightstand and the lamp, with a warm glow dither.
         f.rect(56, 60, 8, 12, c["H"] ?? 0)
         f.rect(58, 54, 4, 6, c["P"] ?? 0)
         f.rect(57, 53, 6, 1, c["D"] ?? 0)
-        for y in 46..<72 {
-            for x in 44..<76 where (x + y) % 2 == 0 {
-                let dx = x - 60
-                let dy = y - 57
-                if dx * dx + dy * dy < 150 { f.px(x, y, c["D"] ?? 0) }
+        for fy in (3 * 46)..<(3 * 72) {
+            for fx in (3 * 44)..<(3 * 76) where (fx + fy) % 2 == 0 {
+                let dx = fx - 181
+                let dy = fy - 172
+                if dx * dx + dy * dy < 1350 { f.fpx(fx, fy, c["D"] ?? 0) }
             }
         }
         f.rect(58, 54, 4, 6, c["P"] ?? 0)
@@ -94,11 +99,11 @@ struct CottageScene: PixelScene {
         // Text lines on the screen, scrolling one line spacing a loop.
         let scroll = PixelMotion.drift(p, 16)
         for i in -1..<10 {
-            let y = 39 + i * 4 - scroll
-            if y >= 38 && y <= 54 {
+            let y = 3 * (39 + i * 4) - scroll
+            if y >= 3 * 38 && y + 2 <= 3 * 55 {
                 // Four line lengths in turn, so the picture repeats every
                 // four lines and the scroll loops without a seam.
-                f.rect(126, y, 6 + (((i % 4) + 4) % 4) * 4, 1, c["F"] ?? 0)
+                f.frect(3 * 126, y, 3 * (6 + (((i % 4) + 4) % 4) * 4), 2, c["F"] ?? 0)
             }
         }
         f.rect(128, 58, 14, 2, c["K"] ?? 0)
@@ -108,9 +113,11 @@ struct CottageScene: PixelScene {
         f.rect(100, 60, 3, 12, c["M"] ?? 0)
         f.rect(104, 44, 10, 14, c["E"] ?? 0)
         f.rect(110, 44, 4, 14, c["F"] ?? 0)
-        PixelPeople.head(&f, cx: 109, cy: 40, skin: c["L"] ?? 0, hair: c["H"] ?? 0, hairBack: 2)
+        PixelPeople.head(
+            &f, cx: 3 * 109 + 1, cy: 3 * 40 + 1, skin: c["L"] ?? 0, hair: c["H"] ?? 0,
+            hairBack: 6)
         f.rect(113, 48, 12, 2, c["L"] ?? 0)
-        f.rect(124, 50 + type, 4, 3, c["L"] ?? 0)
+        f.frect(3 * 124, 3 * 50 + 3 * type, 12, 9, c["L"] ?? 0)
         // The screen's green on her face and on the desk.
         f.rect(111, 38, 2, 5, c["F"] ?? 0)
         return f
