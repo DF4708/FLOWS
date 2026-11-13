@@ -353,21 +353,14 @@ enum RouteFilter: String, CaseIterable, Identifiable {
     case noHighways = "No highways"
     case bridgeWeight = "No weak bridges"
     case noHighWinds = "No high winds"
-    case avoidTraffic = "Avoid traffic"
     case lowBridges = "No low bridges"
     case mountainGrades = "No steep hills"
-    case tourist = "Tourist stops"
     // ("Trucker" is NOT a filter — it's a dedicated route designation; see
     // AppModel.truckerRouteID.)
 
     var id: String { rawValue }
 
-    /// `routes` are what Avoid traffic compares a route with (see
-    /// `avoidsTraffic`); no others means nothing to avoid.
-    func passes(
-        _ route: PlannedRoute, limits: FilterLimits = FilterLimits(),
-        among routes: [PlannedRoute] = []
-    ) -> Bool {
+    func passes(_ route: PlannedRoute, limits: FilterLimits = FilterLimits()) -> Bool {
         switch self {
         case .noTolls:
             return !route.hasTolls
@@ -386,20 +379,10 @@ enum RouteFilter: String, CaseIterable, Identifiable {
         case .noHighWinds:
             return !route.weatherScored
                 || (route.familyPeaks["wind"] ?? 0) < FlowsCore.riskYellowMin
-
-        case .avoidTraffic:
-            return Self.avoidsTraffic(
-                ratio: route.congestionRatio, highways: route.hasHighways,
-                among: routes.map { (ratio: $0.congestionRatio, highways: $0.hasHighways) })
         case .lowBridges:
             return limits.passesClearances(route.clearancesMeters)
         case .mountainGrades:
             return limits.passesGrade(route.maxGradePercent)
-        case .tourist:
-            // Enrichment, not exclusion: no route is filtered out — the filter
-            // pins attractions along the corridor and surfaces per-route
-            // counts so scenic options rank visibly (AppModel side effect).
-            return true
         }
     }
 }
@@ -460,9 +443,8 @@ extension RouteFilter {
     }
 
     /// The filters that judge a route. On foot only No highways does: the
-    /// chips are hidden while walking, and a driving filter left on (Avoid
-    /// traffic is on by default and times a walk against car speeds) threw
-    /// out every walk with nothing on screen to turn it off.
+    /// chips are hidden while walking, and a driving filter left on threw out
+    /// every walk with nothing on screen to turn it off.
     static func judging(_ filters: Set<RouteFilter>, walking: Bool) -> Set<RouteFilter> {
         walking ? filters.intersection([.noHighways]) : filters
     }
@@ -475,25 +457,36 @@ extension RouteFilter {
     {
         (filters.union(forced), forced.subtracting(filters))
     }
+}
 
-    /// How far a route's congestion ratio may sit above the calmest route
-    /// on the same kind of road and still pass Avoid traffic.
-    static let trafficAllowance = 0.3
+/// Traffic is always judged (P2), no chip. A route is busier when it crawls
+/// clearly worse than the calmest route on the same kind of road (highways or
+/// not); the calmest of each kind never is. Walks are never busier: the ratio
+/// times a walk against car speeds. The same rule thins the choices list and
+/// words the card line "More traffic than a similar route right now".
+enum RouteTraffic {
+    /// How far a congestion ratio may sit above the calmest route on the
+    /// same kind of road before the route counts as busier.
+    static let allowance = 0.3
 
-    /// Avoid traffic, judged against the other routes on offer. The ratio
-    /// sets the live-traffic time against a free-flow guess for the road
-    /// class, which can't tell a slow street from a jammed one: as a fixed
-    /// 1.35 cutoff it threw out every in-town route at 2 am, Local roads
-    /// with them, and could empty the list. So a route fails only when it
-    /// crawls clearly worse than the calmest route on the same kind of road
-    /// (highways or not); the calmest of each kind always passes. Pure,
-    /// pinned by tests.
-    static func avoidsTraffic(
-        ratio: Double, highways: Bool,
-        among others: [(ratio: Double, highways: Bool)]
+    /// `route` is busier than the routes in `others` (it may be among them).
+    /// No others of its kind means nothing to compare: not busier.
+    static func busier(_ route: PlannedRoute, among others: [PlannedRoute]) -> Bool {
+        guard !route.isWalk else { return false }
+        return busier(
+            ratio: route.congestionRatio, highways: route.hasHighways,
+            among: others.filter { !$0.isWalk }.map { (ratio: $0.congestionRatio, highways: $0.hasHighways) })
+    }
+
+    /// The same rule on bare numbers. The ratio sets the live-traffic time
+    /// against a free-flow guess for the road class, which cannot tell a slow
+    /// street from a jammed one, so only a clear gap to the calmest road of
+    /// the same kind counts. Pure.
+    static func busier(
+        ratio: Double, highways: Bool, among others: [(ratio: Double, highways: Bool)]
     ) -> Bool {
         let calmest = others.filter { $0.highways == highways }.map(\.ratio).min() ?? ratio
-        return ratio <= min(calmest, ratio) + trafficAllowance
+        return ratio > min(calmest, ratio) + allowance
     }
 }
 

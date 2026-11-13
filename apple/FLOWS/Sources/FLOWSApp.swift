@@ -59,18 +59,7 @@ final class AppModel: ObservableObject {
     var hybridOptionKey = ""
     /// Route emphasized on the map while choosing (tap a card to change);
     /// alternates draw gray underneath, Apple/Google Maps style.
-    @Published var highlightedRouteID: UUID? {
-        didSet {
-            // Tourist filter follows the highlight: attractions re-search along
-            // the newly-highlighted route so the map pins ITS stops. (Each
-            // card's count comes from its own sweep: touristCounts.)
-            if routeFilters.contains(.tourist), mode == .choosing,
-                oldValue != highlightedRouteID
-            {
-                refreshTouristSpots()
-            }
-        }
-    }
+    @Published var highlightedRouteID: UUID?
 
     /// The driver tapped the highlighted card. Until then the highlight is
     /// the app's own pick and follows the top card when the list changes —
@@ -82,68 +71,6 @@ final class AppModel: ObservableObject {
     func highlightChosen(_ id: UUID) {
         highlightIsDriverChoice = true
         highlightedRouteID = id
-    }
-
-    /// (Re)pin attractions along the highlighted route (tourist filter).
-    func refreshTouristSpots() {
-        guard
-            let route = routeChoices.first(where: { $0.id == highlightedRouteID })
-                ?? routeChoices.first
-        else { return }
-        poi.beginCorridorSearch(along: route)
-        let origin = lastPlanEndpoints?.from
-        touristListTask = Task { await poi.request(.tourist, aheadOf: origin) }
-    }
-
-    /// The highlighted route's own tourist sweep — the counts wait for it.
-    private var touristListTask: Task<Void, Never>?
-
-    /// Each route's own count of attractions near ITS road, from a sweep
-    /// along that route (POIService.touristCount) — what the tourist order
-    /// and the cards' counts read. Counting the pins, which follow the
-    /// highlight, gave the tapped card the most and moved it to the top.
-    @Published private(set) var touristCounts: [UUID: Int] = [:]
-    private var touristCountTask: Task<Void, Never>?
-
-    /// Count the routes that have no count yet, one at a time, then let an
-    /// untapped highlight follow the top card the new order may bring.
-    /// A count MapKit would not finish is asked again after a pause, up to
-    /// three times: the order waits for every card, and one throttled
-    /// search held it off until the driver changed something.
-    func refreshTouristCounts(attempt: Int = 0) {
-        touristCountTask?.cancel()
-        // Roads through a closure are never offered: no MapKit searches on them.
-        let pending = passableChoices.filter { touristCounts[$0.id] == nil }
-        guard !pending.isEmpty else { return }
-        touristCountTask = Task { [weak self] in
-            // The list on screen goes first: the counts share MapKit's paced
-            // search queue, and running beside it kept the list waiting about
-            // a minute.
-            await self?.touristListTask?.value
-            guard !Task.isCancelled else { return }
-            var missed = false
-            for route in pending {
-                // A plan left for Edit or GO needs no more counts.
-                guard let self, self.mode == .choosing else { return }
-                let count = await self.poi.touristCount(along: route)
-                guard !Task.isCancelled else { return }
-                // A count MapKit would not finish stays unknown (asked
-                // again), never a stored zero.
-                guard let count else {
-                    missed = true
-                    continue
-                }
-                self.touristCounts[route.id] = count
-            }
-            guard let self, self.mode == .choosing else { return }
-            self.ensureHighlightValid()
-            guard missed, attempt < 3 else { return }
-            try? await Task.sleep(for: .seconds(30))
-            guard !Task.isCancelled, self.mode == .choosing,
-                self.routeFilters.contains(.tourist)
-            else { return }
-            self.refreshTouristCounts(attempt: attempt + 1)
-        }
     }
 
     let location = LocationService()
@@ -913,8 +840,8 @@ final class AppModel: ObservableObject {
     }
     /// Independent weather layer: snow/rain/storm blotches by type.
     @Published var showWeatherLayer = true
-    /// Active route filters on the choices screen. Avoid-traffic defaults ON.
-    @Published var routeFilters: Set<RouteFilter> = [.avoidTraffic] {
+    /// Active route filters on the choices screen.
+    @Published var routeFilters: Set<RouteFilter> = [] {
         didSet {
             // Touching the filters brings back a slider card a map click hid.
             if oldValue != routeFilters { filterCardsHidden = false }
@@ -2474,22 +2401,7 @@ final class AppModel: ObservableObject {
     }
 
     var filteredChoices: [PlannedRoute] {
-        var out = RouteFilter.listed(passableChoices, judged: judgingFilters, limits: judgingLimits)
-        // Tourist filter CHANGES the ordering: the route with more attractions
-        // within reach leads (ties fall back to ETA) — scenic beats fast while
-        // the driver is explicitly asking for tourist stops. Only once every
-        // card has its own count: half-counted routes can't be compared.
-        if routeFilters.contains(.tourist) {
-            let counts = out.compactMap { touristCounts[$0.id] }
-            if counts.count == out.count, counts.contains(where: { $0 > 0 }) {
-                out.sort {
-                    let (a, b) = (touristCounts[$0.id] ?? 0, touristCounts[$1.id] ?? 0)
-                    if a != b { return a > b }
-                    return $0.eta < $1.eta
-                }
-            }
-        }
-        return out
+        RouteFilter.listed(passableChoices, judged: judgingFilters, limits: judgingLimits)
     }
 
     /// The filters that judge the cards right now (RouteFilter.judging).
@@ -2505,10 +2417,6 @@ final class AppModel: ObservableObject {
         towingFilterHold.driverChose(filter)  // towing-off no longer takes it back
         if routeFilters.contains(filter) {
             routeFilters.remove(filter)
-            if filter == .tourist {
-                poi.clearResults()
-                touristCountTask?.cancel()
-            }
         } else {
             routeFilters.insert(filter)
             // A limit chip turned on by hand: the driver wants the limits
@@ -2518,14 +2426,6 @@ final class AppModel: ObservableObject {
                 if mode == .choosing, let last = limitsHabit.last {
                     limitsHabit[limitsHabit.count - 1] = last | LimitsCardHabit.touched
                 }
-            }
-            // Tourist stops: pin parks/monuments/museums along the corridor
-            // the moment the filter lights up — the map immediately shows what
-            // the trip could include (Mammoth Cave on a Louisville→Nashville
-            // run), and cards gain per-route attraction counts.
-            if filter == .tourist, mode == .choosing {
-                refreshTouristSpots()
-                refreshTouristCounts()
             }
             if filter == .noTolls, mode == .choosing,
                 !routeChoices.contains(where: { !$0.hasTolls && $0.planKind != .avoidHighways }),
@@ -2555,9 +2455,8 @@ final class AppModel: ObservableObject {
         let limits = judgingLimits
         let judged = judgingFilters
         // Among the roads on offer, as the list judges them (passableChoices).
-        let peers = RouteFilter.trafficPeers(passableChoices, judged: judged, limits: limits)
         return RouteFilter.allCases.filter {
-            judged.contains($0) && !$0.passes(route, limits: limits, among: peers)
+            judged.contains($0) && !$0.passes(route, limits: limits)
         }
     }
 
@@ -2674,7 +2573,6 @@ final class AppModel: ObservableObject {
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
         restartRiskHydration()
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }  // new cards need theirs
     }
 
     private func supplementTollFree(
@@ -2711,7 +2609,6 @@ final class AppModel: ObservableObject {
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
         restartRiskHydration()
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }  // new cards need theirs
     }
 
     /// Whether car routes asked for `ep` still belong on the list: the plan
@@ -4473,8 +4370,6 @@ final class AppModel: ObservableObject {
             return
         }
         resetTransitTrip()
-        touristCountTask?.cancel()  // counts belong to the routes they swept
-        touristCounts = [:]
         restoreTransientPanels()  // fresh choices bring the trip menus back
         // The vehicle-limits card opens on its own only for a driver who
         // uses it (trucker mode, towing, or the limits on 3 of the last 10
@@ -4489,13 +4384,10 @@ final class AppModel: ObservableObject {
         {
             _ = collapsedPanels.insert("sliders")
         }
-        // mode BEFORE the highlight: highlightedRouteID's didSet re-searches
-        // tourist stops only while .choosing, and it used to run one line
-        // too early, while mode was still .planning.
         mode = .choosing
         highlightIsDriverChoice = false
         // The first route the filters leave on the list — at rush hour the
-        // fastest often fails Avoid traffic, and highlighting it framed and
+        // fastest often fails the traffic rule, and highlighting it framed and
         // coloured a route no card showed. Nothing passing keeps the old
         // first pick until scoring settles the list.
         // With nothing passing (No highways where every road touches one),
@@ -4503,7 +4395,6 @@ final class AppModel: ObservableObject {
         highlightedRouteID =
             filteredChoices.first?.id ?? closestChoice?.id
             ?? routeChoices.first?.id
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }
         filterCardsHidden = false  // fresh choices bring the slider card back
         // A fresh plan invalidates any staged spoken yes. Without this, a
         // driver who asks Siri for one destination, dislikes it and plans
