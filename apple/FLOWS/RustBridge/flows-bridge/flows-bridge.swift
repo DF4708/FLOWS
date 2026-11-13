@@ -3596,6 +3596,137 @@ public func flows_route_blend<GenericToRustStr: ToRustStr>(_ field: FlowsRiskFie
 
 
 
+public func flows_plan_next(_ state: Int64, _ event: Int64, _ elapsed_ms: Double) -> Int64 {
+    __swift_bridge__$flows_plan_next(state, event, elapsed_ms)
+}
+public func flows_plan_is_terminal(_ state: Int64) -> Bool {
+    __swift_bridge__$flows_plan_is_terminal(state)
+}
+public func flows_rv_legal(_ facts: UnsafeBufferPointer<Double>, _ n: Int64, _ limits: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rv_legal(facts.toFfiSlice(), n, limits.toFfiSlice()))
+}
+public func flows_rv_next(_ legal_count: Int64, _ extra_used: Int64, _ flavours_left: Int64, _ dry_streak: Int64) -> Int64 {
+    __swift_bridge__$flows_rv_next(legal_count, extra_used, flavours_left, dry_streak)
+}
+public func flows_rv_via(_ from_lat: Double, _ from_lon: Double, _ to_lat: Double, _ to_lon: Double, _ attempt: Int64, _ seed: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rv_via(from_lat, from_lon, to_lat, to_lon, attempt, seed))
+}
+public func flows_rv_draw_order(_ count: Int64, _ selected: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rv_draw_order(count, selected))
+}
+public func flows_rv_point_at_mile(_ route: UnsafeBufferPointer<Double>, _ n: Int64, _ mile: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rv_point_at_mile(route.toFfiSlice(), n, mile))
+}
+public func flows_share_encode<GenericToRustStr: ToRustStr>(_ nums: UnsafeBufferPointer<Double>, _ names_joined: GenericToRustStr, _ name_lens: UnsafeBufferPointer<Int64>, _ name_count: Int64, _ stop_count: Int64) -> RustString {
+    return names_joined.toRustStr({ names_joinedAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_share_encode(nums.toFfiSlice(), names_joinedAsRustStr, name_lens.toFfiSlice(), name_count, stop_count))
+    })
+}
+public func flows_share_decode<GenericToRustStr: ToRustStr>(_ link: GenericToRustStr) -> RustVec<Double> {
+    return link.toRustStr({ linkAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_share_decode(linkAsRustStr))
+    })
+}
+public func flows_share_names<GenericToRustStr: ToRustStr>(_ link: GenericToRustStr) -> RustString {
+    return link.toRustStr({ linkAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_share_names(linkAsRustStr))
+    })
+}
+public func flows_fuel_range(_ inputs: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_fuel_range(inputs.toFfiSlice())
+}
+public func flows_fuel_points(_ trip_miles: Double, _ dest_to_station_miles: Double, _ full_range: Double, _ cur_range: Double, _ stops: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_fuel_points(trip_miles, dest_to_station_miles, full_range, cur_range, stops.toFfiSlice()))
+}
+public func flows_fuel_crossed(_ prev_mile: Double, _ cur_mile: Double, _ marks: UnsafeBufferPointer<Double>, _ handled: UnsafeBufferPointer<Double>) -> Int64 {
+    __swift_bridge__$flows_fuel_crossed(prev_mile, cur_mile, marks.toFfiSlice(), handled.toFfiSlice())
+}
+public func flows_charge_should_ask(_ is_ev: Bool, _ readable: Bool, _ home_dwell_s: Double, _ asked: Bool) -> Bool {
+    __swift_bridge__$flows_charge_should_ask(is_ev, readable, home_dwell_s, asked)
+}
+public func flows_charge_dwell(_ arrived_home_at: Double, _ now: Double, _ at_home_now: Bool) -> Double {
+    __swift_bridge__$flows_charge_dwell(arrived_home_at, now, at_home_now)
+}
+public func flows_charge_level_after_yes(_ current: Double) -> Double {
+    __swift_bridge__$flows_charge_level_after_yes(current)
+}
+public func flows_traffic_jam(_ expected_s: Double, _ typical_s: Double, _ route_m: Double, _ learned_delay_s: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_traffic_jam(expected_s, typical_s, route_m, learned_delay_s))
+}
+public func flows_traffic_clear_minutes(_ delays: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_traffic_clear_minutes(delays.toFfiSlice())
+}
+public func flows_traffic_choose(_ through_s: Double, _ around_s: Double, _ around_legal: Bool, _ clear_s: Double, _ to_jam_s: Double, _ min_save_s: Double) -> Int64 {
+    __swift_bridge__$flows_traffic_choose(through_s, around_s, around_legal, clear_s, to_jam_s, min_save_s)
+}
+public func flows_rest_evaluate(_ inputs: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rest_evaluate(inputs.toFfiSlice()))
+}
+public func flows_spoken_expand<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr) -> RustString {
+    return line.toRustStr({ lineAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_spoken_expand(lineAsRustStr))
+    })
+}
+public func flows_voice_pick<GenericToRustStr: ToRustStr>(_ names_joined: GenericToRustStr, _ name_lens: UnsafeBufferPointer<Int64>, _ langs_joined: GenericToRustStr, _ lang_lens: UnsafeBufferPointer<Int64>, _ quality: UnsafeBufferPointer<Double>, _ count: Int64, _ want: Int64) -> Int64 {
+    return langs_joined.toRustStr({ langs_joinedAsRustStr in
+        return names_joined.toRustStr({ names_joinedAsRustStr in
+        __swift_bridge__$flows_voice_pick(names_joinedAsRustStr, name_lens.toFfiSlice(), langs_joinedAsRustStr, lang_lens.toFfiSlice(), quality.toFfiSlice(), count, want)
+    })
+    })
+}
+public func flows_voice_slot_in_use<GenericToRustStr: ToRustStr>(_ names_joined: GenericToRustStr, _ name_lens: UnsafeBufferPointer<Int64>, _ langs_joined: GenericToRustStr, _ lang_lens: UnsafeBufferPointer<Int64>, _ count: Int64, _ want: Int64) -> Int64 {
+    return langs_joined.toRustStr({ langs_joinedAsRustStr in
+        return names_joined.toRustStr({ names_joinedAsRustStr in
+        __swift_bridge__$flows_voice_slot_in_use(names_joinedAsRustStr, name_lens.toFfiSlice(), langs_joinedAsRustStr, lang_lens.toFfiSlice(), count, want)
+    })
+    })
+}
+public func flows_radio_follow_may(_ playing: Int64, _ paused: Bool, _ pinned: Bool, _ monitoring: Bool) -> Bool {
+    __swift_bridge__$flows_radio_follow_may(playing, paused, pinned, monitoring)
+}
+public func flows_wake_match<GenericToRustStr: ToRustStr>(_ text: GenericToRustStr) -> Int64 {
+    return text.toRustStr({ textAsRustStr in
+        __swift_bridge__$flows_wake_match(textAsRustStr)
+    })
+}
+public func flows_name_is_flows<GenericToRustStr: ToRustStr>(_ token: GenericToRustStr) -> Bool {
+    return token.toRustStr({ tokenAsRustStr in
+        __swift_bridge__$flows_name_is_flows(tokenAsRustStr)
+    })
+}
+public func flows_wake_next(_ state: Int64, _ event: Int64) -> Int64 {
+    __swift_bridge__$flows_wake_next(state, event)
+}
+public func flows_link_box_state(_ test: Int64, _ edited_since_test: Bool) -> Int64 {
+    __swift_bridge__$flows_link_box_state(test, edited_since_test)
+}
+public func flows_places_corridor(_ route: UnsafeBufferPointer<Double>, _ n: Int64, _ cand: UnsafeBufferPointer<Double>, _ m: Int64, _ max_off_mi: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_places_corridor(route.toFfiSlice(), n, cand.toFfiSlice(), m, max_off_mi))
+}
+public func flows_rest_filter<GenericToRustStr: ToRustStr>(_ names_joined: GenericToRustStr, _ name_lens: UnsafeBufferPointer<Int64>, _ tags_joined: GenericToRustStr, _ tag_lens: UnsafeBufferPointer<Int64>, _ count: Int64) -> RustVec<Double> {
+    return tags_joined.toRustStr({ tags_joinedAsRustStr in
+        return names_joined.toRustStr({ names_joinedAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_rest_filter(names_joinedAsRustStr, name_lens.toFfiSlice(), tags_joinedAsRustStr, tag_lens.toFfiSlice(), count))
+    })
+    })
+}
+public func flows_wiki_trim<GenericToRustStr: ToRustStr>(_ text: GenericToRustStr, _ max: Int64) -> RustString {
+    return text.toRustStr({ textAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_wiki_trim(textAsRustStr, max))
+    })
+}
+public func flows_wt_radio_pick<GenericToRustStr: ToRustStr>(_ region: GenericToRustStr, _ regions_joined: GenericToRustStr, _ lens: UnsafeBufferPointer<Int64>, _ count: Int64) -> Int64 {
+    return regions_joined.toRustStr({ regions_joinedAsRustStr in
+        return region.toRustStr({ regionAsRustStr in
+        __swift_bridge__$flows_wt_radio_pick(regionAsRustStr, regions_joinedAsRustStr, lens.toFfiSlice(), count)
+    })
+    })
+}
+public func flows_meal_windows(_ eta_s: UnsafeBufferPointer<Double>, _ utc_off_s: UnsafeBufferPointer<Double>, _ n: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_meal_windows(eta_s.toFfiSlice(), utc_off_s.toFfiSlice(), n))
+}
+
+
 public func flows_readout_miles(_ meters: Double) -> Double {
     __swift_bridge__$flows_readout_miles(meters)
 }

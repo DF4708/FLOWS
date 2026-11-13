@@ -24,6 +24,15 @@ import Foundation
 /// media access — any missing piece returns false and the caller falls
 /// back to the library-genre path exactly as before.
 enum MusicKitCatalog {
+    /// Whether Apple Music access is granted (asks once if not yet asked).
+    static func probe() async -> Bool {
+        #if os(iOS) && canImport(MusicKit)
+            return await MusicAuthorization.request() == .authorized
+        #else
+            return false
+        #endif
+    }
+
     static func playSearch(_ term: String) async -> Bool {
         #if os(iOS) && canImport(MusicKit)
             guard await MusicAuthorization.request() == .authorized else { return false }

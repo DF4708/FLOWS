@@ -1,0 +1,135 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+import CoreLocation
+import FlowsBridge
+import Foundation
+
+/// Where on a planned trip the tank runs low (P9, D1). The rules live in
+/// rust/flows-core/src/fuel_points.rs; this builds the inputs from the
+/// vehicle and puts each answer on the map.
+enum FuelColour: Equatable, Sendable {
+    case yellow, red
+}
+
+/// A fuel station the driver chose, as a mile mark along the route.
+struct FuelStop: Equatable, Sendable {
+    let mile: Double
+    var coordinate: CLLocationCoordinate2D?
+
+    static func == (a: FuelStop, b: FuelStop) -> Bool {
+        a.mile == b.mile
+            && a.coordinate?.latitude == b.coordinate?.latitude
+            && a.coordinate?.longitude == b.coordinate?.longitude
+    }
+}
+
+struct FuelPoint: Equatable, Sendable {
+    let mile: Double
+    let colour: FuelColour
+    /// Which stretch of the trip this point is on (0 = before any stop).
+    let leg: Int
+    let coordinate: CLLocationCoordinate2D
+    let bearingDegrees: Double
+
+    static func == (a: FuelPoint, b: FuelPoint) -> Bool {
+        a.mile == b.mile && a.colour == b.colour && a.leg == b.leg
+    }
+}
+
+enum FuelStatus: Equatable, Sendable {
+    case covered, short, unknown
+}
+
+struct FuelPlan: Equatable, Sendable {
+    let points: [FuelPoint]
+    let status: FuelStatus
+    let shortfallMiles: Double
+
+    static let unknown = FuelPlan(points: [], status: .unknown, shortfallMiles: 0)
+}
+
+enum FuelPoints {
+    /// The fuel plan for `route` with this vehicle and these chosen stops.
+    /// `learnedFactor` is what the driver's own road history says (1 = as
+    /// rated); nil leaves the rating alone. Unknown vehicle data gives
+    /// `.unknown`, never a guess.
+    @MainActor
+    static func compute(
+        route: PlannedRoute, vehicle: VehicleStore, stops: [FuelStop],
+        learnedFactor: Double? = nil
+    ) -> FuelPlan {
+        guard let profile = vehicle.profile else { return .unknown }
+        return compute(
+            route: route, profile: profile, level: vehicle.displayedFuelFraction,
+            stops: stops, learnedFactor: learnedFactor)
+    }
+
+    static func compute(
+        route: PlannedRoute, profile: VehicleProfile, level: Double?,
+        stops: [FuelStop], learnedFactor: Double? = nil
+    ) -> FuelPlan {
+        let tripMiles = route.distanceMeters / 1609.344
+        guard tripMiles.isFinite, tripMiles > 0 else { return .unknown }
+        // A jam burns fuel standing still: the more congested, the bigger
+        // the loss (the idle ratio itself lives in Rust).
+        let ratio = route.congestionRatio
+        let loss = ratio.isFinite && ratio > 1 ? 0.4 * (1 - 1 / ratio) : 0
+        func inputs(_ level: Double) -> [Double] {
+            [
+                profile.tankCapacityUnits, level, profile.tankCapacityUnits * profile.ratedMilesPerUnit,
+                profile.highwayMilesPerUnit ?? .nan, profile.cityMilesPerUnit ?? .nan,
+                learnedFactor ?? .nan, route.hasHighways ? .nan : 0.3, loss,
+                VehicleProfile.reserveMiles,
+            ]
+        }
+        let full = inputs(1).lent { flows_fuel_range($0) }
+        let current = inputs(level ?? 1).lent { flows_fuel_range($0) }
+        let marks = stops.map(\.mile)
+        let answer: [Double]
+        if marks.isEmpty {
+            answer = Array([0.0].lent { flows_fuel_points(tripMiles, 0, full, current, $0) })
+        } else {
+            answer = Array(marks.lent { flows_fuel_points(tripMiles, 0, full, current, $0) })
+        }
+        guard answer.count >= 3 else { return .unknown }
+        let status: FuelStatus
+        switch Int(answer[0]) {
+        case 0: status = .covered
+        case 1: status = .short
+        default: status = .unknown
+        }
+        let count = Int(answer[2])
+        var points: [FuelPoint] = []
+        if count > 0, answer.count >= 3 + 3 * count {
+            for i in 0..<count {
+                let mile = answer[3 + 3 * i]
+                guard let at = route.point(atMile: mile) else { continue }
+                points.append(
+                    FuelPoint(
+                        mile: mile, colour: answer[4 + 3 * i] == 0 ? .yellow : .red,
+                        leg: Int(answer[5 + 3 * i]), coordinate: at.coordinate,
+                        bearingDegrees: at.bearingDegrees))
+            }
+        }
+        return FuelPlan(
+            points: points, status: status,
+            shortfallMiles: answer[1].isFinite ? max(0, answer[1]) : 0)
+    }
+
+    /// Index of the first not-yet-handled line crossed going from `previous`
+    /// to `current` mile, or nil. `handled[i]` says line `i` was answered.
+    static func crossed(previous: Double, current: Double, marks: [Double], handled: [Bool])
+        -> Int?
+    {
+        guard !marks.isEmpty else { return nil }
+        let flags = marks.indices.map { $0 < handled.count && handled[$0] ? 1.0 : 0.0 }
+        let i = marks.lent { m in flags.lent { flows_fuel_crossed(previous, current, m, $0) } }
+        return i >= 0 ? Int(i) : nil
+    }
+}

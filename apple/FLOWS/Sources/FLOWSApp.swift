@@ -717,6 +717,7 @@ final class AppModel: ObservableObject {
         voiceInUse = SpeechVoiceRules.voice(
             picked: voiceID, among: installedVoices, language: VoiceAnnouncer.spokenLanguage)
         VoiceAnnouncer.shared.setVoice(id: voiceInUse?.id)
+        applyVoiceSlot()
     }
 
     /// Settings → Voice → "Hear it": one line in the picked voice and speed.
@@ -2339,7 +2340,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var tripRestMinutes: Double =
-        UserDefaults.standard.object(forKey: "flows.tripRestMinutes") as? Double ?? 120
+        UserDefaults.standard.object(forKey: "flows.tripRestMinutes") as? Double ?? TripNeedsDefaults.restMinutes
     {
         didSet {
             UserDefaults.standard.set(tripRestMinutes, forKey: "flows.tripRestMinutes")
@@ -2347,7 +2348,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var tripFoodMinutes: Double =
-        UserDefaults.standard.object(forKey: "flows.tripFoodMinutes") as? Double ?? 210
+        UserDefaults.standard.object(forKey: "flows.tripFoodMinutes") as? Double ?? TripNeedsDefaults.foodMinutes
     {
         didSet {
             UserDefaults.standard.set(tripFoodMinutes, forKey: "flows.tripFoodMinutes")
@@ -3375,7 +3376,34 @@ final class AppModel: ObservableObject {
     /// Cumulative driving time since the last 30-minute break (HOS timer).
     @Published private(set) var drivingSeconds: Double = 0
     /// Prompt shown after a stop at a gas station: "Did you fill up?"
-    @Published var refuelPrompt = false
+    @Published var refuelPrompt = false {
+        didSet { fuelPrompt = refuelPrompt ? (fuelPrompt ?? FuelPrompt()) : nil }
+    }
+    // The prompts and plans the trip screens read (Core/TripSurface.swift).
+    @Published var fuelPrompt: FuelPrompt?
+    @Published var shortFuelPrompt: ShortFuelPrompt?
+    @Published var chargePrompt = false
+    @Published var trafficAheadPrompt: TrafficAheadPrompt?
+    @Published var tooLongPrompt: String?
+    @Published var fuelPlan: FuelPlan?
+    @Published var restState = RestState.rested
+    @Published var mealTimingOn: Bool =
+        UserDefaults.standard.object(forKey: "flows.mealTimingOn") as? Bool ?? true
+    {
+        didSet { UserDefaults.standard.set(mealTimingOn, forKey: "flows.mealTimingOn") }
+    }
+    /// The voice slot (V4); the system identifier is looked up from it.
+    @Published var voiceSlot: Int =
+        UserDefaults.standard.object(forKey: "flows.voiceSlot") as? Int
+        ?? VoiceChoices.defaultFemaleSlotValue
+    {
+        didSet {
+            UserDefaults.standard.set(voiceSlot, forKey: "flows.voiceSlot")
+            applyVoiceSlot()
+        }
+    }
+    /// Fuel stops the driver added to this trip, as mile marks on the route.
+    var fuelStops: [FuelStop] = []
     /// Where the question was last put: one question a station visit (the
     /// arrival at an added gas stop asks, and the stop that follows there
     /// must not ask again).
@@ -3572,6 +3600,7 @@ final class AppModel: ObservableObject {
         EverydayPlaces.shared.erase()
         recents.erase()
         ChoiceLogStore.shared.erase()
+        ChargeAskStore.shared.erase()
         vehicle.resetDrivingHabits()  // before the profile they were loaded from
         DrivingProfileStore.shared.erase()
         // Where the driver has actually BEEN: the breadcrumb trail, the
@@ -6232,6 +6261,8 @@ final class AppModel: ObservableObject {
         // only a trip start or a stop (`resetsNeeds`) restarts them
         // (TripNeeds.milesSinceStop). Read before the engine takes the leg.
         let stopped = resetsNeeds || navigation.route == nil
+        if navigation.route == nil { fuelStops = [] }
+        Task { @MainActor [weak self] in self?.recomputeFuelPlan() }
         tripNeedsMilesBeforeLeg = TripNeeds.milesSinceStop(
             beforeLeg: tripNeedsMilesBeforeLeg,
             drivenOnLastLegMeters: navigation.guidance?.alongMeters ?? 0, stopped: stopped)
@@ -7208,13 +7239,25 @@ final class AppModel: ObservableObject {
     /// check could fail on a stop that had in fact been added.
     @discardableResult
     func addStop(_ item: MKMapItem) async -> Bool {
+        await addStopCore(name: item.name ?? "Stop", coordinate: item.placemark.coordinate, item: item)
+            == .added
+    }
+
+    /// Add a stop the planner screen picked. A stop with no legal road to it
+    /// says so and changes nothing.
+    func addStop(_ pick: PlannerPick) async -> AddStopResult {
+        await addStopCore(name: pick.name, coordinate: pick.coordinate, item: nil)
+    }
+
+    private func addStopCore(
+        name: String, coordinate stopCoordinate: CLLocationCoordinate2D, item: MKMapItem?
+    ) async -> AddStopResult {
         // The old guard returned SILENTLY without a GPS fix — on a Mac in
         // preview mode that read as "add stop freezes". Fall back to the
         // route-start position and always show progress.
         guard let fix = effectivePosition, let dest = finalDestination,
             let leg = navigation.route
-        else { return false }
-        let name = item.name ?? "Stop"
+        else { return .notReady }
         // A stop that fails to plan leaves the one already being driven to
         // as it was. Only the name was cleared: an offline try at a gas
         // station while heading to a coffee stop left "gas" behind (arriving
@@ -7234,9 +7277,9 @@ final class AppModel: ObservableObject {
         // the range pessimistic, which the at-pump prompt and "Mark tank
         // full" both recover. A false reset hides a real empty tank.
         let addedFuel =
-            item.pointOfInterestCategory == .gasStation
-            || item.pointOfInterestCategory == .evCharger
-            || (poi.activeKind == .gas && poi.results.contains { $0.item === item })
+            item?.pointOfInterestCategory == .gasStation
+            || item?.pointOfInterestCategory == .evCharger
+            || (poi.activeKind == .gas && item.map { it in poi.results.contains { $0.item === it } } ?? false)
         pendingStopKind = addedFuel ? .gas : nil
         poi.clearResults()
         addingStop = true
@@ -7253,7 +7296,7 @@ final class AppModel: ObservableObject {
         let hop = await withAttributesIfFiltered(
             await routes(
                 like: leg, from: fix, fromName: "Current location",
-                to: item.placemark.coordinate, toName: name))
+                to: stopCoordinate, toName: name))
         guard
             var leg1 = FasterRoutePolicy.swapPick(
                 hop, leg: leg, filters: routeFilters,
@@ -7263,7 +7306,10 @@ final class AppModel: ObservableObject {
                 pendingStopName = stopBefore
                 pendingStopKind = kindBefore
             }
-            return false
+            return .noLegalRoute(
+                hop.isEmpty
+                    ? "No road to that stop was found. Check your connection and try again."
+                    : "No road to that stop fits your trip settings.")
         }
         // Driver may have ended/finished the trip while leg1 planned: that
         // trip's stop is gone with it, and a new trip's is its own.
@@ -7272,15 +7318,16 @@ final class AppModel: ObservableObject {
                 pendingStopName = nil
                 pendingStopKind = nil
             }
-            return false
+            return .notReady
         }
         leg1.planKind = leg.planKind  // later replans keep the driver's choice
         startLeg(leg1)
+        noteFuelStop(addedFuel: addedFuel, leg1: leg1, coordinate: stopCoordinate)
         Task { [weak self] in
             guard let self else { return }
             let onward = await self.withAttributesIfFiltered(
                 await self.routes(
-                    like: leg, from: item.placemark.coordinate, fromName: name,
+                    like: leg, from: stopCoordinate, fromName: name,
                     to: dest.coordinate, toName: dest.name))
             guard
                 var leg2 = FasterRoutePolicy.swapPick(
@@ -7296,7 +7343,7 @@ final class AppModel: ObservableObject {
             else { return }
             self.upcomingLeg = scored
         }
-        return true
+        return .added
     }
 
     /// Arrival at an added stop rolls into the pre-planned continuation leg;
@@ -7577,6 +7624,8 @@ struct FLOWSApp: App {
                         // flows://smartcar?code=… — the OAuth callback.
                         if url.host == "smartcar" || url.absoluteString.contains("smartcar") {
                             Task { await model.smartcar.handleCallback(url: url) }
+                        } else if url.host == "plan" {
+                            model.openSharedLink(url)
                         }
                     }
             }

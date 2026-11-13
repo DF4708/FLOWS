@@ -45,6 +45,7 @@ const BRIDGES: &[&str] = &[
     "src/risk_area.rs",
     "src/risk_field.rs",
     "src/route_blend.rs",
+    "src/trip_engines.rs",
     "src/trip_readouts.rs",
     "src/viewport_point.rs",
     "src/route_designations.rs",

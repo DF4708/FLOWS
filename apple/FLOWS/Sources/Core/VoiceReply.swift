@@ -237,6 +237,7 @@ enum VoicePick {
                 yesNo?(nil)
                 dictation?(nil)
             }
+            WakePhraseListener.shared.yieldMic()
             teardown()
             session += 1
             let mine = session

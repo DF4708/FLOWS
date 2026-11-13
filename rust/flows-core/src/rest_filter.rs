@@ -1,0 +1,80 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+//! The truck-parking and rest-stop rules (E1, W12): what an Overpass element
+//! or a federal row must be to be offered.
+
+/// Kind codes.
+pub const KIND_REST_AREA: f64 = 0.0;
+pub const KIND_SERVICES: f64 = 1.0;
+pub const KIND_TOILETS: f64 = 2.0;
+pub const KIND_FEDERAL: f64 = 3.0;
+pub const KIND_PARKING: f64 = 4.0;
+/// Note codes.
+pub const NOTE_NONE: f64 = 0.0;
+pub const NOTE_ASK_STORE: f64 = 1.0;
+pub const NOTE_CHECK_OPEN: f64 = 2.0;
+pub const NOTE_RESTROOMS_ONLY: f64 = 3.0;
+
+fn tag<'a>(tags: &'a str, key: &str) -> Option<&'a str> {
+    tags.split(';').find_map(|kv| kv.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim()))
+}
+
+fn chain_note(lower_name: &str) -> f64 {
+    if lower_name.contains("buc-ee") || lower_name.contains("bucee") {
+        NOTE_RESTROOMS_ONLY
+    } else if lower_name.starts_with("love's") || lower_name.starts_with("loves") {
+        NOTE_ASK_STORE
+    } else {
+        NOTE_NONE
+    }
+}
+
+/// One element: `[keep 0/1, kind, note]`. `tags` is `key=value` pairs joined
+/// by `;`; the federal table rows carry `source=federal`.
+#[must_use]
+pub fn classify(name: &str, tags: &str) -> [f64; 3] {
+    let drop = [0.0, KIND_PARKING, NOTE_NONE];
+    let lower = name.to_lowercase();
+    if tag(tags, "fee") == Some("yes") || tag(tags, "amenity") == Some("fuel") {
+        return drop;
+    }
+    if tag(tags, "source") == Some("federal") {
+        let note = if chain_note(&lower) == NOTE_RESTROOMS_ONLY { NOTE_RESTROOMS_ONLY } else { NOTE_CHECK_OPEN };
+        return [1.0, KIND_FEDERAL, note];
+    }
+    let amenity = tag(tags, "amenity");
+    match tag(tags, "highway") {
+        Some("rest_area") => return [1.0, KIND_REST_AREA, NOTE_NONE],
+        Some("services") => return [1.0, KIND_SERVICES, chain_note(&lower)],
+        _ => {}
+    }
+    if amenity == Some("toilets") {
+        return [1.0, KIND_TOILETS, NOTE_NONE];
+    }
+    if amenity == Some("parking") {
+        let hgv = matches!(tag(tags, "hgv"), Some("yes" | "designated"));
+        let access = tag(tags, "access");
+        let access_ok = !matches!(access, Some("private" | "no" | "customers"));
+        if (hgv || access.is_some()) && access_ok {
+            return [1.0, KIND_PARKING, chain_note(&lower)];
+        }
+    }
+    drop
+}
+
+/// All elements: `[keep, kind, note]` each.
+#[must_use]
+pub fn filter(names: &[&str], tags: &[&str]) -> Vec<f64> {
+    let n = names.len().min(tags.len());
+    let mut out = Vec::with_capacity(n * 3);
+    for i in 0..n {
+        out.extend(classify(names[i], tags[i]));
+    }
+    out
+}

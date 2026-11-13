@@ -382,7 +382,7 @@ final class CrashDetectionService: ObservableObject {
                 .playAndRecord, mode: .voiceChat,
                 options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
             try? AVAudioSession.sharedInstance().setActive(true)
-            let utterance = AVSpeechUtterance(string: text)
+            let utterance = SpokenText.utterance(text)
             utterance.rate = 0.5
             synthesizer.speak(utterance)
         }

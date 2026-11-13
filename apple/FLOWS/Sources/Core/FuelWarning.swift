@@ -45,6 +45,14 @@ enum FuelWarning {
         }
     }
 
+    // MARK: short-fuel pop-up (P9)
+
+    /// Said once when a planned trip is longer than the fuel and the chosen
+    /// stops can cover. Plain words, one line.
+    static let shortFuelText = "You may run low on gas on this trip. Plan a fuel stop."
+    /// How long that pop-up stays up.
+    static let shortFuelSeconds = 5.0
+
     // MARK: reachable-station warning
 
     /// A refuel candidate ahead on the route that sells the vehicle's fuel.

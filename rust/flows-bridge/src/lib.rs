@@ -81,6 +81,7 @@ pub mod seasonal;
 pub mod tags_and_replies;
 pub mod tourist_info;
 pub mod transit;
+pub mod trip_engines;
 pub mod trip_readouts;
 pub mod trip_vehicle;
 pub mod vehicle_policy;

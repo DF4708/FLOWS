@@ -56,6 +56,9 @@ struct PlannedRoute: Identifiable, Sendable {
     let sourceName: String
     let destinationName: String
     var planKind: RoutePlanKind = .standard
+    /// A via detour is two requests joined: the second half. One tail only.
+    /// Distance, time and steps read the whole; the head is `route`.
+    var tail: SharedMapRoute?
 
     init(
         route: MKRoute, sourceName: String, destinationName: String,
@@ -182,8 +185,10 @@ struct PlannedRoute: Identifiable, Sendable {
     /// neither take the learned driving pace nor teach it.
     var isWalk: Bool { route.transportType == .walking || isWalkingEstimate }
     var etaOverride: TimeInterval?
-    var eta: TimeInterval { etaOverride ?? route.expectedTravelTime }  // traffic-aware unless overridden
-    var distanceMeters: Double { route.distance }
+    var eta: TimeInterval {
+        (etaOverride ?? route.expectedTravelTime) + (tail?.route.expectedTravelTime ?? 0)
+    }  // traffic-aware unless overridden
+    var distanceMeters: Double { route.distance + (tail?.route.distance ?? 0) }
     var riskBand: RiskBand { FlowsCore.riskBand(score: weatherRisk) }
     /// Apple's route descriptor, e.g. "I-90 E" — the "via …" line on cards.
     var via: String { route.name }
@@ -527,8 +532,6 @@ struct TowingFilterHold: Equatable {
 final class RouteService: ObservableObject {
     @Published private(set) var isPlanning = false
 
-    private let geocoder = CLGeocoder()
-
     /// Geocode free text ("ZIP, county, or city" — same contract as the web
     /// planner) into a coordinate.
     ///   * Raw coordinates ("43.0731, -89.4012") plan directly — no
@@ -546,40 +549,60 @@ final class RouteService: ObservableObject {
         if let point = CoordinateInput.parse(query) {
             return (point, CoordinateInput.displayName(point))
         }
-        do {
-            let placemarks = try await geocoder.geocodeAddressString(query)
-                .filter { $0.location != nil }
-            let pm: CLPlacemark?
-            if let near {
-                pm = placemarks.min {
-                    POIRanking.meters($0.location!.coordinate, near)
-                        < POIRanking.meters($1.location!.coordinate, near)
-                }
-            } else {
-                pm = placemarks.first
-            }
-            guard let pm, let loc = pm.location else {
-                throw RouteError.notFound(query)
-            }
-            let name = pm.locality ?? pm.name ?? query
-            return (loc.coordinate, name)
-        } catch {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = query
-            if let near {
-                request.region = MKCoordinateRegion(
-                    center: near, latitudinalMeters: 200_000, longitudinalMeters: 200_000)
-            }
-            guard
-                let item = (try? await MKLocalSearch(request: request).start())?
-                    .mapItems.first
-            else { throw error }  // surface the ORIGINAL failure
+        // T1: a FRESH geocoder per call (two calls on one shared geocoder
+        // cancel each other), under a time limit (a geocoder that never
+        // answers must not hold the plan).
+        let first = await Deadline.race(Deadline.geocodeSeconds) {
+            await Self.appleGeocode(query, near: near)
+        }
+        if let first { return first }
+        let second = await Deadline.race(Deadline.searchSeconds) {
+            await Self.searchGeocode(query, near: near)
+        }
+        if let second {
             FlowsDiag.logThrottled(
                 key: "geocode.fallback", .info, "geocode",
-                "CLGeocoder failed — MKLocalSearch answered the plan query")
-            let pm = item.placemark
-            return (pm.coordinate, pm.locality ?? item.name ?? query)
+                "CLGeocoder gave nothing — MKLocalSearch answered the plan query")
+            return second
         }
+        throw RouteError.notFound(query)
+    }
+
+    /// CLGeocoder's answer, nearest-first when `near` is known; nil when it
+    /// finds nothing or fails. A new geocoder every call.
+    nonisolated private static func appleGeocode(
+        _ query: String, near: CLLocationCoordinate2D?
+    ) async -> (CLLocationCoordinate2D, String)? {
+        let geocoder = CLGeocoder()
+        guard let placemarks = try? await geocoder.geocodeAddressString(query) else { return nil }
+        let located = placemarks.filter { $0.location != nil }
+        let pm: CLPlacemark?
+        if let near {
+            pm = located.min {
+                POIRanking.meters($0.location!.coordinate, near)
+                    < POIRanking.meters($1.location!.coordinate, near)
+            }
+        } else {
+            pm = located.first
+        }
+        guard let pm, let loc = pm.location else { return nil }
+        return (loc.coordinate, pm.locality ?? pm.name ?? query)
+    }
+
+    /// MKLocalSearch's answer to the same words (a different Apple service).
+    nonisolated private static func searchGeocode(
+        _ query: String, near: CLLocationCoordinate2D?
+    ) async -> (CLLocationCoordinate2D, String)? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        if let near {
+            request.region = MKCoordinateRegion(
+                center: near, latitudinalMeters: 200_000, longitudinalMeters: 200_000)
+        }
+        guard let item = (try? await MKLocalSearch(request: request).start())?.mapItems.first
+        else { return nil }
+        let pm = item.placemark
+        return (pm.coordinate, pm.locality ?? item.name ?? query)
     }
 
     /// Plan DISTINCT route strategies with live traffic and return
@@ -630,12 +653,12 @@ final class RouteService: ObservableObject {
         // fallback + notice always engage (Apple errors long walking asks).
         if walking {
             guard
-                let resp = try? await MKDirections(request: request(kind: .standard))
-                    .calculate()
+                let found = await Self.calculate(
+                    { request(kind: .standard) }, seconds: Deadline.otherDirectionsSeconds)
             else { return [] }
-            return resp.routes.map {
+            return found.map {
                 PlannedRoute(
-                    route: $0, sourceName: fromName, destinationName: toName,
+                    route: $0.route, sourceName: fromName, destinationName: toName,
                     planKind: .standard)
             }
         }
@@ -651,30 +674,37 @@ final class RouteService: ObservableObject {
         let beyondEveryday =
             POIRanking.meters(from, to)
             > EverydayStore.defaultMiles * 1609.344
-        async let standardResp = MKDirections(request: request(kind: .standard)).calculate()
-        async let localResp = try? MKDirections(request: request(kind: .avoidHighways)).calculate()
-        async let tollFreeResp =
+        // T1: every request runs under a time limit; none can hang the plan.
+        async let standardResp = Self.calculateStrict(
+            { request(kind: .standard) }, seconds: Deadline.directionsSeconds)
+        async let localResp = Self.calculate(
+            { request(kind: .avoidHighways) }, seconds: Deadline.otherDirectionsSeconds)
+        async let tollFreeResp: [SharedMapRoute]? =
             (includeTollFree || beyondEveryday)
-            ? (try? MKDirections(request: request(kind: .tollFree)).calculate()) : nil
+            ? await Self.calculate(
+                { request(kind: .tollFree) }, seconds: Deadline.otherDirectionsSeconds) : nil
 
-        let standard = try await standardResp
-        guard !standard.routes.isEmpty else { throw RouteError.noRoute }
+        guard let standardAnswer = await standardResp else { throw RouteError.tookTooLong }
+        let standard = try standardAnswer.get()
+        guard !standard.isEmpty else { throw RouteError.noRoute }
 
-        var planned = standard.routes.map {
+        var planned = standard.map {
             PlannedRoute(
-                route: $0, sourceName: fromName, destinationName: toName,
+                route: $0.route, sourceName: fromName, destinationName: toName,
                 planKind: .standard)
         }
         // Merge the other profiles, dropping geometric near-duplicates of a
         // standard alternate (same length and ETA to within a bucket).
         var seen = Set(planned.map { Self.dedupeKey($0.route) })
-        for r in (await tollFreeResp)?.routes ?? [] where seen.insert(Self.dedupeKey(r)).inserted {
+        for shared in (await tollFreeResp) ?? [] where seen.insert(Self.dedupeKey(shared.route)).inserted {
+            let r = shared.route
             planned.append(
                 PlannedRoute(
                     route: r, sourceName: fromName,
                     destinationName: toName, planKind: .tollFree))
         }
-        for r in (await localResp)?.routes ?? [] where seen.insert(Self.dedupeKey(r)).inserted {
+        for shared in (await localResp) ?? [] where seen.insert(Self.dedupeKey(shared.route)).inserted {
+            let r = shared.route
             planned.append(
                 PlannedRoute(
                     route: r, sourceName: fromName,
@@ -697,6 +727,29 @@ final class RouteService: ObservableObject {
             }
         }
         return capped.sorted { $0.eta < $1.eta }
+    }
+
+    /// One directions request under a time limit; nil on a failure or a
+    /// timeout (the best-effort profiles).
+    nonisolated private static func calculate(
+        _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
+    ) async -> [SharedMapRoute]? {
+        let answer = await calculateStrict(build, seconds: seconds)
+        return try? answer?.get()
+    }
+
+    /// The same, keeping the failure so the plan can say it. nil = timed out.
+    nonisolated private static func calculateStrict(
+        _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
+    ) async -> Result<[SharedMapRoute], Error>? {
+        await Deadline.race(seconds) {
+            do {
+                let response = try await MKDirections(request: build()).calculate()
+                return .success(response.routes.map { SharedMapRoute($0) })
+            } catch {
+                return .failure(error)
+            }
+        }
     }
 
     /// Routes within ~400 m and ~45 s of each other are the same road choice.
@@ -816,12 +869,15 @@ enum RouteError: LocalizedError {
     case noRoute
     /// No fix, no typed start and nothing known to start from.
     case noStart
+    /// A step passed its time limit (Deadline); the plan says so in plain words.
+    case tookTooLong
 
     var errorDescription: String? {
         switch self {
         case .notFound(let q): return "Couldn't find “\(q)”. Try a ZIP, city, or county."
         case .noRoute: return "No drivable route found between those points."
         case .noStart: return "No starting point yet. Type where you're starting from."
+        case .tookTooLong: return "Planning took too long. Check your internet and try again."
         }
     }
 

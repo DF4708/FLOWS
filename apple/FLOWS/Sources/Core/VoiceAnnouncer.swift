@@ -295,7 +295,7 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func start(_ entry: SpeechLineQueue<String>.Entry) {
-        let utterance = AVSpeechUtterance(string: entry.line)
+        let utterance = SpokenText.utterance(entry.line)
         utterance.rate = spokenRate
         utterance.voice = spokenVoice
         #if os(iOS)

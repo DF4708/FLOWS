@@ -1,0 +1,175 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+import CoreLocation
+import Foundation
+import MapKit
+
+/// The fuel question on the driving screen. The screen counts the seconds
+/// and calls `dismissPrompt(.fuel)`; nothing here closes it by itself.
+struct FuelPrompt: Equatable, Sendable {
+    var visibleSeconds: Double { 10 }
+}
+
+/// "You may run low on gas on this trip." Shown five seconds.
+struct ShortFuelPrompt: Equatable, Sendable {
+    let text: String
+    let shortfallMiles: Double
+    var visibleSeconds: Double { 5 }
+}
+
+enum PromptKind: Equatable, Sendable {
+    case fuel, charge, trafficAhead, tooLong, shortFuel
+}
+
+enum AddStopResult: Equatable, Sendable {
+    case added
+    case noLegalRoute(String)
+    case notReady
+}
+
+extension AppModel {
+    // MARK: - Prompts
+
+    /// Clear one prompt. Safe to call again.
+    func dismissPrompt(_ kind: PromptKind) {
+        switch kind {
+        case .fuel:
+            if refuelPrompt { refuelPrompt = false }
+            if fuelPrompt != nil { fuelPrompt = nil }
+        case .charge:
+            if chargePrompt { chargePrompt = false }
+        case .trafficAhead:
+            if trafficAheadPrompt != nil { trafficAheadPrompt = nil }
+        case .tooLong:
+            if tooLongPrompt != nil { tooLongPrompt = nil }
+        case .shortFuel:
+            if shortFuelPrompt != nil { shortFuelPrompt = nil }
+        }
+    }
+
+    /// The driver says how full the tank is now: 10, 33, 50 or 75 percent.
+    /// A pop-up nobody answers changes nothing.
+    func answerFuelPrompt(percent: Int) {
+        let level = min(1, max(0, Double(percent) / 100))
+        answerRefuelPrompt(didFill: true, levelNow: level)
+        dismissPrompt(.fuel)
+    }
+
+    /// "Did you charge?" Yes sets the charge to at least 80 percent; No
+    /// leaves it. Either way this departure is not asked again.
+    func answerChargePrompt(charged: Bool) {
+        if charged {
+            vehicle.setFuelLevel(ChargeAsk.levelAfterYes(current: vehicle.displayedFuelFraction))
+        }
+        ChargeAskStore.shared.markAsked()
+        dismissPrompt(.charge)
+    }
+
+    // MARK: - Fuel plan
+
+    /// A fuel stop the driver added: its mile mark joins the plan.
+    func noteFuelStop(addedFuel: Bool, leg1: PlannedRoute, coordinate: CLLocationCoordinate2D) {
+        guard addedFuel else { return }
+        let mile = leg1.distanceMeters / 1609.344
+        if !fuelStops.contains(where: { abs($0.mile - mile) < 0.1 }) {
+            fuelStops.append(FuelStop(mile: mile, coordinate: coordinate))
+        }
+        recomputeFuelPlan()
+    }
+
+    /// The plan for the route being driven or looked at. Called on a route
+    /// change and on every station pick or removal; the screens only read it.
+    func recomputeFuelPlan() {
+        guard let route = navigation.route ?? routeChoices.first else {
+            fuelPlan = nil
+            if shortFuelPrompt != nil { shortFuelPrompt = nil }
+            return
+        }
+        let before = fuelPlan?.status
+        let plan = FuelPoints.compute(route: route, vehicle: vehicle, stops: fuelStops)
+        if plan != fuelPlan { fuelPlan = plan }
+        if plan.status == .short {
+            if before != .short, shortFuelPrompt == nil {
+                shortFuelPrompt = ShortFuelPrompt(
+                    text: FuelWarning.shortFuelText, shortfallMiles: plan.shortfallMiles)
+            }
+        } else if shortFuelPrompt != nil {
+            shortFuelPrompt = nil
+        }
+    }
+
+    // MARK: - Voice
+
+    /// Speak with the voice that serves the picked slot, once the driver has
+    /// picked one.
+    func applyVoiceSlot() {
+        guard UserDefaults.standard.object(forKey: "flows.voiceSlot") != nil else { return }
+        VoiceAnnouncer.shared.setVoice(id: VoiceChoices.shared.pick(slot: voiceSlot))
+    }
+
+    // MARK: - Picks and links
+
+    /// Look up a row that has no point yet (an Apple completion) under the
+    /// planning time limits.
+    func resolveSuggestion(_ s: DestinationSearch.Suggestion) async -> PlannerPick? {
+        if let pick = s.pick { return pick }
+        let found = await Deadline.race(Deadline.geocodeSeconds) { [router, location] () -> PlannerPick? in
+            guard let (point, name) = try? await router.geocode(s.searchText, near: location.coordinate)
+            else { return nil }
+            return PlannerPick(text: s.searchText, coordinate: point, name: s.title.isEmpty ? name : s.title)
+        }
+        return found
+    }
+
+    /// A link was opened: a good plan is opened, a bad one is refused and
+    /// nothing changes.
+    func openSharedLink(_ url: URL) {
+        switch ShareLink.decode(url) {
+        case .plan(let plan):
+            openSharedPlan(plan)
+        case .refused(let why):
+            plannerNotice = why
+        }
+    }
+
+    /// Plan a shared trip: where it ends, and where it starts when it says.
+    /// The stops are looked up with it; a name that cannot be found stops the
+    /// plan with the reason.
+    func openSharedPlan(_ plan: SharedPlan) {
+        if let h = plan.avoidHighways { setRouteFilter(.noHighways, on: h) }
+        Task { [weak self] in
+            guard let self else { return }
+            let from: PlannerEndpoint
+            if let s = plan.start {
+                from = .coordinate(s.coordinate, name: s.name.isEmpty ? "Start" : s.name)
+            } else if let here = self.bestKnownPosition {
+                from = .coordinate(here.coordinate, name: here.label)
+            } else {
+                self.plannerNotice = "FLOWS does not know where you are. Allow location and try again."
+                return
+            }
+            let to = PlannerEndpoint.coordinate(
+                plan.end.coordinate, name: plan.end.name.isEmpty ? "Destination" : plan.end.name)
+            let via = plan.stops.map {
+                PlannerEndpoint.coordinate($0.coordinate, name: $0.name.isEmpty ? "Stop" : $0.name)
+            }
+            switch await PlanRun.run(from: from, to: to, via: via) {
+            case .routes(let routes, let notice):
+                self.present(routes: routes)
+                if let notice { self.plannerNotice = notice }
+            case .failed(let why):
+                self.plannerNotice = why
+            }
+        }
+    }
+
+    private func setRouteFilter(_ filter: RouteFilter, on: Bool) {
+        if on { routeFilters.insert(filter) } else { routeFilters.remove(filter) }
+    }
+}

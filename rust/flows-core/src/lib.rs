@@ -126,6 +126,22 @@ pub mod trip_shape;
 pub mod trip_vehicle;
 pub mod vehicle_policy;
 pub mod viewport_point;
+pub mod charge_ask;
+pub mod fuel_points;
+pub mod link_setup;
+pub mod meal_windows;
+pub mod places_along;
+pub mod plan_run;
+pub mod rest_clock;
+pub mod rest_filter;
+pub mod route_variety;
+pub mod share_link;
+pub mod spoken_text;
+pub mod traffic_ahead;
+pub mod voice_rules;
+pub mod wake_phrase;
+pub mod walkthrough_radio;
+pub mod wiki_text;
 pub mod wmo_alerts;
 
 pub use families::{

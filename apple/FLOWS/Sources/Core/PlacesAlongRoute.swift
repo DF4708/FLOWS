@@ -1,0 +1,308 @@
+// -----------------------------------------------------------------------------
+// Copyright (c) 2026 David B. Foster. All rights reserved.
+// Contact: wizeman555@gmail.com
+// Unauthorized copying, distribution, modification, or use of this file, in
+// whole or in part, is strictly prohibited without the express written
+// permission of the copyright holder.
+// -----------------------------------------------------------------------------
+
+import CoreLocation
+import FlowsBridge
+import Foundation
+import MapKit
+
+/// What a Trip Options list shows (E1).
+enum PlaceKind: Hashable, Sendable {
+    case tourist, fuel, food, showers, weighStations, hotels, rest, truckParking
+}
+
+enum PlaceIcon: Equatable, Sendable {
+    case restroom, truck, store, fuel, food, bed, scale, shower, sight
+}
+
+struct AlongPlace: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+    let milesFromRoute: Double
+    let milesAlong: Double
+    let detail: String?
+    let warning: String?
+    let icon: PlaceIcon
+
+    static func == (a: AlongPlace, b: AlongPlace) -> Bool { a.id == b.id }
+}
+
+enum PlaceList: Equatable, Sendable {
+    case ready([AlongPlace])
+    case empty(String)
+    case failed(String)
+}
+
+/// Places along a planned route. MapKit answers fuel, food, hotels, tourist
+/// sights and weigh stations; Overpass answers showers, rest stops and truck
+/// parking (through the mirror ladder). Which of them lie within reach of the
+/// road, how far off and how far along, is decided in
+/// rust/flows-core/src/places_along.rs; what a rest stop or parking element
+/// must be to be offered is in rust/flows-core/src/rest_filter.rs.
+@MainActor
+enum PlacesAlongRoute {
+    private static var cache: [String: [AlongPlace]] = [:]
+
+    private static let maxOffMiles = 5.0
+    private static let metersPerMile = 1609.344
+    private static let maxRows = 40
+    private static let maxCorridorPoints = 1500
+    private static let searchStepMiles = 40.0
+    private static let maxSearchCenters = 12
+
+    static let emptyText = "None found on this route"
+
+    static func list(_ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false) async -> PlaceList {
+        let key = "\(route.id.uuidString)/\(kind)"
+        if !refresh, let hit = cache[key] {
+            return hit.isEmpty ? .empty(emptyText) : .ready(hit)
+        }
+        let flat = route.flatCoordinates
+        guard flat.count >= 4 else { return .failed("This route has no road to look along.") }
+        let total = route.distanceMeters / metersPerMile
+        let candidates: [Candidate]?
+        switch kind {
+        case .showers, .rest, .truckParking:
+            candidates = await overpassCandidates(kind, flat: flat)
+        default:
+            candidates = await mapKitCandidates(kind, route: route, totalMiles: total)
+        }
+        guard let candidates else {
+            return .failed("Could not look for places right now. Check your connection and try again.")
+        }
+        let places = corridor(candidates, flat: flat)
+        cache[key] = places
+        return places.isEmpty ? .empty(emptyText) : .ready(places)
+    }
+
+    /// A place a source found, before the route has been asked.
+    struct Candidate: Sendable {
+        let name: String
+        let latitude: Double
+        let longitude: Double
+        let detail: String?
+        let warning: String?
+        let icon: PlaceIcon
+    }
+
+    // MARK: - The road
+
+    private static func corridor(_ candidates: [Candidate], flat: [Double]) -> [AlongPlace] {
+        guard !candidates.isEmpty else { return [] }
+        var pairs = flat.count / 2
+        var road = flat
+        if pairs > maxCorridorPoints {
+            let step = (pairs + maxCorridorPoints - 1) / maxCorridorPoints
+            var thin: [Double] = []
+            var i = 0
+            while i < pairs {
+                thin.append(flat[2 * i])
+                thin.append(flat[2 * i + 1])
+                i += step
+            }
+            // The last point always stays, so the along-distance reaches the end.
+            thin.append(flat[flat.count - 2])
+            thin.append(flat[flat.count - 1])
+            road = thin
+            pairs = thin.count / 2
+        }
+        var cand: [Double] = []
+        for c in candidates {
+            cand.append(c.latitude)
+            cand.append(c.longitude)
+        }
+        let answer = Array(
+            road.lent { r in
+                cand.lent { c in
+                    flows_places_corridor(r, Int64(pairs), c, Int64(candidates.count), maxOffMiles)
+                }
+            })
+        var out: [AlongPlace] = []
+        var i = 0
+        while i + 2 < answer.count {
+            defer { i += 3 }
+            let idx = Int(answer[i])
+            guard idx >= 0, idx < candidates.count else { continue }
+            let c = candidates[idx]
+            out.append(
+                AlongPlace(
+                    id: "\(c.latitude.fixed(5)),\(c.longitude.fixed(5)),\(c.name)",
+                    name: c.name,
+                    coordinate: CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude),
+                    milesFromRoute: answer[i + 1], milesAlong: answer[i + 2],
+                    detail: c.detail, warning: c.warning, icon: c.icon))
+            if out.count >= maxRows { break }
+        }
+        return out
+    }
+
+    // MARK: - MapKit kinds
+
+    private struct Hit: Sendable {
+        let name: String
+        let latitude: Double
+        let longitude: Double
+    }
+
+    private static func mapKitCandidates(
+        _ kind: PlaceKind, route: PlannedRoute, totalMiles: Double
+    ) async -> [Candidate]? {
+        let query: String
+        let icon: PlaceIcon
+        switch kind {
+        case .fuel: (query, icon) = ("gas station", .fuel)
+        case .food: (query, icon) = ("restaurant", .food)
+        case .hotels: (query, icon) = ("hotel", .bed)
+        case .weighStations: (query, icon) = ("weigh station", .scale)
+        default: (query, icon) = ("tourist attraction", .sight)
+        }
+        var centers: [CLLocationCoordinate2D] = []
+        var mile = 0.0
+        while mile <= totalMiles, centers.count < maxSearchCenters {
+            if let p = route.point(atMile: mile) { centers.append(p.coordinate) }
+            mile += searchStepMiles
+        }
+        if let end = route.point(atMile: totalMiles) { centers.append(end.coordinate) }
+        guard !centers.isEmpty else { return [] }
+        var hits: [Hit] = []
+        var answered = false
+        for center in centers {
+            let lat = center.latitude
+            let lon = center.longitude
+            let found = await Deadline.race(Deadline.searchSeconds) { () -> [Hit]? in
+                await search(query, lat: lat, lon: lon)
+            }
+            if let found {
+                answered = true
+                hits.append(contentsOf: found)
+            }
+        }
+        guard answered else { return nil }
+        var seen = Set<String>()
+        return hits.compactMap { h in
+            let key = "\(h.name.lowercased())|\((h.latitude * 200).rounded())|\((h.longitude * 200).rounded())"
+            guard seen.insert(key).inserted else { return nil }
+            return Candidate(
+                name: h.name, latitude: h.latitude, longitude: h.longitude,
+                detail: nil, warning: nil, icon: icon)
+        }
+    }
+
+    private nonisolated static func search(_ query: String, lat: Double, lon: Double) async -> [Hit]? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = .pointOfInterest
+        request.region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+            latitudinalMeters: 30_000, longitudinalMeters: 30_000)
+        guard let response = try? await MKLocalSearch(request: request).start() else { return nil }
+        return response.mapItems.compactMap { item in
+            guard let name = item.name, !name.isEmpty else { return nil }
+            let c = item.placemark.coordinate
+            guard CLLocationCoordinate2DIsValid(c) else { return nil }
+            return Hit(name: name, latitude: c.latitude, longitude: c.longitude)
+        }
+    }
+
+    // MARK: - Overpass kinds
+
+    private struct Row {
+        let name: String
+        let tags: String
+        let lat: Double
+        let lon: Double
+    }
+
+    private static func overpassCandidates(_ kind: PlaceKind, flat: [Double]) async -> [Candidate]? {
+        // A thin copy of the road for the query: at most about 60 points.
+        let pairs = flat.count / 2
+        let step = max(1, pairs / 60)
+        var pts: [String] = []
+        var i = 0
+        while i < pairs {
+            pts.append("\(flat[2 * i].fixed(4)),\(flat[2 * i + 1].fixed(4))")
+            i += step
+        }
+        pts.append("\(flat[flat.count - 2].fixed(4)),\(flat[flat.count - 1].fixed(4))")
+        let line = pts.joined(separator: ",")
+        let radius = Int(maxOffMiles * metersPerMile)
+        let around = "(around:\(radius),\(line))"
+        let body: String
+        switch kind {
+        case .showers:
+            body = "nwr[\"amenity\"=\"shower\"]\(around);nwr[\"shower\"=\"yes\"]\(around);"
+        case .rest:
+            body =
+                "nwr[\"highway\"=\"rest_area\"]\(around);nwr[\"highway\"=\"services\"]\(around);"
+                + "nwr[\"amenity\"=\"toilets\"]\(around);"
+        default:
+            body =
+                "nwr[\"amenity\"=\"parking\"][\"hgv\"~\"yes|designated\"]\(around);"
+                + "nwr[\"amenity\"=\"parking\"][\"parking\"=\"truck\"]\(around);"
+        }
+        let query = "[out:json][timeout:25];(\(body));out center 200;"
+        guard let elements = await LiveHazardFeedFetcher.overpassElements(post: query) else { return nil }
+
+        var rows: [Row] = []
+        for e in elements {
+            let tags = e["tags"] as? [String: String] ?? [:]
+            var lat = e["lat"] as? Double
+            var lon = e["lon"] as? Double
+            if lat == nil, let center = e["center"] as? [String: Double] {
+                lat = center["lat"]
+                lon = center["lon"]
+            }
+            guard let lat, let lon else { continue }
+            let joined = tags.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+                .joined(separator: ";")
+            rows.append(Row(name: tags["name"] ?? "", tags: joined, lat: lat, lon: lon))
+        }
+        guard !rows.isEmpty else { return [] }
+        let names = RustTextColumn(rows.map(\.name))
+        let tagColumn = RustTextColumn(rows.map(\.tags))
+        let verdict = Array(
+            names.with { n, nl, _ in
+                tagColumn.with { t, tl, _ in
+                    flows_rest_filter(n, nl, t, tl, Int64(rows.count))
+                }
+            })
+        guard verdict.count >= rows.count * 3 else { return [] }
+        var out: [Candidate] = []
+        for (idx, row) in rows.enumerated() {
+            guard verdict[3 * idx] >= 1 else { continue }
+            let restKind = Int(verdict[3 * idx + 1])
+            let note = Int(verdict[3 * idx + 2])
+            let icon: PlaceIcon
+            let fallback: String
+            switch kind {
+            case .showers: (icon, fallback) = (.shower, "Showers")
+            case .truckParking: (icon, fallback) = (.truck, "Truck parking")
+            default:
+                switch restKind {
+                case 1: (icon, fallback) = (.store, "Service plaza")
+                case 2: (icon, fallback) = (.restroom, "Restrooms")
+                default: (icon, fallback) = (.restroom, "Rest area")
+                }
+            }
+            let warning: String?
+            switch note {
+            case 1: warning = "Ask in the store"
+            case 2: warning = "Check that it is open"
+            case 3: warning = "Restrooms only"
+            default: warning = nil
+            }
+            out.append(
+                Candidate(
+                    name: row.name.isEmpty ? fallback : row.name,
+                    latitude: row.lat, longitude: row.lon,
+                    detail: nil, warning: warning, icon: icon))
+        }
+        return out
+    }
+}
