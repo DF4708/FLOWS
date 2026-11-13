@@ -309,6 +309,10 @@ enum WindowLayout {
             result.frames[.settings] = CGRect(
                 x: bounds.maxX - m.card, y: top, width: m.card, height: h)
             stackTop = max(stackTop, top + h + m.g)
+            // Nothing fits below it, so every stack card (Vehicle Limits
+            // too) is shown as its icon rather than a zero-height frame.
+            result.collapsed.append(contentsOf: stack)
+            stack = []
         }
         let stackAvail = max(columnBottom - stackTop, 0)
         func total(_ items: [WindowSlot]) -> CGFloat {

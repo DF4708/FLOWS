@@ -72,6 +72,13 @@ struct WalkthroughView: View {
             }
         }
         .onAppear {
+            // A redo shows the screen settings as they are now, so Finish
+            // keeps them unless the driver changes a row.
+            if Onboarding.saved.termsAccepted {
+                state.draft.show3D = model.show3DMap
+                state.draft.policeFire = model.scanner.enabled
+                state.draft.screenLight = model.appearanceOverride
+            }
             if let station = WalkthroughRadio.station(region: nil), radio.current == nil {
                 radio.start(station)
             }
