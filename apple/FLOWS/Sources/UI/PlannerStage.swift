@@ -126,68 +126,183 @@ final class PlannerStageModel: ObservableObject {
         addingStop = false
         let name = "Stop at \(coordinate.latitude.fixed(3)), \(coordinate.longitude.fixed(3))"
         let pick = PlannerPick(text: name, coordinate: coordinate, name: name)
-        Task { [weak self] in
-            if model.mode == .navigating {
-                switch await model.addStop(pick) {
-                case .added: self?.stopNotice = "Stop added. The road goes there first."
-                case .noLegalRoute(let why): self?.stopNotice = why
-                case .notReady: self?.stopNotice = "Start the trip first, then add the stop."
-                }
-            } else {
-                let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-                item.name = name
-                self?.stopNotice = await model.addToTrip(item)
+        Task { [weak self] in await self?.addPick(pick, model: model) }
+    }
+
+    /// A place, from the map or from the search field, becomes a stop.
+    func addPick(_ pick: PlannerPick, model: AppModel) async {
+        addingStop = false
+        if model.mode == .navigating {
+            switch await model.addStop(pick) {
+            case .added: stopNotice = "Stop added. The road goes there first."
+            case .noLegalRoute(let why): stopNotice = why
+            case .notReady: stopNotice = "Start the trip first, then add the stop."
             }
-            self?.option = nil
+        } else {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: pick.coordinate))
+            item.name = pick.name
+            stopNotice = await model.addToTrip(item)
         }
+        option = nil
     }
 }
 
-/// Plan Trip: two stacked rows, Yes and No (P1). Together they are as tall
-/// as the round toggles beside them.
-struct PlanTripToggle: View {
+/// A compact two-choice segmented row of a fixed height, so two of them
+/// stack to the height of the round toggles beside them (P1). The chosen
+/// segment carries `isSelected`.
+struct MiniSegmented: View {
+    let titles: [String]
+    let selected: Int
+    let height: CGFloat
+    let choose: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+                let on = index == selected
+                Button {
+                    choose(index)
+                } label: {
+                    Text(title)
+                        .scaledFont(.caption, weight: .semibold)
+                        .lineLimit(1)
+                        .foregroundStyle(on ? Theme.onCTA : Color.primary)
+                        .padding(.horizontal, 10)
+                        .frame(maxHeight: .infinity)
+                        .background(on ? Theme.cta : Color.clear)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .frame(height: height)
+        .background(Theme.fill(0.06))
+        .clipShape(Capsule())
+        .fixedSize()
+    }
+}
+
+/// Drive | Walk with Plan trip Yes | No directly under it: the pair is as
+/// tall as the round toggles on its right (P1).
+struct TravelAndPlanTripRows: View {
+    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
     @Environment(\.golden) private var golden
 
-    var body: some View {
-        let rowHeight = ChromeMetrics.rowHeight(golden)
-        VStack(alignment: .leading, spacing: 0) {
-            row("Yes", on: stage.planTrip, height: rowHeight)
-            row("No", on: !stage.planTrip, height: rowHeight)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan trip")
-    }
+    let showPlanTrip: Bool
+    let setWalking: (Bool) -> Void
 
-    private func row(_ title: String, on: Bool, height: CGFloat) -> some View {
-        Button {
-            stage.planTrip = (title == "Yes")
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: on ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(on ? Theme.cta : Color.secondary)
-                Text(title)
-                    .scaledFont(.caption, weight: .semibold)
-                    .lineLimit(1)
+    var body: some View {
+        let total = ChromeMetrics.rowHeight(golden)
+        let row = showPlanTrip ? (total - 2) / 2 : total
+        VStack(alignment: .leading, spacing: showPlanTrip ? 2 : 0) {
+            MiniSegmented(
+                titles: ["Drive", "Walk"], selected: model.walkingMode ? 1 : 0, height: row
+            ) { setWalking($0 == 1) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Travel by")
+            if showPlanTrip {
+                HStack(spacing: 4) {
+                    Text("Plan trip")
+                        .scaledFont(.caption2, weight: .bold)
+                        .lineLimit(1)
+                        .fixedSize()
+                    MiniSegmented(
+                        titles: ["Yes", "No"], selected: stage.planTrip ? 0 : 1, height: row
+                    ) { stage.planTrip = ($0 == 0) }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Plan trip")
             }
-            .frame(height: height / 2)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// Plan Trip with its words ahead of the rows.
-struct PlanTripGroup: View {
+/// Add stop by words (P11): a search field with the planner's own place
+/// suggestions, and on iPhone and iPad a mic. A picked suggestion becomes a
+/// stop, off the route or not. Tapping the map stays a second way.
+struct StopSearchField: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var stage: PlannerStageModel
+    @StateObject private var search = DestinationSearch()
+    @State private var text = ""
+    @State private var listening = false
+    @State private var working = false
+
     var body: some View {
-        HStack(spacing: 6) {
-            Text("Plan trip")
-                .scaledFont(.caption, weight: .bold)
-                .lineLimit(1)
-                .fixedSize()
-            PlanTripToggle()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Type or say a place", text: $text)
+                    .textFieldStyle(.plain)
+                    .scaledFont(.caption)
+                    .onChange(of: text) { _, new in
+                        search.update(fragment: new, near: model.location.coordinate)
+                    }
+                    .onSubmit { Task { await add(text: text, pick: nil) } }
+                    .accessibilityLabel("Place to stop at")
+                #if os(iOS)
+                    Button {
+                        guard !listening else { return }
+                        listening = true
+                        VoiceReply.shared.listenForDictation { transcript in
+                            listening = false
+                            guard let transcript, !transcript.isEmpty else { return }
+                            text = transcript
+                        }
+                    } label: {
+                        Image(systemName: listening ? "mic.fill" : "mic")
+                            .foregroundStyle(listening ? Theme.cta : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Say a place")
+                #endif
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Theme.fill(0.06))
+            .clipShape(Capsule())
+            ForEach(search.suggestions.prefix(4)) { row in
+                Button {
+                    Task { await add(text: row.searchText, pick: row.pick) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(row.title).scaledFont(.caption, weight: .semibold).lineLimit(1)
+                        if !row.subtitle.isEmpty {
+                            Text(row.subtitle).scaledFont(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    /// The picked row's own point, or a lookup of the words, then a stop.
+    private func add(text: String, pick: PlannerPick?) async {
+        let words = text.trimmingCharacters(in: .whitespaces)
+        guard !working, !words.isEmpty else { return }
+        working = true
+        defer { working = false }
+        let resolved: PlannerPick
+        if let pick {
+            resolved = pick
+        } else {
+            do {
+                let (coordinate, name) = try await model.router.geocode(
+                    words, near: model.location.coordinate)
+                resolved = PlannerPick(text: words, coordinate: coordinate, name: name)
+            } catch {
+                stage.stopNotice = "Couldn't find that place. Try another name."
+                return
+            }
+        }
+        search.accept()
+        self.text = ""
+        await stage.addPick(resolved, model: model)
     }
 }
 
@@ -224,7 +339,8 @@ struct TripOptionsGrid: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
             if stage.addingStop {
-                Text("Tap the map where you want to stop.")
+                StopSearchField()
+                Text("Or tap the map where you want to stop.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }

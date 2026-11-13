@@ -2087,23 +2087,11 @@ struct RouteChoicesView: View {
         // Drive | Walk: walking uses Apple's pedestrian network
         // (sidewalks/crossings where mapped, real pace). Two named choices —
         // an on/off switch read "off" for driving.
-        Picker(
-            "Travel by",
-            selection: Binding(
-                get: { model.walkingMode },
-                set: { walking in
-                    guard walking != model.walkingMode else { return }
-                    model.walkingMode = walking
-                    Task { await replanForMode() }
-                })
-        ) {
-            Text("Drive").tag(false)
-            Text("Walk").tag(true)
+        TravelAndPlanTripRows(showPlanTrip: stage.stage == .routes) { walking in
+            guard walking != model.walkingMode else { return }
+            model.walkingMode = walking
+            Task { await replanForMode() }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
         // Train/bus/plane/rental are TOGGLES: tinted while active, tap again
         // to turn off. Any mix of them is one trip (TripShape): car, bus and
         // train drives to the train and takes the bus from the far station.
@@ -2171,7 +2159,6 @@ struct RouteChoicesView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             if stage.stage == .routes {
-                PlanTripGroup()
                 if !model.walkingMode { filterChips }
             }
             // A stop added here (a tourist stop, a place tapped on the map):

@@ -88,6 +88,27 @@ import SwiftUI
     /// The checks of layer 1, run against the live SwiftUI layout.
     @MainActor
     enum SweepCheck {
+        /// P10: every point of each drawn meal outline lies within 3 km of the
+        /// road between its two miles.
+        static func mealOutlineViolations(_ ovals: [MealOval]) -> [String] {
+            var found: [String] = []
+            for oval in ovals where oval.path.count >= 2 {
+                var worst = 0.0
+                for point in MealOvalsLayer.outline(oval) {
+                    let here = CLLocation(latitude: point.latitude, longitude: point.longitude)
+                    let near =
+                        oval.path.map {
+                            here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude))
+                        }.min() ?? 0
+                    worst = max(worst, near)
+                }
+                if worst > 3000 {
+                    found.append("meal outline \(oval.meal) strays \(Int(worst)) m from the road (limit 3000)")
+                }
+            }
+            return found
+        }
+
         static func violations(
             registry: WindowRegistry, model: AppModel, size: CGSize
         ) -> [String] {
@@ -244,6 +265,12 @@ import SwiftUI
             for line in SweepCheck.violations(registry: registry, model: model, size: screen) {
                 failures += 1
                 report("VIOLATION seed=\(config.seed) event=\(events) after=\(after) \(line)")
+            }
+            if config.state == .tripOptions {
+                for line in SweepCheck.mealOutlineViolations(stage.ovals) {
+                    failures += 1
+                    report("VIOLATION seed=\(config.seed) event=\(events) after=\(after) \(line)")
+                }
             }
         }
 

@@ -122,8 +122,67 @@ struct MealOvalsLayer: MapContent {
         }
     }
 
-    /// An ellipse, long side along the road, as map points.
+    /// The meal area as map points: a band `widthMeters` wide that follows
+    /// the road, with rounded ends. A stretch with no road points (or one
+    /// not much longer than the band is wide) is a plain ellipse.
     static func outline(_ oval: MealOval) -> [CLLocationCoordinate2D] {
+        guard oval.path.count >= 2, oval.lengthMeters > oval.widthMeters * 1.5 else {
+            return ellipse(oval)
+        }
+        let b = oval.widthMeters / 2
+        let metersPerDegree = 111_320.0
+        let origin = oval.path[0]
+        let cosLat = max(0.05, cos(origin.latitude * .pi / 180))
+        // Local metres (east, north) around the first point.
+        let pts: [(Double, Double)] = oval.path.map {
+            (
+                ($0.longitude - origin.longitude) * metersPerDegree * cosLat,
+                ($0.latitude - origin.latitude) * metersPerDegree
+            )
+        }
+        // Direction of the road at each point, from its neighbours.
+        let dirs: [(Double, Double)] = pts.indices.map { i in
+            let p = pts[max(0, i - 1)]
+            let q = pts[min(pts.count - 1, i + 1)]
+            let dx = q.0 - p.0
+            let dy = q.1 - p.1
+            let len = max(1e-9, (dx * dx + dy * dy).squareRoot())
+            return (dx / len, dy / len)
+        }
+        func coord(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(
+                latitude: origin.latitude + n / metersPerDegree,
+                longitude: origin.longitude + e / (metersPerDegree * cosLat))
+        }
+        var ring: [CLLocationCoordinate2D] = []
+        // Left side going out, a round cap at the far end, the right side
+        // coming back, a round cap at the start.
+        for (i, p) in pts.enumerated() {
+            ring.append(coord(p.0 - dirs[i].1 * b, p.1 + dirs[i].0 * b))
+        }
+        let capSteps = 12
+        func cap(at i: Int, forward sign: Double) {
+            let p = pts[i]
+            let d = dirs[i]
+            for k in 1..<capSteps {
+                var t = Double(k) / Double(capSteps) * .pi
+                // The start cap is entered at the right normal, so it runs backwards.
+                if sign < 0 { t = .pi - t }
+                let nx = -d.1 * cos(t) + sign * d.0 * sin(t)
+                let ny = d.0 * cos(t) + sign * d.1 * sin(t)
+                ring.append(coord(p.0 + nx * b, p.1 + ny * b))
+            }
+        }
+        cap(at: pts.count - 1, forward: 1)
+        for (i, p) in pts.enumerated().reversed() {
+            ring.append(coord(p.0 + dirs[i].1 * b, p.1 - dirs[i].0 * b))
+        }
+        cap(at: 0, forward: -1)
+        return ring
+    }
+
+    /// An ellipse, long side along the road, as map points.
+    static func ellipse(_ oval: MealOval) -> [CLLocationCoordinate2D] {
         let steps = 48
         let a = oval.lengthMeters / 2
         let b = oval.widthMeters / 2

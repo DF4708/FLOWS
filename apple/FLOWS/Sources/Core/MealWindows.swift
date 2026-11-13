@@ -28,6 +28,9 @@ struct MealOval: Equatable, Sendable {
     /// True when part of the route lies outside the time-zone table (US and
     /// Canada), so those stretches used this device's own clock.
     let usesDeviceClock: Bool
+    /// The road between `fromMile` and `toMile`, a point about every mile
+    /// (at most 80); the drawn band follows it.
+    var path: [CLLocationCoordinate2D] = []
 
     static func == (a: MealOval, b: MealOval) -> Bool {
         a.meal == b.meal && a.fromMile == b.fromMile && a.toMile == b.toMile
@@ -101,8 +104,17 @@ enum MealWindows {
                     lengthMeters: max((b - a) * metersPerMile, widthMeters),
                     widthMeters: widthMeters,
                     bearingDegrees: mid?.bearingDegrees ?? p.bearingDegrees,
-                    fromMile: a, toMile: b, usesDeviceClock: usesDevice))
+                    fromMile: a, toMile: b, usesDeviceClock: usesDevice,
+                    path: roadPath(route: route, from: a, to: b)))
         }
         return ovals
+    }
+
+    /// Points on the road from mile `a` to mile `b`, ends included.
+    static func roadPath(route: PlannedRoute, from a: Double, to b: Double) -> [CLLocationCoordinate2D] {
+        let n = Int(min(80, max(1, (b - a).rounded(.up))))
+        return (0...n).compactMap { i in
+            route.point(atMile: a + (b - a) * Double(i) / Double(n))?.coordinate
+        }
     }
 }
