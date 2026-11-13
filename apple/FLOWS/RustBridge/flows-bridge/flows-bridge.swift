@@ -3748,6 +3748,9 @@ public func flows_meal_windows(_ table: UnsafeBufferPointer<UInt8>, _ eta_s: Uns
 public func flows_pixel_scene(_ scene: Int64, _ seed: Int64, _ picks: UnsafeBufferPointer<Double>) -> RustVec<UInt32> {
     RustVec(ptr: __swift_bridge__$flows_pixel_scene(scene, seed, picks.toFfiSlice()))
 }
+public func flows_pixel_scene_frame(_ scene: Int64, _ seed: Int64, _ picks: UnsafeBufferPointer<Double>, _ frame: Int64) -> RustVec<UInt32> {
+    RustVec(ptr: __swift_bridge__$flows_pixel_scene_frame(scene, seed, picks.toFfiSlice(), frame))
+}
 
 
 public func flows_readout_miles(_ meters: Double) -> Double {

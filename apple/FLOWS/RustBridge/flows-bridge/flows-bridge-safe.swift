@@ -565,6 +565,10 @@ public func flows_pixel_scene(_ scene: Int64, _ seed: Int64, _ picks: Span<Doubl
     _flowsLend(picks) { (picks: UnsafeBufferPointer<Double>) -> RustVec<UInt32> in flows_pixel_scene(scene, seed, picks) }
 }
 
+public func flows_pixel_scene_frame(_ scene: Int64, _ seed: Int64, _ picks: Span<Double>, _ frame: Int64) -> RustVec<UInt32> {
+    _flowsLend(picks) { (picks: UnsafeBufferPointer<Double>) -> RustVec<UInt32> in flows_pixel_scene_frame(scene, seed, picks, frame) }
+}
+
 public func flows_readout_grade_at(_ mile: Double, _ stretches: Span<Double>, _ count: Int64) -> Double {
     _flowsLend(stretches) { (stretches: UnsafeBufferPointer<Double>) -> Double in flows_readout_grade_at(mile, stretches, count) }
 }

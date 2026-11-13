@@ -50,13 +50,17 @@ enum PixelScenes {
         let carBottomRow: Int
     }
 
-    /// One scene, or nil when Rust gave no picture.
-    static func render(_ scene: Scene, seed: Int, picks: Picks = Picks()) -> Picture? {
+    /// Frames in one loop: 5 seconds at 6 frames a second.
+    static let loopFrames = 30
+
+    /// One scene, or nil when Rust gave no picture. `frame` is a spot in the
+    /// 30-frame loop (0 is the still picture); it wraps.
+    static func render(_ scene: Scene, seed: Int, picks: Picks = Picks(), frame: Int = 0) -> Picture? {
         let slots: [Double] = [
             Double(picks.shape ?? -1), Double(picks.colour ?? -1), Double(picks.fuel ?? -1),
             Double(picks.extras),
         ]
-        let reply = Array(slots.lent { flows_pixel_scene(scene.rawValue, Int64(seed), $0) })
+        let reply = Array(slots.lent { flows_pixel_scene_frame(scene.rawValue, Int64(seed), $0, Int64(frame)) })
         guard reply.count == width * height + 1 else { return nil }
         return Picture(pixels: Array(reply.dropLast()), carBottomRow: Int(reply[reply.count - 1]))
     }

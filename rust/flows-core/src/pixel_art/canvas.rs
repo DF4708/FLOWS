@@ -339,6 +339,12 @@ impl Canvas {
         Self { px: vec![0xFF00_0000; (W * H) as usize], seed }
     }
 
+    /// A canvas that starts from a finished picture (the cached still layer).
+    #[must_use]
+    pub fn from_pixels(px: Vec<u32>, seed: u32) -> Self {
+        Self { px, seed }
+    }
+
     pub fn put(&mut self, x: i32, y: i32, c: Rgb) {
         if x >= 0 && y >= 0 && x < W && y < H {
             self.px[(y * W + x) as usize] = 0xFF00_0000 | c;

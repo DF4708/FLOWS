@@ -179,6 +179,7 @@ mod ffi {
         ) -> Vec<f64>;
 
         fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32>;
+        fn flows_pixel_scene_frame(scene: i64, seed: i64, picks: &[f64], frame: i64) -> Vec<u32>;
     }
 }
 
@@ -578,5 +579,17 @@ pub fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32> {
         let scene = u32::try_from(scene).unwrap_or(0);
         let seed = u32::try_from(seed.rem_euclid(i64::from(u32::MAX))).unwrap_or(0);
         pixel_art::render(scene, seed, &pixel_art::Picks::from_slots(picks))
+    })
+}
+
+/// One frame of a walkthrough scene's 30-frame loop (5 s at 6 fps); same
+/// layout and failure answer as `flows_pixel_scene`. `frame` wraps, so frame
+/// `f` and `f + 30` are the same picture.
+pub fn flows_pixel_scene_frame(scene: i64, seed: i64, picks: &[f64], frame: i64) -> Vec<u32> {
+    contain(vec![0], || {
+        let scene = u32::try_from(scene).unwrap_or(0);
+        let seed = u32::try_from(seed.rem_euclid(i64::from(u32::MAX))).unwrap_or(0);
+        let frame = u32::try_from(frame.rem_euclid(i64::from(pixel_art::FRAMES))).unwrap_or(0);
+        pixel_art::render_frame(scene, seed, &pixel_art::Picks::from_slots(picks), frame)
     })
 }

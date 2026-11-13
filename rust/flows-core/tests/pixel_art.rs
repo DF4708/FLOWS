@@ -230,3 +230,91 @@ fn no_scene_is_covered_in_a_fifty_percent_checker() {
         }
     }
 }
+
+// ---- Loops: every scene moves and closes its 5 second loop. ----
+
+use flows_core::pixel_art::{render_frame, FRAMES};
+
+#[test]
+fn a_loop_is_thirty_frames_and_closes_for_every_scene() {
+    assert_eq!(FRAMES, 30);
+    let p = picks(0, -1, 0, 0);
+    for s in SCENES {
+        for f in [0, 7, 15, 29] {
+            assert_eq!(render_frame(s, 3, &p, f), render_frame(s, 3, &p, f + FRAMES), "scene {s} frame {f}");
+        }
+        assert_eq!(render(s, 3, &p), render_frame(s, 3, &p, 0));
+    }
+}
+
+#[test]
+fn every_scene_moves_between_frame_0_and_frame_15() {
+    let p = picks(0, -1, 0, 0);
+    for s in SCENES {
+        let d = differing(&render_frame(s, 3, &p, 0)[..N], &render_frame(s, 3, &p, 15)[..N]);
+        assert!(d > 200, "scene {s}: only {d} pixels move");
+    }
+}
+
+#[test]
+fn the_default_garage_car_is_a_red_convertible() {
+    let reddish = |out: &[u32]| {
+        out[..N]
+            .iter()
+            .filter(|w| {
+                let (r, g, b) = ((**w >> 16) & 0xFF, (**w >> 8) & 0xFF, **w & 0xFF);
+                r > 140 && r > g * 2 && r > b * 2
+            })
+            .count()
+    };
+    let n = reddish(&render(GARAGE, 5, &picks(-1, -1, -1, 0)));
+    assert!(n > 300, "only {n} red body pixels in the default garage");
+}
+
+#[test]
+fn the_cliff_road_lines_are_white() {
+    let out = render(CLIFF_ROAD, 5, &picks(0, -1, 0, 0));
+    let (mut white, mut off) = (0, 0);
+    for y in 200..243 {
+        for x in 0..120 {
+            let w = out[(y * W + x) as usize];
+            let (r, g, b) = ((w >> 16) & 0xFF, (w >> 8) & 0xFF, w & 0xFF);
+            if r > 200 {
+                if b > 170 && g > 170 {
+                    white += 1;
+                } else {
+                    off += 1;
+                }
+            }
+        }
+    }
+    assert!(white >= 20, "only {white} white line pixels");
+    assert_eq!(off, 0, "{off} bright road pixels are not white (yellow lines?)");
+}
+
+/// `PIXEL_DUMP=<dir> cargo test --test pixel_art -- --include-ignored` also
+/// writes frames 0 and 15 of every scene (three times the size).
+#[test]
+#[ignore = "writes pictures for a look; needs PIXEL_DUMP"]
+fn dump_loop_frames_for_a_look() {
+    let Ok(dir) = std::env::var("PIXEL_DUMP") else { return };
+    for (name, s) in [("cliff", CLIFF_ROAD), ("beach", BEACH), ("garage", GARAGE), ("cottage", COTTAGE)] {
+        for f in [0u32, 15] {
+            let out = render_frame(s, 1, &picks(-1, -1, -1, 0), f);
+            std::fs::write(format!("{dir}/{name}_f{f}.png"), png(&out[..N])).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "timing probe: run with --release --include-ignored --nocapture"]
+fn time_one_loop_per_scene() {
+    for scene in 0..4u32 {
+        let t = std::time::Instant::now();
+        for f in 0..FRAMES {
+            let _ = render_frame(scene, 7, &picks(-1, -1, -1, 0), f);
+        }
+        let per = t.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES);
+        println!("scene {scene}: {per:.2} ms per frame");
+    }
+}

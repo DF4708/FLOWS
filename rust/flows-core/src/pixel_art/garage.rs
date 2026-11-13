@@ -11,6 +11,7 @@
 //! its cable appear only for an electric pick; a fuel can and an oil drum
 //! stand there for gas or diesel.
 
+use super::anim::{notes, radio, unit, wave};
 use super::canvas::{fbm, hash01, mix, shade, Canvas, Mask, Ramp, H, W};
 use super::props::Light;
 use super::vehicles::{self, Kind, Style};
@@ -21,25 +22,38 @@ const FLOOR: i32 = 152;
 pub const CAR_ROW: i32 = 200;
 const CAR_X: i32 = 236;
 
-pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
-    let seed = c.seed;
+/// Where the two windows are (left edge), each 56 wide and 60 tall.
+const WINDOWS: [i32; 2] = [150, 266];
+const WIN_TOP: i32 = 22;
+const WIN_H: i32 = 60;
+/// The bench top, and the work table's radio and fuel/charger spots on it.
+const TABLE_TOP: i32 = FLOOR - 52;
+
+/// Everything that stays put: the 1950s garage, the vehicle on the floor, the
+/// man lying under it, the fuel can or charger and the one ceiling light.
+pub fn base(c: &mut Canvas, picks: &Picks) -> i32 {
     let light = Light::new(0.0, -1.0);
 
     wall(c);
     floor(c, light);
-    pegboard(c, 20, 26);
+    pegboard(c, 20, 12);
     shelves(c, 396, 40);
     bench(c, 18, FLOOR);
-    door_window(c);
+    for x in WINDOWS {
+        sunset_window(c, x, WIN_TOP);
+    }
+    wall_clock(c, 352, 46);
+    decor(c);
 
-    // Fuel specifics: a charger for electric only.
+    // Fuel specifics on the table: a charger for electric, a can for gas or
+    // diesel.
     if picks.fuel == 2 {
-        charger(c, 96, 74);
-    } else {
-        cans(c);
+        charger(c, 112, TABLE_TOP - 34);
+    } else if picks.fuel == 0 || picks.fuel == 1 {
+        fuel_can(c, 118, TABLE_TOP);
     }
 
-    // Hanging lamp, its cone of light on the floor.
+    // The one work light on the ceiling, its cone of light on the floor.
     let (lx, ly) = (CAR_X as f32, 18.0);
     c.rect(CAR_X, 0, 1, 14, 0x15131C);
     c.poly(&[(lx - 14.0, ly + 6.0), (lx + 15.0, ly + 6.0), (lx + 6.0, ly - 2.0), (lx - 5.0, ly - 2.0)], |x, _y| {
@@ -48,7 +62,10 @@ pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
     c.rect(CAR_X - 12, 24, 26, 2, 0xFFF4C8);
     c.glow(lx, 26.0, 70.0, 0xFFEBB0, 0.85);
 
-    // Vehicle, lit from above by the lamp.
+    // The man on his creeper, behind the vehicle's wheels.
+    mechanic(c);
+
+    // Vehicle, lit from above by the lamp. The default is the red convertible.
     let shape = if picks.shape >= 0 { picks.shape } else { 0 };
     let kind = Kind::from_shape(shape);
     let st = Style {
@@ -69,16 +86,132 @@ pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
     // and plug outside the body are drawn again afterwards.
     let port = vehicles::port_of(kind, cx, ground);
     if picks.fuel == 2 {
-        cable(c, (98, 84), port, false);
+        cable(c, (104, TABLE_TOP - 34), port, false);
     }
     let drawn = vehicles::draw(c, kind, cx, ground, &st, picks.fuel, picks.extras);
     if picks.fuel == 2 {
-        cable(c, (98, 84), drawn.port, true);
+        cable(c, (104, TABLE_TOP - 34), drawn.port, true);
     }
     // Ceiling-lamp reflection on the roof and a warm bounce on the floor.
     c.glow(lx, (ground - 4) as f32, 90.0, 0xFFE0A0, 0.28);
-    let _ = seed;
     CAR_ROW
+}
+
+/// The moving layer: sunbeams with drifting dust, the radio and its notes, and
+/// the mechanic's working arm.
+pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
+    let u = unit(frame);
+    // Sunbeams through both windows, falling down and to the left.
+    let shimmer = 0.5 + 0.5 * wave(frame, 2.0, 0.0);
+    for (i, x) in WINDOWS.into_iter().enumerate() {
+        let (y0, y1) = (WIN_TOP + WIN_H, 196);
+        let alpha = 0.10 + 0.05 * (0.5 + 0.5 * wave(frame, 3.0, i as f32 * 0.37)) + 0.02 * shimmer;
+        for y in y0..y1 {
+            let k = (y - y0) as f32 / (y1 - y0) as f32;
+            let shift = (k * 56.0) as i32;
+            let (a, b) = (x - shift + 2, x + 54 - shift - (k * 10.0) as i32);
+            for px in a..b {
+                c.tint(px, y, 0xFFC080, alpha * (1.0 - k * 0.55));
+            }
+        }
+        // Dust motes drifting down inside the beam, one pass per loop.
+        for m in 0..6 {
+            let t = (u + m as f32 / 6.0).fract();
+            let y = y0 as f32 + t * (y1 - y0) as f32;
+            let k = t;
+            let bx = x as f32 + 6.0 + (m * 37 % 40) as f32 - k * 56.0 + wave(frame, 1.0, m as f32 * 0.2) * 3.0;
+            let fade = (std::f32::consts::PI * t).sin();
+            c.tint(bx as i32, y as i32, 0xFFF0D0, 0.8 * fade);
+        }
+    }
+
+    radio(c, 22, TABLE_TOP, frame);
+    notes(c, 43, TABLE_TOP - 34, frame, &[0xFFE066, 0xFF8AB8, 0x7AE0FF]);
+
+    // The mechanic's arm: shoulder at the edge of his chest, forearm turning a
+    // wrench up under the car's floor.
+    let (sx, sy) = (212, 195);
+    let hx = 222.0 + 5.0 * wave(frame, 3.0, 0.0);
+    let hy = 191.0 + 1.5 * wave(frame, 3.0, 0.25);
+    let (hx, hy) = (hx as i32, hy as i32);
+    c.line(sx, sy, hx, hy, 0x2A4A8A, 4);
+    c.line(sx + 1, sy - 1, hx, hy - 1, 0x3A62B0, 1);
+    c.rect(hx - 1, hy - 1, 4, 3, 0xC68A62);
+    let tilt = wave(frame, 3.0, 0.0).round() as i32;
+    c.line(hx + 2, hy - 1, hx + 8, hy - 3 - tilt, 0xB8C0CC, 2);
+    c.disc((hx + 9) as f32, (hy - 3 - tilt) as f32, 2.0, 0x8A94A4);
+}
+
+/// A man in blue overalls lying on a creeper, head and chest under the car,
+/// legs and boots out past its tail.
+fn mechanic(c: &mut Canvas) {
+    let y = 197;
+    let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
+    // Creeper board and its little wheels.
+    c.rect(132, y + 2, 98, 3, 0x6A4A28);
+    c.rect(132, y + 2, 98, 1, 0x9A7242);
+    for x in [138, 160, 206, 224] {
+        c.disc(x as f32 + 0.5, (y + 5) as f32, 2.0, 0x14141A);
+    }
+    // Legs out to the left, one knee bent, boots.
+    c.rect(150, y - 5, 40, 7, 0x2A4A8A);
+    c.rect(150, y - 5, 40, 1, 0x4A6AB0);
+    c.rect(146, y - 9, 8, 6, 0x2A4A8A);
+    c.rect(136, y - 6, 12, 8, 0x3A2A1A);
+    c.rect(136, y - 6, 12, 1, 0x6A5030);
+    // Torso, head with a cap, face turned up at the car.
+    c.rect(190, y - 8, 26, 9, 0x2A4A8A);
+    c.rect(190, y - 8, 26, 1, 0x4A6AB0);
+    c.rect(200, y - 8, 2, 9, 0x1A2E5A);
+    c.disc(223.0, (y - 4) as f32, 5.0, skin.tone(2));
+    c.rect(219, y - 9, 9, 3, 0x7A1A1A);
+    c.put(225, y - 5, 0x14141A);
+    // His resting hand on his chest.
+    c.rect(204, y - 9, 6, 3, skin.tone(2));
+}
+
+fn sunset_window(c: &mut Canvas, x: i32, y: i32) {
+    c.rect(x - 4, y - 4, 64, 68, 0x3A2A1C);
+    c.rect(x - 4, y - 4, 64, 1, 0x6A4A2C);
+    c.fill(x, y, 56, 60, |px, py| {
+        let k = (py - y) as f32 / 60.0;
+        let base = mix(0x6A3A8A, 0xFFB050, k.powf(0.8));
+        // The sun, half set behind the far roofs.
+        let (dx, dy) = ((px - (x + 28)) as f32, (py - (y + 44)) as f32);
+        if dx * dx + dy * dy < 90.0 {
+            0xFFF0B8
+        } else if py > y + 50 {
+            mix(0x2A1A30, 0x4A2A3A, (px - x) as f32 / 56.0)
+        } else {
+            base
+        }
+    });
+    // Muntins and the sill.
+    c.rect(x + 27, y, 2, 60, 0x3A2A1C);
+    c.rect(x, y + 29, 56, 2, 0x3A2A1C);
+    c.rect(x - 6, y + 60, 68, 4, 0x6A4A2C);
+    c.rect(x - 6, y + 60, 68, 1, 0x9A7242);
+    c.glow((x + 28) as f32, (y + 30) as f32, 56.0, 0xFFA060, 0.3);
+}
+
+fn wall_clock(c: &mut Canvas, x: i32, y: i32) {
+    c.disc(x as f32, y as f32, 13.0, 0x2A2A32);
+    c.disc(x as f32, y as f32, 11.0, 0xF4EEDC);
+    for k in 0..12 {
+        let a = k as f32 * std::f32::consts::TAU / 12.0;
+        c.put(x + (a.sin() * 9.0).round() as i32, y - (a.cos() * 9.0).round() as i32, 0x2A2A32);
+    }
+    c.line(x, y, x + 3, y - 5, 0x1A1A22, 1);
+    c.line(x, y, x - 6, y + 1, 0x1A1A22, 1);
+    c.put(x, y, 0xC02818);
+}
+
+fn fuel_can(c: &mut Canvas, x: i32, table: i32) {
+    let red = Ramp::new(&[0x400C0C, 0x801818, 0xC02A22, 0xE85A44]);
+    c.fill(x, table - 24, 18, 24, |px, py| red.dither(0.4 + (px - x) as f32 * 0.02 - (py - (table - 24)) as f32 * 0.005, px, py));
+    c.rect(x, table - 24, 18, 2, 0xFF9A80);
+    c.rect(x + 4, table - 28, 6, 4, 0x2A2E38);
+    c.rect(x + 12, table - 28, 4, 4, 0x2A2E38);
 }
 
 fn wall(c: &mut Canvas) {
@@ -199,34 +332,14 @@ fn bench(c: &mut Canvas, x: i32, ground: i32) {
         c.rect(lx + 5, top + 6, 1, 46, wood.tone(2));
     }
     c.rect(x + 10, ground - 22, 120, 4, wood.tone(1));
-    // A vice, a lamp, a mug.
-    c.rect(x + 100, top - 10, 14, 10, 0x4A5668);
-    c.rect(x + 100, top - 10, 14, 1, 0x8A98AC);
+    // A mug.
     c.rect(x + 20, top - 8, 8, 8, 0xE8E0D0);
     c.rect(x + 20, top - 8, 8, 1, 0xFFFFFF);
     c.rect(x + 28, top - 6, 2, 4, 0xE8E0D0);
-    // Task lamp with its glow.
-    c.line(x + 60, top, x + 66, top - 22, 0x2A2434, 2);
-    c.line(x + 66, top - 22, x + 76, top - 20, 0x2A2434, 2);
-    c.disc(x as f32 + 76.0, top as f32 - 18.0, 3.0, 0xFFF0B0);
-    c.glow(x as f32 + 76.0, top as f32 - 16.0, 26.0, 0xFFE9A0, 0.7);
     // The shadow under the bench.
     let mut sh = Mask::new(x - 4, ground - 6, 150, 10);
     sh.add_ellipse(x as f32 + 72.0, ground as f32, 74.0, 4.0);
     c.shadow(&sh, 0x05060A, 0.5);
-}
-
-fn door_window(c: &mut Canvas) {
-    // A garage door window slit high on the wall with a dusk glow.
-    let (x, y) = (170, 20);
-    c.rect(x - 2, y - 2, 134, 28, 0x15171E);
-    c.fill(x, y, 130, 24, |px, py| {
-        mix(0x3A4A78, 0xF0A070, (py - y) as f32 / 24.0 * 0.9 + if px % 33 == 0 { 0.1 } else { 0.0 })
-    });
-    for k in 1..4 {
-        c.rect(x + k * 32, y, 2, 24, 0x15171E);
-    }
-    c.glow((x + 65) as f32, (y + 20) as f32, 60.0, 0xF0A070, 0.25);
 }
 
 fn charger(c: &mut Canvas, x: i32, y: i32) {
@@ -268,12 +381,8 @@ fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32), lead_only: bool) {
     }
 }
 
-fn cans(c: &mut Canvas) {
-    // A red jerry can, an oil drum and a tyre stack by the right wall.
-    let red = Ramp::new(&[0x400C0C, 0x801818, 0xC02A22, 0xE85A44]);
-    c.fill(448, 150, 18, 22, |x, y| red.dither(0.4 + (x - 448) as f32 * 0.02 - (y - 150) as f32 * 0.005, x, y));
-    c.rect(448, 150, 18, 2, 0xFF9A80);
-    c.rect(452, 146, 6, 4, 0x2A2E38);
+fn decor(c: &mut Canvas) {
+    // An oil drum and a tyre stack by the right wall.
     let drum = Ramp::new(&[0x10202A, 0x1C3A48, 0x2C5A70, 0x4A88A0]);
     c.fill(406, 152, 28, 42, |x, y| {
         let k = (x - 406) as f32 / 28.0;
