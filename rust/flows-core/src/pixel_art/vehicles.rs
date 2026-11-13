@@ -239,7 +239,7 @@ fn layout(kind: Kind) -> Layout {
             taillamp: (-168.0, -52.0),
             mirror: (88.0, -100.0),
             roof: (30.0, 76.0, -117.0),
-            port: (36.0, -52.0),
+            port: (26.0, -50.0),
             stack: Some((96.0, -78.0)),
         },
         Kind::Motorcycle => Layout {
@@ -530,6 +530,12 @@ pub fn draw(
         bottom: ground,
         port: ((cxf + lay.port.0) as i32, (gy + lay.port.1) as i32),
     }
+}
+
+/// Where the charge port will be, so the cable can be drawn first.
+pub fn port_of(kind: Kind, cx: i32, ground: i32) -> (i32, i32) {
+    let lay = layout(kind);
+    ((cx as f32 + lay.port.0) as i32, (ground as f32 + lay.port.1) as i32)
 }
 
 /// What makes the 18 wheeler read as a tractor pulling a trailer: the

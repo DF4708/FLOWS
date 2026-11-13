@@ -65,11 +65,15 @@ pub fn draw(c: &mut Canvas, picks: &Picks) -> i32 {
         Kind::Bus | Kind::Box => (CAR_X + 10, CAR_ROW),
         _ => (CAR_X, CAR_ROW),
     };
-    let drawn = vehicles::draw(c, kind, cx, ground, &st, picks.fuel, picks.extras);
-
-    // The charging cable from the wall box to the car's port.
+    // The charging cable goes down first so the body hides it; only the lead
+    // and plug outside the body are drawn again afterwards.
+    let port = vehicles::port_of(kind, cx, ground);
     if picks.fuel == 2 {
-        cable(c, (98, 84), drawn.port);
+        cable(c, (98, 84), port, false);
+    }
+    let drawn = vehicles::draw(c, kind, cx, ground, &st, picks.fuel, picks.extras);
+    if picks.fuel == 2 {
+        cable(c, (98, 84), drawn.port, true);
     }
     // Ceiling-lamp reflection on the roof and a warm bounce on the floor.
     c.glow(lx, (ground - 4) as f32, 90.0, 0xFFE0A0, 0.28);
@@ -240,7 +244,7 @@ fn charger(c: &mut Canvas, x: i32, y: i32) {
     }
 }
 
-fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32)) {
+fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32), lead_only: bool) {
     // A drooping cable, drawn as a catenary-ish curve.
     let n = 60;
     let (x0, y0) = (from.0 as f32 + 8.0, from.1 as f32 + 18.0);
@@ -250,13 +254,18 @@ fn cable(c: &mut Canvas, from: (i32, i32), to: (i32, i32)) {
         let t = i as f32 / n as f32;
         let sag = (t * (1.0 - t)) * 70.0;
         let p = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag);
-        c.line(prev.0, prev.1, p.0 as i32, p.1 as i32, 0x14161C, 3);
-        c.line(prev.0, prev.1 - 1, p.0 as i32, p.1 as i32 - 1, 0x3A4252, 1);
+        let near = ((p.0 - x1).powi(2) + (p.1 - y1).powi(2)).sqrt() <= 9.0;
+        if !lead_only || near {
+            c.line(prev.0, prev.1, p.0 as i32, p.1 as i32, 0x14161C, 3);
+            c.line(prev.0, prev.1 - 1, p.0 as i32, p.1 as i32 - 1, 0x3A4252, 1);
+        }
         prev = (p.0 as i32, p.1 as i32);
     }
     // The plug at the car.
-    c.rect(to.0 - 2, to.1 - 3, 5, 6, 0x2A2E38);
-    c.put(to.0, to.1, 0x66E0FF);
+    if lead_only {
+        c.rect(to.0 - 2, to.1 - 3, 5, 6, 0x2A2E38);
+        c.put(to.0, to.1, 0x66E0FF);
+    }
 }
 
 fn cans(c: &mut Canvas) {
