@@ -2142,6 +2142,19 @@ struct RouteChoicesView: View {
                         PrinterMenuButton()
                         tuckButton
                     }
+                    // Too narrow for one row: the travel buttons, the printer and the
+                    // X share the second row, under Routes and Plan trip.
+                    VStack(alignment: .leading, spacing: 6) {
+                        travelRows
+                        HStack(spacing: 8) {
+                            modeToggles
+                            Spacer(minLength: 0)
+                            PrinterMenuButton()
+                            tuckButton
+                        }
+                    }
+                    // Narrower still (settings open): the printer and X stay up
+                    // on the Routes row and the toggles take their own row.
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             travelRows

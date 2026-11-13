@@ -98,7 +98,7 @@ struct WalkthroughView: View {
     /// The garage keeps ONE framing on every vehicle step: it always clears the
     /// tallest the card may be, not the step's own height.
     private func clearBottom(in height: CGFloat) -> CGFloat {
-        if state.page == .vehicle { return height * Self.cardShare + 4 + 10 }
+        if state.page == .vehicle { return height * Self.garageCardShare + 4 + 10 }
         return cardHeight > 0 ? cardHeight + 4 + 10 : 0
     }
 

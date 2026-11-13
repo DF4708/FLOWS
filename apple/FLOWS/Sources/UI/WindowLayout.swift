@@ -268,7 +268,11 @@ enum WindowLayout {
                 // pushes them out (Settings is the owner's full height).
                 let icons = entries[(index + 1)...].filter { !($0.slot.map(isOpen) ?? false) }.count
                 let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g)
-                let room = max(bottom - y - reserve, 0)
+                // The last open window is never cut for the icons below it: it takes
+                // what is left of the column and the icons that no longer fit go
+                // in the column to its left. (Cut rows were half drawn.)
+                let lastOpen = !entries[(index + 1)...].contains { $0.slot.map(isOpen) ?? false }
+                let room = max(bottom - y - (lastOpen ? 0 : reserve), 0)
                 let h = isSettings ? room : min(height(slot), room)
                 let width = isSettings ? m.card : stackWidth
                 let floor = slot == .vehicleLimits ? 60 : minHeight(for: slot)

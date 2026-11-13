@@ -238,6 +238,21 @@ struct WindowBox<Content: View>: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDisabled(natural <= rect.height + 0.5)
+                // A window taller than its room scrolls, and fades out at its foot
+                // so no row shows cut in half at rest.
+                .mask(alignment: .bottom) {
+                    if natural > rect.height + 0.5 {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .clear], startPoint: .top, endPoint: .bottom
+                            )
+                            .frame(height: 16)
+                        }
+                    } else {
+                        Color.black
+                    }
+                }
                 .frame(width: rect.width, height: rect.height, alignment: alignment)
                 .chromeRegion("window.\(slot.rawValue)")
             } else {
