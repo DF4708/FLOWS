@@ -156,6 +156,9 @@ struct WalkthroughView: View {
         .frame(maxWidth: Self.cardWidth)
         // See-through: the picture shows behind the card, the text stays readable.
         .background(Theme.cardBackground.opacity(Self.cardOpacity))
+        // A blur under the tint: busy art (quilt, shelves) stays visible but
+        // its fine detail does not fight the text.
+        .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 8)

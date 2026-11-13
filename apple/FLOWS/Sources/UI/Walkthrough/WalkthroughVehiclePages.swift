@@ -39,7 +39,7 @@ struct WalkthroughVehiclePage: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text).walkthroughTitleFont()
             if let help {
-                Text(help).walkthroughBodyFont().foregroundStyle(.secondary)
+                Text(help).walkthroughBodyFont().foregroundStyle(Color.primary.opacity(0.8))
             }
         }
     }
@@ -93,7 +93,7 @@ struct WalkthroughVehiclePage: View {
                         + (spec.fuelType == .electric ? "kWh." : "gallons.")
                 )
                 .walkthroughBodyFont()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.8))
             }
         }
     }
@@ -103,7 +103,7 @@ struct WalkthroughVehiclePage: View {
     private var icon: some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Pick your picture", "This is how you look on the map.")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
                 ForEach(VehicleShape.allCases) { shape in
                     let on = draft.vehicleShapeRaw == shape.rawValue
                     Button {
@@ -111,9 +111,11 @@ struct WalkthroughVehiclePage: View {
                     } label: {
                         VStack(spacing: 4) {
                             ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
-                            Text(shape.title).walkthroughOptionFont().lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            Text(shape.title).walkthroughOptionFont().lineLimit(2).minimumScaleFactor(0.7)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(6)
+                        .padding(.vertical, 6).padding(.horizontal, 3)
                         .frame(maxWidth: .infinity)
                         .overlay(
                             RoundedRectangle(cornerRadius: 10)

@@ -64,18 +64,24 @@ struct PixelSceneView: View {
             blue: Double(argb & 0xFF) / 255)
     }
 
+    /// Most the picture may grow past cover scale to clear the card; past it
+    /// the tyres may touch the card rather than zoom into blur.
+    static let maxExtraZoom: CGFloat = 1.25
+
     /// Where the whole picture lands inside the space: cover scale, grown only
-    /// when the crop alone cannot put the car above the card, then moved up so
-    /// the car sits just above it without baring the top or the bottom.
+    /// when the crop alone cannot put the car above the card (never past
+    /// `maxExtraZoom`), then moved up so the car sits just above it without
+    /// baring the top or the bottom.
     static func frame(size: CGSize, carBottomRow: Int, clearBottom: CGFloat) -> CGRect {
         let w = CGFloat(PixelScenes.width)
         let h = CGFloat(PixelScenes.height)
         guard size.width > 0, size.height > 0 else { return .zero }
-        var scale = max(size.width / w, size.height / h)
+        let cover = max(size.width / w, size.height / h)
+        var scale = cover
         var originY = (size.height - h * scale) / 2
         if carBottomRow > 0, clearBottom > 0 {
             let below = h - CGFloat(carBottomRow)
-            scale = max(scale, clearBottom / below)
+            scale = min(max(scale, clearBottom / below), cover * Self.maxExtraZoom)
             let ideal = size.height - clearBottom - CGFloat(carBottomRow) * scale
             originY = min(0, max(size.height - h * scale, ideal))
         }

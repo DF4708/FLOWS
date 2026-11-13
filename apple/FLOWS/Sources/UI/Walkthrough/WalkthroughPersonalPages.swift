@@ -32,7 +32,7 @@ struct WalkthroughPersonalPage: View {
     private func title(_ text: String, _ help: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text).walkthroughTitleFont()
-            Text(help).walkthroughBodyFont().foregroundStyle(.secondary)
+            Text(help).walkthroughBodyFont().foregroundStyle(Color.primary.opacity(0.8))
         }
     }
 
@@ -121,7 +121,7 @@ struct WalkthroughPlacesStep: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your favourite places").walkthroughTitleFont()
             Text("Type an address and press Find. You can skip any of them.")
-                .walkthroughBodyFont().foregroundStyle(.secondary)
+                .walkthroughBodyFont().foregroundStyle(Color.primary.opacity(0.8))
             ForEach($rows) { $row in
                 rowView($row)
             }
@@ -161,9 +161,7 @@ struct WalkthroughPlacesStep: View {
                 Button {
                     remove(row.wrappedValue.id)
                 } label: {
-                    Image(systemName: "minus.circle.fill")
-                        .foregroundStyle(.red)
-                        .frame(minWidth: 32, minHeight: 32)
+                    CloseGlyph()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(row.wrappedValue.name)")

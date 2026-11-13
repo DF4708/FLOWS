@@ -111,8 +111,13 @@ struct WalkthroughOptionLabel: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
         .background(
-            on ? Theme.cta : Color.gray.opacity(0.18),
-            in: RoundedRectangle(cornerRadius: 10))
+            on ? Theme.cta : Color.primary.opacity(0.14),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.primary.opacity(on ? 0 : 0.3), lineWidth: 1)
+        )
         .contentShape(RoundedRectangle(cornerRadius: 10))
     }
 }
