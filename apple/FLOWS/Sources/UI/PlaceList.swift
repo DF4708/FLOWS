@@ -109,9 +109,9 @@ struct PlaceListView: View {
 
     private func row(_ place: AlongPlace) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: Self.symbol(place.icon))
+            Image(systemName: place.isPublicToilet ? "toilet.fill" : Self.symbol(place.icon))
                 .scaledFont(size: 14, weight: .bold)
-                .foregroundStyle(place.icon == .restroom ? Color.blue : Theme.cta)
+                .foregroundStyle((place.icon == .restroom || place.isPublicToilet) ? Color.blue : Theme.cta)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(place.name).scaledFont(size: 13, weight: .semibold).lineLimit(1)

@@ -117,7 +117,7 @@ struct WalkthroughView: View {
 
     private static let fps = 6.0
     /// Frames in the loop (Rust's FRAMES).
-    private static let frameCount = 30
+    private static let frameCount = PixelScenes.loopFrames
 
     /// The loop frame for a moment: 6 a second, round and round the 30 frames.
     private static func frameNumber(at date: Date) -> Int {
@@ -298,7 +298,7 @@ final class SceneFrameCache {
             pictures = [:]
         }
         if let found = pictures[frame] { return found }
-        let drawn = PixelScenes.render(scene, seed: seed, picks: picks)  // frame: joins when A lands it
+        let drawn = PixelScenes.render(scene, seed: seed, picks: picks, frame: frame)
         pictures[frame] = drawn
         return drawn
     }
