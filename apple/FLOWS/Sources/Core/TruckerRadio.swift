@@ -95,6 +95,10 @@ final class TruckerRadio: ObservableObject {
     /// radio card's picker). Auto-tune leaves it on the air; stopping or
     /// tuning anything else lets go of it.
     private(set) var pinnedChannelID: String?
+    /// The weather relay FLOWS itself tuned to watch for alerts, if any; it
+    /// follows the drive even when the sound is not the relay (V5). Nothing
+    /// tunes one for FLOWS yet, so only the playing-weather rule applies.
+    var monitoringWeatherID: String?
 
     /// The last channel play() tuned (any kind — NOAA relay or AM/FM),
     /// persisted so the lock-screen play button and Siri have a target
@@ -605,7 +609,8 @@ final class TruckerRadio: ObservableObject {
         RadioTuning.mayFollow(
             playingID: playingChannelID,
             isWeatherStation: isWeatherStation(playingChannelID),
-            isPaused: isPaused, pinnedID: pinnedChannelID)
+            isPaused: isPaused, pinnedID: pinnedChannelID,
+            monitoringWeatherID: monitoringWeatherID)
     }
 
     /// The station the tuner should move to for this position, or nil to

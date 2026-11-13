@@ -96,12 +96,14 @@ enum RadioTuning {
     /// paused one waits for the driver, because moving it restarts the sound
     /// and the app never starts audio by itself. And a station the driver
     /// picked by hand stays until they change or stop it.
+    /// The rule is in Rust (radio_follow_may): never with nothing playing.
     static func mayFollow(
         playingID: String?, isWeatherStation: Bool,
-        isPaused: Bool, pinnedID: String?
+        isPaused: Bool, pinnedID: String?, monitoringWeatherID: String? = nil
     ) -> Bool {
-        guard let playingID, isWeatherStation, !isPaused else { return false }
-        return playingID != pinnedID
+        let playing: Int64 = playingID == nil ? 0 : (isWeatherStation ? 1 : 2)
+        let pinned = playingID != nil && playingID == pinnedID
+        return flows_radio_follow_may(playing, isPaused, pinned, monitoringWeatherID != nil)
     }
 
     /// A station picked over the nearest transmitter is a choice auto-tune
