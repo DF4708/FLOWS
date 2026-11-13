@@ -38,6 +38,8 @@ struct PlannerPanel: View {
     /// a typed "from" deserves addresses, places, and recents too.
     @StateObject private var sourceSearch = DestinationSearch()
     @State private var isWorking = false
+    /// The plan run's own flag (T1): the button also waits while it is set.
+    @ObservedObject private var planRun = PlanRun.shared
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
     /// Which field's suggestion list is up. Raised when that field takes
@@ -387,7 +389,7 @@ struct PlannerPanel: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            Button(isWorking ? "Planning…" : "Plan route") {
+            Button(isWorking || planRun.isRunning ? "Planning…" : "Plan route") {
                 Task { await plan() }
             }
             .buttonStyle(PillCTAStyle())
@@ -494,7 +496,7 @@ struct PlannerPanel: View {
     /// One truth for "can Plan fire": the button's disabled state and its
     /// click-swallow fallback gesture must always agree.
     private var planEnabled: Bool {
-        !isWorking
+        !isWorking && !planRun.isRunning
             // Spaces only is no destination: Plan fired and failed on it.
             && !model.plannerDestination.trimmingCharacters(in: .whitespaces).isEmpty
             // GPS switched off with no start typed is no start: Plan fired and

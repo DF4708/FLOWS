@@ -22,6 +22,8 @@ struct TouristStopCard: View {
     /// Ratings-ladder result for THIS stop, fetched on appear (nil hides
     /// the stars and hours sections — never invented).
     @State private var info: YelpLink.BusinessInfo?
+    /// The Wikipedia words for this stop (nil hides the block).
+    @State private var summary: WikiSummary?
 
     /// NPS posted entry fees, loaded once per launch.
     private static let fees = TouristInfo.FeeTable.loadBundled()
@@ -59,9 +61,16 @@ struct TouristStopCard: View {
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
-            sectionHeader("Cost to get in")
-            Text(TouristInfo.feeNote(name: stop.item.name, table: Self.fees))
-                .scaledFont(.footnote)
+            // Cost on the left, the website on the right.
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    sectionHeader("Cost to get in")
+                    Text(TouristInfo.feeNote(name: stop.item.name, table: Self.fees))
+                        .scaledFont(.footnote)
+                }
+                Spacer(minLength: 4)
+                if let url = stop.item.url { WebsiteButton(url: url) }
+            }
 
             if let stars = info?.rating {
                 sectionHeader("Stars")
@@ -88,10 +97,19 @@ struct TouristStopCard: View {
                 }
             }
 
-            if let url = stop.item.url {
-                Link("Their website →", destination: url)
-                    .scaledFont(.caption, weight: .bold)
-                    .foregroundStyle(Theme.riskGreen)
+            // What the place is, from Wikipedia. It scrolls inside the card, so
+            // the card never grows past its slot.
+            if let summary {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(summary.text).scaledFont(.footnote)
+                        Text(summary.licenseLine)
+                            .scaledFont(size: 10)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 140)
             }
 
             // The point of a tourist stop: make it part of the trip.
@@ -117,11 +135,13 @@ struct TouristStopCard: View {
         .task(id: stop.id) {
             info = nil
             addedNote = nil
+            summary = nil
             let c = stop.item.placemark.coordinate
             info = await RatingsProvider.info(
                 name: stop.item.name ?? "",
                 latitude: c.latitude,
                 longitude: c.longitude)
+            summary = await WikipediaSummary.get(stop.item.name ?? "")
         }
     }
 
@@ -155,5 +175,23 @@ struct TouristStopCard: View {
         if let zone = stop.item.timeZone { calendar.timeZone = zone }
         let weekday = calendar.component(.weekday, from: Date())
         return hours[TouristInfo.mondayFirstIndex(weekday: weekday)]
+    }
+}
+
+/// The website button (P8): a computer symbol with "Website" under it.
+struct WebsiteButton: View {
+    let url: URL
+
+    var body: some View {
+        Link(destination: url) {
+            VStack(spacing: 1) {
+                Image(systemName: "desktopcomputer")
+                    .scaledFont(size: 20, weight: .semibold)
+                Text("Website").scaledFont(size: 10, weight: .semibold)
+            }
+            .foregroundStyle(Theme.riskGreen)
+            .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
+        }
+        .accessibilityLabel("Open their website")
     }
 }

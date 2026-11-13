@@ -1647,6 +1647,9 @@ struct ContentView: View {
         if stageModel.stage == .tripOptions, !stageModel.ovals.isEmpty {
             MealOvalsLayer(ovals: stageModel.ovals)
         }
+        if let plan = model.fuelPlan, !plan.points.isEmpty {
+            FuelLinesLayer(points: plan.points)
+        }
         // OFFLINE LIFELINE: the recorded breadcrumb trail — the way you
         // came, drawable with zero network. Orange dashes, newest at the
         // vehicle; follow it backward to walk out the way you came in.
@@ -1863,15 +1866,20 @@ struct ContentView: View {
             // stay: the storm is over that ground whichever way you cross
             // it, and it is the reason this app exists.
             if model.transitItinerary == nil {
-                ForEach(grayAlternates) { alt in
-                    MapPolyline(alt.route.polyline)
-                        .stroke(Color.gray.opacity(0.55), lineWidth: 5)
-                }
-                if let hl = model.routeChoices
-                    .first(where: { $0.id == model.highlightedRouteID })
-                {
-                    riskStrokedRoute(hl)
-                    if model.show3DMap { steepGradeMarkers(hl) }
+                // T2: grey roads first, the chosen one last, in the order the
+                // engine gives, so a new choice always lands on top.
+                let drawn = grayAlternates
+                    + (model.routeChoices.first { $0.id == model.highlightedRouteID }.map { [$0] } ?? [])
+                let selected = drawn.firstIndex { $0.id == model.highlightedRouteID } ?? -1
+                ForEach(RouteVariety.drawOrder(count: drawn.count, selected: selected), id: \.self) { i in
+                    let route = drawn[i]
+                    if route.id == model.highlightedRouteID {
+                        riskStrokedRoute(route)
+                        if model.show3DMap { steepGradeMarkers(route) }
+                    } else {
+                        MapPolyline(route.route.polyline)
+                            .stroke(Color.gray.opacity(0.55), lineWidth: 5)
+                    }
                 }
             }
             // Public-transit itinerary drawn IN FLOWS: walk legs (real
@@ -3875,36 +3883,7 @@ struct SettingsSheet: View {
     private var voiceSection: some View {
         Text("Voice")
             .scaledFont(size: 14, weight: .semibold)
-        HStack(spacing: 8) {
-            Picker(
-                "Voice",
-                selection: Binding(
-                    // A pick that is no longer on the device shows as the
-                    // automatic one, which is what speaks then.
-                    get: {
-                        model.voiceChoices.contains { $0.id == model.voiceID }
-                            ? model.voiceID : SpeechVoiceRules.automaticID
-                    },
-                    set: { model.voiceID = $0 })
-            ) {
-                Text("Best one here").tag(SpeechVoiceRules.automaticID)
-                ForEach(model.voiceChoices) { choice in
-                    Text(
-                        SpeechVoiceRules.label(
-                            choice, region: SpeechVoiceRules.region(of: choice.language))
-                    )
-                    .tag(choice.id)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(Theme.riskGreen)
-            Spacer(minLength: 4)
-            Button("Hear it") { model.sayVoiceSample() }
-                .buttonStyle(.plain)
-                .scaledFont(.caption, weight: .bold)
-                .foregroundStyle(.blue)
-        }
+        VoicePickerBlock()
         HStack(spacing: 10) {
             Text("Slower").scaledFont(.caption)
             Slider(
@@ -3922,9 +3901,11 @@ struct SettingsSheet: View {
             .accessibilityLabel("Speaking speed")
             Text("Faster").scaledFont(.caption)
         }
-        Text(voiceHelp)
-            .scaledFont(.caption2)
-            .foregroundStyle(.secondary)
+        Text(
+            "The \"Are you OK?\" question after a crash keeps the plain voice, so it always starts right away."
+        )
+        .scaledFont(.caption2)
+        .foregroundStyle(.secondary)
         #if os(iOS)
             if model.personalVoiceAnnouncements {
                 Text(
@@ -3935,38 +3916,6 @@ struct SettingsSheet: View {
                 .foregroundStyle(.secondary)
             }
         #endif
-    }
-
-    private var voiceHelp: String {
-        #if os(macOS)
-            let device = "Mac"
-            let path =
-                "System Settings → Accessibility → Spoken Content → "
-                + "System voice → Manage Voices"
-        #else
-            let device = "phone"
-            let path = "phone Settings → Accessibility → Spoken Content → Voices → English"
-        #endif
-        var lines: [String] = []
-        if let voice = model.voiceInUse {
-            let name = SpeechVoiceRules.label(
-                voice, region: SpeechVoiceRules.region(of: voice.language))
-            lines.append(
-                "FLOWS is speaking with \(name). More free voices: \(path). "
-                    + "The ones marked Enhanced or Premium sound the most like "
-                    + "a person, and \"Best one here\" takes a woman's voice "
-                    + "first.")
-        } else {
-            lines.append(
-                "The voices that came with this \(device) sound like a "
-                    + "machine. Better ones are free: \(path). Get one marked "
-                    + "Enhanced or Premium, and FLOWS starts using it on its "
-                    + "own — a woman's voice first.")
-        }
-        lines.append(
-            "The \"Are you OK?\" question after a crash keeps the plain "
-                + "voice, so it always starts right away.")
-        return lines.joined(separator: " ")
     }
 
     @EnvironmentObject private var model: AppModel
@@ -3987,6 +3936,8 @@ struct SettingsSheet: View {
     @State private var wordFindingResult: String?
     /// "Keys for extra info" unfolded: key setup is for the few who want it.
     @State private var keysOpen = false
+    /// "Guided set-up" unfolded (S1).
+    @State private var guidedOpen = false
     /// The connected car's one-time setup unfolded; nil until the driver
     /// folds or unfolds it (open while the car isn't set up yet).
     @State private var smartcarSetupOpen: Bool?
@@ -4711,6 +4662,17 @@ struct SettingsSheet: View {
                 Text("Keys for extra info")
                     .scaledFont(size: 14, weight: .semibold)
             }
+            DisclosureGroup(isExpanded: $guidedOpen) {
+                VStack(alignment: .leading, spacing: 14) {
+                    LinkSetupView(service: .spotify, title: "Spotify")
+                    LinkSetupView(service: .appleMusic, title: "Apple Music")
+                    LinkSetupView(service: .smartcar, title: "Connected car (Smartcar)")
+                    LinkSetupView(service: .other("googlePlaces.key"), title: "Google Places")
+                    LinkSetupView(service: .other("yelp.key"), title: "Yelp")
+                }
+            } label: {
+                Text("Guided set-up").scaledFont(size: 14, weight: .semibold)
+            }
 
             Divider()
             Text("Connected vehicle (cloud — Smartcar)")
@@ -5079,6 +5041,10 @@ struct SettingsSheet: View {
                     }
                     .scaledFont(size: 13, weight: .semibold)
                     .task { healthLines = await FlowsDiag.shared.recent(120) }
+
+                    Divider()
+
+                    SourcesSection()
 
                     Divider()
 
