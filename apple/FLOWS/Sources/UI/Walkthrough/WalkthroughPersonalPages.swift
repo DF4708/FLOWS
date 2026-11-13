@@ -83,7 +83,7 @@ struct WalkthroughPersonalPage: View {
                 "Keys for extra info",
                 "These add photos, reviews and traffic. They are optional. Each one stays on this device.")
             ForEach(LinkSetup.otherServices, id: \.self) { service in
-                LinkSetupView(service: service, title: Self.name(service))
+                LinkSetupView(service: service, title: Self.name(service), walkthroughLook: true)
                 Divider()
             }
         }

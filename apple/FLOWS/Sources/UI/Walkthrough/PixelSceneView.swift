@@ -8,13 +8,27 @@
 
 import SwiftUI
 
+/// Keeps one row of a picture clear of what is laid over its bottom (the
+/// question card): when the row would sit lower than the space left above
+/// `clearBottom`, the picture slides up and `floor` fills what that bares.
+struct PixelLift {
+    /// The fine row to keep visible (the car's wheels).
+    let focusRow: Int
+    /// The picture's own bottom colour, for the strip the slide bares.
+    let floor: UInt32
+    /// The height of what covers the bottom of the window, in points.
+    let clearBottom: CGFloat
+}
+
 /// Draws a `PixelScene` over the whole of the space it is given, twelve
 /// frames a second over a five second loop. The picture is drawn natively on
 /// a 480 by 270 grid, scaled up until it covers the space with no bars (never
-/// stretched: the longer side is cropped) and centred on its middle. With Reduce Motion on it draws one still picture (a
-/// quarter of the way round) and stops.
+/// stretched: the longer side is cropped) and centred on its middle. With
+/// Reduce Motion on it draws one still picture (a quarter of the way round)
+/// and stops.
 struct PixelSceneView: View {
     let scene: any PixelScene
+    var lift: PixelLift?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -36,7 +50,20 @@ struct PixelSceneView: View {
             // Cover: the larger of the two fits, so no edge of the space is bare.
             let scale = max(size.width / w, size.height / h)
             let originX = (size.width - w * scale) / 2
-            let originY = (size.height - h * scale) / 2
+            var originY = (size.height - h * scale) / 2
+            if let lift {
+                // Slide up just enough to clear the card, never so far that
+                // the car leaves the top of the window.
+                let focus = originY + CGFloat(lift.focusRow) * scale
+                let room = size.height - lift.clearBottom
+                let slide = min(max(0, focus - room), focus - 60 * scale)
+                if slide > 0 {
+                    originY -= slide
+                    gc.fill(
+                        Path(CGRect(origin: .zero, size: size)),
+                        with: .color(Self.colour(lift.floor)))
+                }
+            }
             // One path per colour; the picture's merged runs are the
             // rectangles. A hair of overlap keeps seams from showing.
             var paths: [UInt32: Path] = [:]
@@ -47,15 +74,16 @@ struct PixelSceneView: View {
                         width: CGFloat(run.w) * scale + 0.5, height: CGFloat(run.h) * scale + 0.5))
             }
             for (colour, path) in paths {
-                gc.fill(
-                    path,
-                    with: .color(
-                        Color(
-                            red: Double((colour >> 16) & 0xFF) / 255,
-                            green: Double((colour >> 8) & 0xFF) / 255,
-                            blue: Double(colour & 0xFF) / 255)))
+                gc.fill(path, with: .color(Self.colour(colour)))
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private static func colour(_ rgb: UInt32) -> Color {
+        Color(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255)
     }
 }

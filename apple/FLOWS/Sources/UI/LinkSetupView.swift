@@ -16,6 +16,9 @@ import SwiftUI
 struct LinkSetupView: View {
     let service: LinkService
     let title: String
+    /// On the walkthrough's Connect your car and Keys for extra info pages:
+    /// the walkthrough's own fonts and the shape of its option buttons.
+    var walkthroughLook = false
     @ObservedObject private var setup = LinkSetup.shared
     @State private var values: [String: String] = [:]
     @State private var testing = false
@@ -24,15 +27,31 @@ struct LinkSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).scaledFont(size: 15, weight: .bold)
+            if walkthroughLook {
+                Text(title).walkthroughOptionFont()
+            } else {
+                Text(title).scaledFont(size: 15, weight: .bold)
+            }
             ForEach(Array(LinkSetup.steps(service).enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .top, spacing: 8) {
-                    Text("\(index + 1).").scaledFont(.caption, weight: .bold)
+                    if walkthroughLook {
+                        Text("\(index + 1).").scaledFont(.callout, weight: .semibold)
+                    } else {
+                        Text("\(index + 1).").scaledFont(.caption, weight: .bold)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(step.text).scaledFont(.caption)
-                        if let url = step.url {
-                            Link("Open the page", destination: url)
-                                .scaledFont(.caption, weight: .bold)
+                        if walkthroughLook {
+                            Text(step.text).scaledFont(.callout)
+                            if let url = step.url {
+                                Link("Open the page", destination: url)
+                                    .scaledFont(.callout, weight: .semibold)
+                            }
+                        } else {
+                            Text(step.text).scaledFont(.caption)
+                            if let url = step.url {
+                                Link("Open the page", destination: url)
+                                    .scaledFont(.caption, weight: .bold)
+                            }
                         }
                     }
                 }
@@ -41,17 +60,36 @@ struct LinkSetupView: View {
                 fieldRow(field)
             }
             HStack(spacing: 10) {
-                Button {
-                    test()
-                } label: {
-                    Text(testing ? "Testing..." : "Test")
-                        .scaledFont(size: 14, weight: .bold)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: Theme.tapMinimum)
+                if walkthroughLook {
+                    let enabled = !testing && readyToTest
+                    Button {
+                        test()
+                    } label: {
+                        Text(testing ? "Testing..." : "Test")
+                            .walkthroughOptionFont()
+                            .foregroundStyle(enabled ? Theme.onCTA : Color.secondary)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: Theme.tapMinimum)
+                            .background(
+                                enabled ? Theme.cta : Color.gray.opacity(0.18),
+                                in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!enabled)
+                } else {
+                    Button {
+                        test()
+                    } label: {
+                        Text(testing ? "Testing..." : "Test")
+                            .scaledFont(size: 14, weight: .bold)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: Theme.tapMinimum)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.cta)
+                    .disabled(testing || !readyToTest)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.cta)
-                .disabled(testing || !readyToTest)
                 resultBox
             }
         }
@@ -71,10 +109,17 @@ struct LinkSetupView: View {
             })
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(field.label).scaledFont(.caption, weight: .semibold)
-                Spacer(minLength: 4)
-                Link("Where to get it", destination: field.whereToGetURL)
-                    .scaledFont(.caption2, weight: .bold)
+                if walkthroughLook {
+                    Text(field.label).walkthroughOptionFont()
+                    Spacer(minLength: 4)
+                    Link("Where to get it", destination: field.whereToGetURL)
+                        .scaledFont(.callout, weight: .semibold)
+                } else {
+                    Text(field.label).scaledFont(.caption, weight: .semibold)
+                    Spacer(minLength: 4)
+                    Link("Where to get it", destination: field.whereToGetURL)
+                        .scaledFont(.caption2, weight: .bold)
+                }
             }
             Group {
                 if field.isSecret {
@@ -117,7 +162,7 @@ struct LinkSetupView: View {
             color = .gray
         }
         return Text(text)
-            .scaledFont(.caption, weight: .semibold)
+            .scaledFont(walkthroughLook ? .callout : .caption, weight: .semibold)
             .foregroundStyle(color)
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -51,9 +51,12 @@ struct CottageScene: PixelScene {
         // The cat on the sill, tail swaying two cycles a loop.
         f.rect(86, 36, 8, 6, c["O"] ?? 0)
         f.disc(90, 34, 3, c["O"] ?? 0)
-        for earX in [3 * 88, 3 * 92] {
-            f.frect(earX + 1, 3 * 31, 1, 1, c["O"] ?? 0)
-            f.frect(earX, 3 * 31 + 1, 3, 2, c["O"] ?? 0)
+        // Two pointed ears: tall triangles rising from the top of the head.
+        for earCentre in [265, 278] {
+            for r in 0..<10 {
+                let half = Int(Double(r) * 0.6) + 1
+                f.frect(earCentre - half, 85 + r, 2 * half, 1, c["O"] ?? 0)
+            }
         }
         f.frect(3 * 89 + 1, 3 * 34 + 1, 2, 2, c["D"] ?? 0)
         f.frect(3 * 91 + 1, 3 * 34 + 1, 2, 2, c["D"] ?? 0)
@@ -69,8 +72,23 @@ struct CottageScene: PixelScene {
         f.rect(6, 52, 48, 8, c["E"] ?? 0)
         f.rect(6, 52, 10, 5, c["J"] ?? 0)
         let breath = PixelMotion.swing(p, 2, 1.0)
-        f.frect(48, 150 - max(breath, 0), 102, 21, c["E"] ?? 0)
         PixelPeople.head(&f, cx: 3 * 11 + 1, cy: 3 * 52 + 1, skin: c["L"] ?? 0, hair: c["H"] ?? 0)
+        // The sleeper under a blanket: a mound that rises at the shoulders
+        // and the hips and dips at the waist and the knees, breathing, with
+        // a thin arm and a hand resting on top.
+        let lift = max(breath, 0)
+        for x in 48..<150 {
+            let dx = Double(x)
+            let shoulders = 6.0 * exp(-pow((dx - 60) / 9, 2))
+            let hips = 4.0 * exp(-pow((dx - 112) / 12, 2))
+            let feet = 2.0 * exp(-pow((dx - 144) / 5, 2))
+            let top = 168 - Int((6 + shoulders + hips + feet).rounded()) - lift
+            f.frect(x, top, 1, 175 - top, c["B"] ?? 0)
+            f.frect(x, top, 1, 2, c["E"] ?? 0)
+        }
+        f.fline(54, 156 - lift, 68, 151 - lift, c["J"] ?? 0, thick: 4)
+        f.fline(68, 151 - lift, 78, 152 - lift, c["L"] ?? 0, thick: 3)
+        f.fdisc(80, 152 - Double(lift), 3.5, c["L"] ?? 0)
         // The dog at the foot, curled, with a tail that wags three times.
         f.rect(42, 46, 11, 6, c["N"] ?? 0)
         f.disc(43, 46, 3, c["N"] ?? 0)
@@ -111,13 +129,28 @@ struct CottageScene: PixelScene {
         let type = PixelMotion.beat(p, 5)
         f.rect(100, 56, 10, 4, c["M"] ?? 0)
         f.rect(100, 60, 3, 12, c["M"] ?? 0)
-        f.rect(104, 44, 10, 14, c["E"] ?? 0)
-        f.rect(110, 44, 4, 14, c["F"] ?? 0)
+        // Her body: a neck, rounded shoulders, a torso that narrows to the
+        // waist, the screen's green along the side that faces it.
+        f.frect(323, 130, 8, 6, c["L"] ?? 0)
+        f.fdisc(318, 147, 7, c["E"] ?? 0)
+        f.fdisc(337, 147, 7, c["E"] ?? 0)
+        f.frect(318, 140, 19, 6, c["E"] ?? 0)
+        f.frect(316, 147, 23, 14, c["E"] ?? 0)
+        f.frect(318, 161, 19, 13, c["E"] ?? 0)
+        f.frect(334, 144, 5, 30, c["F"] ?? 0)
+        f.fdisc(337, 147, 7, c["F"] ?? 0, minY: 140, maxY: 143)
         PixelPeople.head(
             &f, cx: 3 * 109 + 1, cy: 3 * 40 + 1, skin: c["L"] ?? 0, hair: c["H"] ?? 0,
             hairBack: 6)
-        f.rect(113, 48, 12, 2, c["L"] ?? 0)
-        f.frect(3 * 124, 3 * 50 + 3 * type, 12, 9, c["L"] ?? 0)
+        // A thin arm: upper arm and forearm in the sleeve, then the hand,
+        // tapping the keys.
+        f.fline(338, 150, 349, 163, c["E"] ?? 0, thick: 4)
+        f.fline(349, 163, 366, 161, c["E"] ?? 0, thick: 4)
+        f.fline(366, 161, 372, 161 + 3 * type, c["L"] ?? 0, thick: 3)
+        f.fdisc(375, 163 + Double(3 * type), 4.5, c["L"] ?? 0)
+        for k in 0..<3 {
+            f.frect(378 + k, 161 + 3 * type + k * 2, 3, 2, c["L"] ?? 0)
+        }
         // The screen's green on her face and on the desk.
         f.rect(111, 38, 2, 5, c["F"] ?? 0)
         return f

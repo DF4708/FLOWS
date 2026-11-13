@@ -2168,10 +2168,12 @@ struct RouteChoicesView: View {
             }
             if stage.stage == .tripOptions {
                 ScrollView {
-                    TripOptionsGrid(
-                        route: model.routeChoices.first { $0.id == stage.routeID })
-                    // Room under the list for the GO button.
-                    Color.clear.frame(height: GoButton.size(golden) + golden.padCard * 2 + 16)
+                    VStack(spacing: 0) {
+                        TripOptionsGrid(
+                            route: model.routeChoices.first { $0.id == stage.routeID })
+                        // Room under the last row so GO never sits on an Add.
+                        Color.clear.frame(height: GoButton.size(golden) + golden.padCard * 2 + 16)
+                    }
                 }
             } else {
                 ScrollView {

@@ -24,31 +24,43 @@ struct CliffRoadScene: PixelScene {
         "M": 0xC8302B, "N": 0x8A1F22, "O": 0xE8B48A, "P": 0x6FA8C8,
     ]
 
+    /// The car's lowest fine row (its wheels): the walkthrough keeps this row
+    /// above the question card (see `PixelLift`).
+    static let carTop = 28
+    static let carBottomRow = 3 * (carTop + PixelCar.height)
+
     func draw(_ p: Double) -> PixelFrame {
         let c = tint?.apply(to: Self.colors) ?? Self.colors
         var f = PixelFrame()
-        let horizon = 38
+        // The whole picture sits high so the car rides above the question
+        // card: a thin sky, a short sea and beach, then the road.
+        let horizon = 14
+        let seaEnd = 20
+        let beachEnd = 24
+        let grassEnd = 29
+        let roadTop = 33
+        let roadBottom = 51
 
         // Sky in bands, the sea under it.
-        f.rect(0, 0, 160, 9, c["A"] ?? 0)
-        f.rect(0, 9, 160, 9, c["B"] ?? 0)
-        f.rect(0, 18, 160, 9, c["C"] ?? 0)
-        f.rect(0, 27, 160, 7, c["D"] ?? 0)
-        f.rect(0, 34, 160, horizon - 34, c["Y"] ?? 0)
-        f.rect(0, horizon, 160, 14, c["A"] ?? 0)
+        f.rect(0, 0, 160, 3, c["A"] ?? 0)
+        f.rect(0, 3, 160, 3, c["B"] ?? 0)
+        f.rect(0, 6, 160, 3, c["C"] ?? 0)
+        f.rect(0, 9, 160, 3, c["D"] ?? 0)
+        f.rect(0, 12, 160, horizon - 12, c["Y"] ?? 0)
+        f.rect(0, horizon, 160, seaEnd - horizon, c["A"] ?? 0)
 
         // The half sun, and its glint on the water (one slow shimmer a loop).
         f.disc(112, horizon, 14, c["D"] ?? 0, maxY: horizon - 1)
         f.disc(112, horizon, 12, c["Y"] ?? 0, maxY: horizon - 1)
-        for row in 0..<6 {
-            let y = horizon + 1 + row * 2
+        for row in 0..<5 {
+            let y = horizon + 1 + row
             let w = 14 - row * 2
             let shift = PixelMotion.swing(p, 1, 2.0, phase: Double(row) * 0.13)
             f.frect(3 * (112 - w / 2) + shift, 3 * y, 3 * w, 2, c["Y"] ?? 0)
         }
 
         // Waves: dashes of lighter sea that slide two whole cycles a loop.
-        for (rowIndex, y) in [40, 44, 48].enumerated() {
+        for (rowIndex, y) in [15, 17, 19].enumerated() {
             for i in 0..<12 {
                 let shift = PixelMotion.swing(
                     p, 2, 3, phase: Double(i) * 0.37 + Double(rowIndex) * 0.21)
@@ -58,56 +70,57 @@ struct CliffRoadScene: PixelScene {
 
         // Small clouds, drifting one cloud spacing (80 units) a loop.
         let drift = PixelMotion.drift(p, 80)
-        for (cx, cy) in [(14, 12), (50, 22), (30, 31)] {
+        for (cx, cy) in [(14, 2), (50, 5), (30, 9)] {
             for k in -1...2 {
                 Self.cloud(&f, x: 3 * (cx + k * 80) - drift, y: 3 * cy, c["C"] ?? 0)
             }
         }
 
         // The beach and the foam line.
-        f.rect(0, 52, 160, 6, c["F"] ?? 0)
-        f.rect(0, 51, 160, 1, c["J"] ?? 0)
+        f.rect(0, seaEnd, 160, beachEnd - seaEnd, c["F"] ?? 0)
+        f.rect(0, seaEnd - 1, 160, 1, c["J"] ?? 0)
         // Palms, swaying one cycle a loop.
         let sway = PixelMotion.swing(p, 1, 2.0)
-        Self.palm(&f, baseX: 16, sway: sway, c)
-        Self.palm(&f, baseX: 142, sway: -sway, c)
+        Self.palm(&f, baseX: 16, baseRow: beachEnd - 1, sway: sway, c)
+        Self.palm(&f, baseX: 142, baseRow: beachEnd - 1, sway: -sway, c)
 
         // Grass and flowers.
-        f.rect(0, 58, 160, 6, c["G"] ?? 0)
+        f.rect(0, beachEnd, 160, grassEnd - beachEnd + 1, c["G"] ?? 0)
         for i in 0..<22 {
             let colour = i % 2 == 0 ? (c["Y"] ?? 0) : (c["B"] ?? 0)
             let fx = 3 * (i * 7 + 3) + 1
-            let fy = 3 * (59 + (i * 5) % 4) + 1
+            let fy = 3 * (beachEnd + 1 + (i * 5) % 3) + 1
             f.fdisc(Double(fx) + 0.5, Double(fy) + 0.5, 2.5, colour)
         }
 
         // The guard rail: posts and two bars, over the shadow under it.
-        f.rect(0, 64, 160, 4, c["A"] ?? 0)
-        f.rect(0, 63, 160, 2, c["K"] ?? 0)
-        f.rect(0, 63, 160, 1, c["L"] ?? 0)
+        f.rect(0, roadTop - 4, 160, 4, c["A"] ?? 0)
+        f.rect(0, roadTop - 5, 160, 2, c["K"] ?? 0)
+        f.rect(0, roadTop - 5, 160, 1, c["L"] ?? 0)
         for i in 0..<16 {
-            f.rect(i * 10 + 2, 62, 2, 6, c["K"] ?? 0)
+            f.rect(i * 10 + 2, roadTop - 6, 2, 6, c["K"] ?? 0)
         }
 
         // The road: black, white edge lines, centre dashes one period a loop.
-        f.rect(0, 68, 160, 18, c["I"] ?? 0)
-        f.rect(0, 69, 160, 1, c["J"] ?? 0)
-        f.rect(0, 83, 160, 1, c["J"] ?? 0)
+        f.rect(0, roadTop, 160, roadBottom - roadTop, c["I"] ?? 0)
+        f.rect(0, roadTop + 1, 160, 1, c["J"] ?? 0)
+        f.rect(0, roadBottom - 3, 160, 1, c["J"] ?? 0)
         let dash = PixelMotion.drift(p, 20)
         for k in -1...8 {
-            f.frect(60 * k - dash, 3 * 76 + 1, 30, 2, c["J"] ?? 0)
+            f.frect(60 * k - dash, 3 * (roadTop + 8) + 1, 30, 2, c["J"] ?? 0)
         }
-        f.rect(0, 86, 160, 4, c["A"] ?? 0)
+        // Dark ground under the road, down to the bottom of the picture.
+        f.rect(0, roadBottom, 160, 90 - roadBottom, c["A"] ?? 0)
 
         // The car, its people and the notes.
         let carX = 54
-        let carY = 63
+        let carY = Self.carTop
         PixelCar.draw(&f, x: carX, y: carY, colors: c, p: p, spin: true)
         Self.people(&f, carX: carX, carY: carY, p: p, c)
         for (i, offset) in [0.0, 0.31, 0.62].enumerated() {
             let rise = PixelMotion.rise(p, offset: offset, 28)
             PixelPeople.note(
-                &f, x: 3 * (carX + 14 + i * 12), y: 3 * 58 - rise, c["Y"] ?? 0)
+                &f, x: 3 * (carX + 14 + i * 12), y: 3 * (carY - 5) - rise, c["Y"] ?? 0)
         }
         return f
     }
@@ -123,12 +136,12 @@ struct CliffRoadScene: PixelScene {
     /// A palm: a leaning trunk and six fronds that move with the sway. All
     /// on the fine grid; the fronds bow upward in the middle.
     private static func palm(
-        _ f: inout PixelFrame, baseX: Int, sway: Int, _ c: [Character: UInt32]
+        _ f: inout PixelFrame, baseX: Int, baseRow: Int, sway: Int, _ c: [Character: UInt32]
     ) {
         let bx = 3 * baseX + 1
         let topX = bx + 10 + sway / 2
-        let topY = 3 * 38
-        f.fline(bx, 3 * 57, topX, topY, c["H"] ?? 0, thick: 5)
+        let topY = 3 * (baseRow - 15)
+        f.fline(bx, 3 * baseRow, topX, topY, c["H"] ?? 0, thick: 5)
         let green = c["G"] ?? 0
         let tips: [(Int, Int)] = [(-11, 5), (-7, 1), (-3, -3), (5, -3), (9, 1), (13, 5)]
         for (dx, dy) in tips {

@@ -18,6 +18,7 @@ struct WalkthroughView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var state = WalkthroughState(draft: Self.startingDraft())
     @State private var textTouched = false
+    @State private var cardHeight: CGFloat = 0
 
     /// A redo starts from what the last run saved.
     private static func startingDraft() -> WalkthroughDraft {
@@ -41,12 +42,17 @@ struct WalkthroughView: View {
         GeometryReader { _ in
             ZStack {
                 // The picture covers the whole window, whatever its size.
-                PixelSceneView(scene: scene)
+                PixelSceneView(scene: scene, lift: lift)
                     .ignoresSafeArea()
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     card
                         .padding(.bottom, 4)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            cardHeight = $0
+                        }
                 }
                 WalkthroughControls(
                     isFirst: state.isFirstStep, isLast: state.isLastStep,
@@ -67,6 +73,15 @@ struct WalkthroughView: View {
     }
 
     // MARK: - Picture
+
+    /// The road scene keeps its car above the card, whatever the window size.
+    private var lift: PixelLift? {
+        guard state.page == .welcome, cardHeight > 0 else { return nil }
+        // The card's own top padding and bottom gap, and a little air.
+        return PixelLift(
+            focusRow: CliffRoadScene.carBottomRow, floor: CliffRoadScene.colors["A"] ?? 0,
+            clearBottom: cardHeight + 4 + 10)
+    }
 
     private var scene: any PixelScene {
         switch state.page {

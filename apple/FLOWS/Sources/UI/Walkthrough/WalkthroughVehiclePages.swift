@@ -111,7 +111,7 @@ struct WalkthroughVehiclePage: View {
                     } label: {
                         VStack(spacing: 4) {
                             ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
-                            Text(shape.title).walkthroughOptionFont().lineLimit(1).minimumScaleFactor(0.7)
+                            Text(shape.title).walkthroughOptionFont().lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(6)
                         .frame(maxWidth: .infinity)
@@ -198,7 +198,7 @@ struct WalkthroughVehiclePage: View {
             title(
                 "Connect your car",
                 "A connected car tells FLOWS its real fuel and battery. You can skip this.")
-            LinkSetupView(service: .smartcar, title: "Connect with Smartcar")
+            LinkSetupView(service: .smartcar, title: "Connect with Smartcar", walkthroughLook: true)
         }
     }
 
