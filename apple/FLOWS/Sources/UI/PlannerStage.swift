@@ -354,11 +354,9 @@ struct TripOptionsGrid: View {
             }
             if let kind = stage.option?.kind, let route {
                 if kind == .food {
-                    if model.mealTimingOn {
-                        MealListsView(route: route)
-                    } else {
-                        FoodSearchBlock(route: route)
-                    }
+                    // The field and cuisine buttons come first either way; the
+                    // meal lists wait for a cuisine or a name.
+                    FoodSearchBlock(route: route, mealTimed: model.mealTimingOn)
                 } else {
                     PlaceListView(kind: kind, route: route)
                 }

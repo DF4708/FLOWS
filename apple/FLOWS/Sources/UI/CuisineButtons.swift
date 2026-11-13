@@ -40,11 +40,13 @@ struct CuisineButtons: View {
     }
 }
 
-/// Food with Meal timing off: a search box over the food along the road.
+/// Food: a search box over the food along the road.
 /// Empty, the cuisine buttons show; with words, only the matching places do.
 struct FoodSearchBlock: View {
     @EnvironmentObject private var model: AppModel
     let route: PlannedRoute
+    /// Meal timing is on: what is found sorts under Breakfast, Lunch and Dinner.
+    var mealTimed = false
     @State private var text = ""
     /// The words last sent to look along the road.
     @State private var asked = ""
@@ -87,7 +89,11 @@ struct FoodSearchBlock: View {
             }
             // Nothing is looked up until a cuisine is picked or a name is typed.
             if !asked.isEmpty {
-                PlaceListView(kind: .food, route: route, search: asked)
+                if mealTimed {
+                    MealListsView(route: route, search: asked)
+                } else {
+                    PlaceListView(kind: .food, route: route, search: asked)
+                }
             }
         }
     }

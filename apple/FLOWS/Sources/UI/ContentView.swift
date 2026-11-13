@@ -1894,9 +1894,10 @@ struct ContentView: View {
                 ForEach(drawn.filter { $0.id != model.highlightedRouteID }) { route in
                     MapPolyline(route.route.polyline)
                         .stroke(Color.gray.opacity(0.55), lineWidth: 5)
+                        .mapOverlayLevel(level: .aboveRoads)
                 }
                 ForEach(drawn.filter { $0.id == model.highlightedRouteID }) { route in
-                    riskStrokedRoute(route)
+                    riskStrokedRoute(route, level: .aboveLabels)
                     if model.show3DMap { steepGradeMarkers(route) }
                 }
             }
@@ -2814,7 +2815,9 @@ struct ContentView: View {
     /// A route drawn as risk-band-colored corridor segments once its weather
     /// has hydrated; a single band-colored stroke before that.
     @MapContentBuilder
-    private func riskStrokedRoute(_ route: PlannedRoute) -> some MapContent {
+    private func riskStrokedRoute(
+        _ route: PlannedRoute, level: MKOverlayLevel = .aboveRoads
+    ) -> some MapContent {
         // No full-length white casing underlay: MapKit does not guarantee
         // stable z-order between sibling polylines across content updates,
         // and the casing intermittently re-stacked ON TOP of the colored
@@ -2832,14 +2835,17 @@ struct ContentView: View {
                     .stroke(
                         FlowsCore.riskBand(score: seg.risk).color,
                         style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .mapOverlayLevel(level: level)
             }
         } else {
-            // Not checked yet (or the check failed) is gray, never the pale
-            // green of a route that was checked and found clear.
+            // Not checked yet (or the check failed) is dark slate, darker than the
+            // pale grey alternates so it stands out, and never the pale green of a
+            // route that was checked and found clear.
             MapPolyline(route.route.polyline)
                 .stroke(
-                    route.weatherScored ? route.riskBand.color : Color.gray,
+                    route.weatherScored ? route.riskBand.color : Color(white: 0.28),
                     lineWidth: 7)
+                .mapOverlayLevel(level: level)
         }
     }
 
@@ -5250,6 +5256,10 @@ private struct LegendCard: View {
                 }
                 .buttonStyle(.plain)
                 .help("Tuck the key away")
+                // The overlay spans the padded card, so without this the X sat
+                // at the card's corner, a line above the "Risk %" row it
+                // shares a line with.
+                .padding(golden.padCard)
             }
     }
 

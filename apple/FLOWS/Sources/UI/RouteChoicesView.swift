@@ -2173,9 +2173,14 @@ struct RouteChoicesView: View {
                 plannedStopRow(stop)
             }
             if stage.stage == .tripOptions {
-                ScrollView {
-                    TripOptionsGrid(
-                        route: model.routeChoices.first { $0.id == stage.routeID })
+                // The window hugs its rows: a ScrollView takes every point it is
+                // offered, which left an empty gap above GO. It scrolls only when
+                // the rows (an opened list) are taller than the room.
+                let grid = TripOptionsGrid(
+                    route: model.routeChoices.first { $0.id == stage.routeID })
+                ViewThatFits(in: .vertical) {
+                    grid
+                    ScrollView { grid }
                 }
                 // GO sits below the list, centred, so it never covers an Add.
                 GoButton()

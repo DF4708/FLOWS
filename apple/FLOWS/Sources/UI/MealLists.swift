@@ -16,6 +16,8 @@ struct MealListsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var stage: PlannerStageModel
     let route: PlannedRoute
+    /// The cuisine or name asked for; the meal lists hold only those places.
+    var search = ""
 
     @State private var list: PlaceList?
     @State private var refresh = 0
@@ -44,10 +46,14 @@ struct MealListsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.fill(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .task(id: "\(route.id)|\(refresh)") {
+        .task(id: "\(route.id)|\(refresh)|\(search)") {
             list = nil
-            list = await PlacesAlongRoute.list(
-                .food, route: route, refresh: refresh > 0, spread: false)
+            if search.isEmpty {
+                list = await PlacesAlongRoute.list(
+                    .food, route: route, refresh: refresh > 0, spread: false)
+            } else {
+                list = await PlacesAlongRoute.search(search, route: route)
+            }
         }
     }
 

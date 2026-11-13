@@ -61,6 +61,10 @@ final class WindowRegistry: ObservableObject {
     /// no room add theirs.
     func sync(state newState: WindowState, open wanted: [WindowSlot], icons: Int) {
         var next = open.filter { wanted.contains($0) }
+        // A window that closed forgets its measured height: a tucked window
+        // draws one empty padded frame for a moment, and that stale size came
+        // back with it, opening it again at the wrong size.
+        for slot in open where !wanted.contains(slot) { contentHeights[slot] = nil }
         for slot in wanted where !next.contains(slot) { next.append(slot) }
         guard newState != state || next != open || icons != baseIconCount else { return }
         state = newState
