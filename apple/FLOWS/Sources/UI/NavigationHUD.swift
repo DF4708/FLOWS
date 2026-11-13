@@ -682,9 +682,7 @@ struct NavigationHUD: View {
                 _ = model.collapsedPanels.insert(id)
             }
         } label: {
-            Image(systemName: "xmark.circle.fill")
-                .scaledFont(size: 15)
-                .foregroundStyle(.secondary)
+            CloseGlyph()
         }
         .buttonStyle(.plain)
         .help(help)
@@ -1021,7 +1019,7 @@ struct NavigationHUD: View {
                 Button {
                     model.poi.clearResults()
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -1048,7 +1046,7 @@ struct NavigationHUD: View {
                 Button {
                     model.poi.clearResults()
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -1085,7 +1083,7 @@ struct NavigationHUD: View {
                 Button {
                     model.poi.clearResults()
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -1141,7 +1139,7 @@ struct NavigationHUD: View {
                         _ = model.collapsedPanels.insert("stops")
                     }
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .help("Tuck the stop list away — its button below brings it back")
@@ -1903,8 +1901,7 @@ struct NavigationHUD: View {
                     Button {
                         showShelterSheet = false
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        CloseGlyph()
                     }
                     .buttonStyle(.plain)
                 }
@@ -2457,7 +2454,8 @@ struct NavigationHUD: View {
             Button {
                 model.dismissFuelWarning()
             } label: {
-                Image(systemName: "xmark.circle.fill").opacity(0.8)
+                CloseGlyph(tint: .white)
+                    .opacity(0.8)
             }
             .buttonStyle(.plain)
         }
@@ -2521,7 +2519,8 @@ struct NavigationHUD: View {
             Button {
                 model.dismissFuelRecommendation()
             } label: {
-                Image(systemName: "xmark.circle.fill").opacity(0.8)
+                CloseGlyph(tint: .white)
+                    .opacity(0.8)
             }
             .buttonStyle(.plain)
         }
@@ -2621,7 +2620,7 @@ struct NavigationHUD: View {
                 Button {
                     showRadio = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close the radio")
@@ -3495,7 +3494,7 @@ struct NavigationHUD: View {
                 Button {
                     showMusicMenu = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -3692,7 +3691,7 @@ struct NavigationHUD: View {
                 Button {
                     model.showMusicProviderPrompt = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }

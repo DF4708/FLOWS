@@ -124,10 +124,7 @@ struct PopupBand: View {
             Button {
                 model.dismissPrompt(kind.promptKind)
             } label: {
-                Image(systemName: "xmark")
-                    .scaledFont(size: 15, weight: .bold)
-                    .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
-                    .contentShape(Rectangle())
+                CloseGlyph()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")

@@ -246,8 +246,22 @@ struct WindowBox<Content: View>: View {
 
 /// The round X every window shares (W2, W4): as big as the round icons, so
 /// the finger that opened the window can close it.
-struct WindowCloseButton: View {
+/// The app's one X: the same glyph, size and hit area on every close button
+/// (the travel-button size, `golden.iconSmall`). Every close control draws this.
+struct CloseGlyph: View {
     @Environment(\.golden) private var golden
+    var tint: Color = .secondary
+
+    var body: some View {
+        Image(systemName: "xmark.circle.fill")
+            .font(.system(size: golden.iconSmall * 0.7))
+            .foregroundStyle(tint)
+            .frame(width: golden.iconSmall, height: golden.iconSmall)
+            .contentShape(Rectangle())
+    }
+}
+
+struct WindowCloseButton: View {
     @EnvironmentObject private var registry: WindowRegistry
     /// Names the button in the registry's size record (the sweep checks it).
     var id = "window"
@@ -256,10 +270,7 @@ struct WindowCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: golden.iconSmall * 0.7))
-                .foregroundStyle(.secondary)
-                .frame(width: golden.iconSmall, height: golden.iconSmall)
+            CloseGlyph()
                 .onGeometryChange(for: CGSize.self) {
                     $0.size
                 } action: {

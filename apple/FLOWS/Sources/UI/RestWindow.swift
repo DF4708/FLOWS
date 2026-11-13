@@ -93,10 +93,7 @@ struct RestWindow: View {
                     _ = model.collapsedPanels.insert("rest")
                 }
             } label: {
-                Image(systemName: "xmark")
-                    .scaledFont(size: 15, weight: .bold)
-                    .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
-                    .contentShape(Rectangle())
+                CloseGlyph()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Tuck the rest window away")

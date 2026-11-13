@@ -2658,9 +2658,7 @@ struct ContentView: View {
                 Button {
                     hazardInfo = nil
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
-                        .foregroundStyle(.secondary)
+                    CloseGlyph()
                 }
                 .buttonStyle(.plain)
             }
@@ -2918,7 +2916,7 @@ private struct VehicleOnboardingCard: View {
         Button {
             model.vehicleOnboardingDismissed = true
         } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            CloseGlyph().foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss the vehicle prompt")
@@ -3370,7 +3368,7 @@ struct FilterSlidersCard: View {
                                 _ = model.collapsedPanels.insert("sliders")
                             }
                         } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            CloseGlyph().foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
                         .help("Tuck the limits card away")
@@ -4877,11 +4875,7 @@ struct SettingsSheet: View {
                 Button {
                     model.showSettings = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 22)
-                        .foregroundStyle(.secondary)
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
+                    CloseGlyph()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close settings")
@@ -5252,12 +5246,7 @@ private struct LegendCard: View {
                         _ = model.collapsedPanels.insert("legend")
                     }
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(.body)
-                        .foregroundStyle(.secondary)
-                        // A fingertip target around the small glyph.
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
+                    CloseGlyph()
                 }
                 .buttonStyle(.plain)
                 .help("Tuck the key away")
@@ -5271,6 +5260,8 @@ private struct LegendCard: View {
                     .scaledFont(.caption2, weight: .bold)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                // Room for the X, which sits on this same line (overlaid top-right).
+                Color.clear.frame(width: golden.iconSmall, height: golden.iconSmall)
             }
             // Continuous gradient — risk is a 0…1 scale, not four discrete
             // buckets — with a line at every 20%, so "Local risk score 62%"

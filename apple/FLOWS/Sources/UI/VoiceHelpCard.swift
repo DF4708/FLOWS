@@ -95,7 +95,7 @@ struct VoiceHelpCard: View {
                     .scaledFont(.caption, weight: .bold)
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")

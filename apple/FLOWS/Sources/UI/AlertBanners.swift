@@ -128,8 +128,7 @@ struct ImminentBannerView: View {
                 Button {
                     onDismiss()
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
+                    CloseGlyph()
                         .opacity(0.8)
                 }
                 .buttonStyle(.plain)
@@ -375,7 +374,7 @@ struct TowingCard: View {
                 Button {
                     model.showTowingCard = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }

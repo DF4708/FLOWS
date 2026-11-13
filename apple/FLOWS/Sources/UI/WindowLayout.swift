@@ -296,11 +296,15 @@ enum WindowLayout {
         let order: [WindowSlot] = [.vehicleLimits, .tripPill, .risk, .infoCard]
         var stack = order.filter { wanted.contains($0) && !($0 == .infoCard && infoOnLeft) }
         let leftUsed = (menuOpen || infoOnLeft) ? m.menu + m.g : 0
-        let stackWidth = min(m.card, max(rightEdge - (bounds.minX + leftUsed), 0))
+        // As at 3efb08a: the stack ends at the screen edge, under the icon strip
+        // (not left of it), starting a gap below the strip's last icon.
+        let stackTop = max(columnTop, (result.frames[.iconColumn]?.maxY).map { $0 + m.g } ?? columnTop)
+        let stackAvail = max(columnBottom - stackTop, 0)
+        let stackWidth = min(m.card, max(bounds.maxX - (bounds.minX + leftUsed), 0))
         func total(_ items: [WindowSlot]) -> CGFloat {
             items.map { height($0) }.reduce(0, +) + CGFloat(max(items.count - 1, 0)) * m.g
         }
-        for drop in [WindowSlot.tripPill, .risk, .infoCard] where total(stack) > avail {
+        for drop in [WindowSlot.tripPill, .risk, .infoCard] where total(stack) > stackAvail {
             if stack.contains(drop) {
                 stack.removeAll { $0 == drop }
                 result.collapsed.append(drop)
@@ -310,7 +314,7 @@ enum WindowLayout {
             for slot in stack where slot != .vehicleLimits { result.collapsed.append(slot) }
             stack = stack.filter { $0 == .vehicleLimits }
         }
-        var y = columnTop
+        var y = stackTop
         for slot in stack {
             let h = min(height(slot), max(columnBottom - y, 0))
             if h < minHeight(for: slot), slot != .vehicleLimits {
@@ -318,7 +322,7 @@ enum WindowLayout {
                 continue
             }
             result.frames[slot] = CGRect(
-                x: rightEdge - stackWidth, y: y, width: stackWidth, height: h)
+                x: bounds.maxX - stackWidth, y: y, width: stackWidth, height: h)
             y += h + m.g
         }
     }

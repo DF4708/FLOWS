@@ -1852,7 +1852,7 @@ struct RouteChoicesView: View {
                 Button {
                     dismissCard(mode)
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -2369,7 +2369,7 @@ struct RouteChoicesView: View {
                         model.transitItinerary = nil
                     }
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    CloseGlyph().foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
