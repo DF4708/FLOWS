@@ -186,14 +186,14 @@ struct PlannedRoute: Identifiable, Sendable {
     var isWalk: Bool { route.transportType == .walking || isWalkingEstimate }
     var etaOverride: TimeInterval?
     var eta: TimeInterval {
-        (etaOverride ?? route.expectedTravelTime) + (tail?.route.expectedTravelTime ?? 0)
+        etaOverride ?? (route.expectedTravelTime + (tail?.route.expectedTravelTime ?? 0))
     }  // traffic-aware unless overridden
     var distanceMeters: Double { route.distance + (tail?.route.distance ?? 0) }
     var riskBand: RiskBand { FlowsCore.riskBand(score: weatherRisk) }
     /// Apple's route descriptor, e.g. "I-90 E" — the "via …" line on cards.
     var via: String { route.name }
-    var hasTolls: Bool { route.hasTolls }
-    var hasHighways: Bool { route.hasHighways }
+    var hasTolls: Bool { route.hasTolls || (tail?.route.hasTolls ?? false) }
+    var hasHighways: Bool { route.hasHighways || (tail?.route.hasHighways ?? false) }
 
     /// Fraction of corridor samples per band — the card's stacked risk strip.
     /// Samples are uniformly spaced, so count-fractions ≈ distance-fractions.
@@ -684,7 +684,11 @@ final class RouteService: ObservableObject {
             ? await Self.calculate(
                 { request(kind: .tollFree) }, seconds: Deadline.otherDirectionsSeconds) : nil
 
-        guard let standardAnswer = await standardResp else { throw RouteError.tookTooLong }
+        guard let standardAnswer = await standardResp else {
+            FlowsDiag.log(.warn, "plan", "standard directions timed out")
+            throw RouteError.tookTooLong
+        }
+        FlowsDiag.log(.info, "plan", "standard directions answered")
         let standard = try standardAnswer.get()
         guard !standard.isEmpty else { throw RouteError.noRoute }
 
@@ -731,7 +735,7 @@ final class RouteService: ObservableObject {
 
     /// One directions request under a time limit; nil on a failure or a
     /// timeout (the best-effort profiles).
-    nonisolated private static func calculate(
+    nonisolated static func calculate(
         _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
     ) async -> [SharedMapRoute]? {
         let answer = await calculateStrict(build, seconds: seconds)
@@ -739,7 +743,7 @@ final class RouteService: ObservableObject {
     }
 
     /// The same, keeping the failure so the plan can say it. nil = timed out.
-    nonisolated private static func calculateStrict(
+    nonisolated static func calculateStrict(
         _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
     ) async -> Result<[SharedMapRoute], Error>? {
         await Deadline.race(seconds) {
@@ -753,7 +757,7 @@ final class RouteService: ObservableObject {
     }
 
     /// Routes within ~400 m and ~45 s of each other are the same road choice.
-    nonisolated private static func dedupeKey(_ route: MKRoute) -> String {
+    nonisolated static func dedupeKey(_ route: MKRoute) -> String {
         "\(Int(route.distance / 400))|\(Int(route.expectedTravelTime / 45))"
     }
 
@@ -787,7 +791,7 @@ final class RouteService: ObservableObject {
         return routes.map { r in
             guard r.etaOverride == nil, !r.isWalk else { return r }
             var out = r
-            out.etaOverride = r.route.expectedTravelTime * multiplier
+            out.etaOverride = (r.route.expectedTravelTime + (r.tail?.route.expectedTravelTime ?? 0)) * multiplier
             return out
         }
     }

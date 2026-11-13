@@ -152,3 +152,89 @@ extension PlannedRoute {
         return (CLLocationCoordinate2D(latitude: v[0], longitude: v[1]), v[2].isFinite ? v[2] : 0)
     }
 }
+
+extension PlannedRoute {
+    /// The whole road as one line: the head, then the tail when the road is
+    /// a detour of two requests. The attribute and weather passes read this.
+    var fullPolyline: MKPolyline {
+        guard let tail else { return route.polyline }
+        return MapLines.line(route.polyline.coordinateList + tail.route.polyline.coordinateList)
+    }
+}
+
+extension RouteService {
+    /// Seconds the detour search may take in all.
+    nonisolated static let detourBudgetSeconds = 8.0
+
+    /// T3: when fewer than three roads are on offer, ask for more by pushing
+    /// the road through a point beside the middle of the trip (two requests
+    /// joined into one road). Only roads of a sane length join the pool. The
+    /// answer carries one plain sentence when still fewer than three.
+    func addDetours(
+        to pool: [PlannedRoute], from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String
+    ) async -> (routes: [PlannedRoute], notice: String?) {
+        var all = pool
+        guard let fastest = pool.map(\.eta).min() else { return (pool, nil) }
+        var seen = Set(all.map { Self.dedupeKey($0.route) + "|\($0.tail == nil ? 0 : 1)" })
+        var extra = 0
+        var dry = 0
+        var attempt = 0
+        let began = Date()
+        var step = RouteVariety.next(legalCount: all.count, extraUsed: 0, flavoursLeft: 0, dryStreak: 0)
+        while step == .detour {
+            if Date().timeIntervalSince(began) >= Self.detourBudgetSeconds {
+                step = .budgetSpent
+                break
+            }
+            guard let via = RouteVariety.via(from: from, to: to, attempt: attempt, seed: 0) else {
+                step = .searchedOut
+                break
+            }
+            attempt += 1
+            extra += 1
+            if let joined = await detour(
+                from: from, via: via, to: to, fromName: fromName, toName: toName),
+                joined.eta <= fastest * 1.6,
+                seen.insert(Self.dedupeKey(joined.route) + "|1").inserted
+            {
+                all.append(joined)
+                dry = 0
+            } else {
+                dry += 1
+            }
+            step = RouteVariety.next(
+                legalCount: all.count, extraUsed: extra, flavoursLeft: 0, dryStreak: dry)
+        }
+        FlowsDiag.log(.info, "plan", "detours: \(all.count - pool.count) added, \(extra) asked")
+        let notice = RouteVariety.reason(shown: all.count, step: step)
+        return (all.sorted { $0.eta < $1.eta }, notice)
+    }
+
+    /// Two requests, start to the point and the point to the end, run
+    /// together and joined. nil when either does not answer.
+    private func detour(
+        from: CLLocationCoordinate2D, via: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+        fromName: String, toName: String
+    ) async -> PlannedRoute? {
+        @Sendable func request(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D)
+            -> MKDirections.Request
+        {
+            let r = MKDirections.Request()
+            r.source = MKMapItem(placemark: MKPlacemark(coordinate: a))
+            r.destination = MKMapItem(placemark: MKPlacemark(coordinate: b))
+            r.transportType = .automobile
+            r.departureDate = Date()
+            return r
+        }
+        async let first = Self.calculate(
+            { request(from, via) }, seconds: Deadline.otherDirectionsSeconds)
+        async let second = Self.calculate(
+            { request(via, to) }, seconds: Deadline.otherDirectionsSeconds)
+        guard let head = await first?.first, let rest = await second?.first else { return nil }
+        var joined = PlannedRoute(
+            route: head.route, sourceName: fromName, destinationName: toName, planKind: .standard)
+        joined.tail = rest
+        return joined
+    }
+}

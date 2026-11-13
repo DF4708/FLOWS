@@ -13,6 +13,9 @@ import MapKit
 /// The fuel question on the driving screen. The screen counts the seconds
 /// and calls `dismissPrompt(.fuel)`; nothing here closes it by itself.
 struct FuelPrompt: Equatable, Sendable {
+    /// Which fuel line was crossed; nil for the stop-at-a-station question.
+    var lineIndex: Int?
+    var colour: FuelColour?
     var visibleSeconds: Double { 10 }
 }
 

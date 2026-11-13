@@ -2774,13 +2774,19 @@ final class AppModel: ObservableObject {
         // showing the OLD A→B routes while lastPlanEndpoints pointed at the
         // NEW destination — a later filter toggle then appended routes to the
         // wrong destination into the visible list.
-        let routes = try await router.planRoutes(
+        var varietyNotice: String?
+        var routes = try await router.planRoutes(
             from: from, fromName: fromName, to: to, toName: toName,
             includeTollFree: routeFilters.contains(.noTolls),
             walking: walking)
         try superseded()
         if !walking {
             lastRouterAsk = (Self.routerAskKey(from, to, tollFree: routeFilters.contains(.noTolls)), Date())
+            let more = await router.addDetours(
+                to: routes, from: from, fromName: fromName, to: to, toName: toName)
+            routes = more.routes
+            varietyNotice = more.notice
+            try superseded()
         }
         // Apple's pedestrian router refuses long walks — but "too far to walk"
         // is not an answer. Route along LOCAL ROADS (avoid-highways: walkers
@@ -2828,7 +2834,7 @@ final class AppModel: ObservableObject {
             }
             return estimates
         }
-        plannerNotice = nil
+        plannerNotice = varietyNotice
         if !routes.isEmpty {
             lastPlanEndpoints = (from, fromName, to, toName)
             recents.record(name: toName, coordinate: to)
@@ -3193,6 +3199,7 @@ final class AppModel: ObservableObject {
                 self.refreshCloudFuelIfDue()
                 self.updateFuelRecommendation()
                 self.updateFuelWarning()  // last-chance matching-fuel stops
+                self.updateFuelLines()  // a yellow or red line crossed with no fill
                 self.updatePostedSpeedLimit(fix)  // the HUD speed sign
                 self.updateUpcomingLanes()  // lane row at the maneuver
                 self.updateCorridorWind(near: fix.coordinate)
@@ -3443,9 +3450,83 @@ final class AppModel: ObservableObject {
         return HOSRules.status(drivingSeconds: drivingSeconds)
     }
 
+    private var lastRestFix: CLLocation?
+    private var tooLongShown = RestState.TooLong.none
+
+    /// The rest clock (D4): feeds the drive log to `RestClock` and says the
+    /// "too long" notice once per level.
+    private func updateRestClock(fix: CLLocation) {
+        let meters = lastRestFix.map { min(fix.distance(from: $0), 500) } ?? 0
+        lastRestFix = fix
+        let store = DriveClockStore.shared
+        store.record(
+            now: fix.timestamp, meters: meters, moving: fix.speed > 3,
+            breakTaken: drivingSeconds == 0, offDuty: drivingInWindowSeconds == 0)
+        let log = DriveLogSummary(
+            isTruck: truckerUI, drivingSecondsSinceBreak: drivingSeconds,
+            milesSinceBreak: store.milesSinceBreak,
+            drivingSecondsSinceTenHoursOff: drivingInWindowSeconds,
+            secondsSinceWindowOpened: store.windowAge(now: fix.timestamp),
+            onRoadSecondsToday: store.onRoadSeconds,
+            sliderIntervalSeconds: tripRestMinutes * 60)
+        let state = RestClock.evaluate(log)
+        if state != restState { restState = state }
+        if state.tooLong == .none {
+            tooLongShown = .none
+        } else if state.tooLong != tooLongShown {
+            tooLongShown = state.tooLong
+            tooLongPrompt =
+                state.tooLong == .hard
+                ? "You have been on the road a very long time. Please stop and rest."
+                : "You have been on the road a long time. Think about a rest soon."
+        }
+    }
+
+    private var fuelLinesHandled: [Bool] = []
+    private var fuelLineMile: Double?
+    private var fillsRecorded = 0
+    private var fillsAtLastLine = 0
+
+    /// D1: a yellow or red line crossed with no fill recorded since the last
+    /// one asks how full the tank is. Each line is asked once; an unanswered
+    /// question leaves the estimate alone.
+    func updateFuelLines() {
+        guard navigation.route?.isWalk != true, let plan = fuelPlan, !plan.points.isEmpty,
+            let along = navigation.guidance?.alongMeters
+        else { return }
+        let mile = along / 1609.344
+        defer { fuelLineMile = mile }
+        guard let previous = fuelLineMile else { return }
+        if fuelLinesHandled.count != plan.points.count {
+            fuelLinesHandled = (0..<plan.points.count).map {
+                $0 < fuelLinesHandled.count ? fuelLinesHandled[$0] : false
+            }
+        }
+        guard
+            let i = FuelPoints.crossed(
+                previous: previous, current: mile, marks: plan.points.map(\.mile),
+                handled: fuelLinesHandled)
+        else { return }
+        fuelLinesHandled[i] = true
+        let filled = fillsRecorded > fillsAtLastLine
+        fillsAtLastLine = fillsRecorded
+        // A fill was written down since the last line: the tank is known.
+        guard !filled, vehicle.telemetry().fuelFraction == nil, notifyFuel else { return }
+        fuelPrompt = FuelPrompt(lineIndex: i, colour: plan.points[i].colour)
+    }
+
+    private func resetFuelLines() {
+        fuelLinesHandled = []
+        fuelLineMile = nil
+        fillsAtLastLine = fillsRecorded
+    }
+
     private func updateDrivingClocks(fix: CLLocation) {
         let now = fix.timestamp
-        defer { lastClockFix = now }
+        defer {
+            lastClockFix = now
+            updateRestClock(fix: fix)
+        }
         // The car answered for itself while the question was up.
         if refuelPrompt, vehicle.telemetry().fuelFraction != nil { refuelPrompt = false }
         // No fixes across a stop (the app closed or suspended) is the stop
@@ -3537,7 +3618,10 @@ final class AppModel: ObservableObject {
     /// changes nothing. There is no other way to close the question: closing
     /// it used to count as a full tank.
     func answerRefuelPrompt(didFill: Bool, levelNow: Double = 1) {
-        if didFill { vehicle.setFuelLevel(levelNow) }
+        if didFill {
+            vehicle.setFuelLevel(levelNow)
+            fillsRecorded += 1
+        }
         refuelPrompt = false
     }
 
@@ -3552,6 +3636,7 @@ final class AppModel: ObservableObject {
             refuelAskedAt = location.latest
         } else {
             vehicle.filledUp()
+            fillsRecorded += 1
         }
     }
 
@@ -3601,6 +3686,7 @@ final class AppModel: ObservableObject {
         recents.erase()
         ChoiceLogStore.shared.erase()
         ChargeAskStore.shared.erase()
+        DriveClockStore.shared.erase()
         vehicle.resetDrivingHabits()  // before the profile they were loaded from
         DrivingProfileStore.shared.erase()
         // Where the driver has actually BEEN: the breadcrumb trail, the
@@ -4920,7 +5006,7 @@ final class AppModel: ObservableObject {
         var r = input
         // Partition once: boundaries feed the weather scorer, the
         // between-boundary runs become map-drawable segments.
-        let part = RouteService.corridorPartition(of: r.route.polyline, everyMeters: everyMeters)
+        let part = RouteService.corridorPartition(of: r.fullPolyline, everyMeters: everyMeters)
 
         // Corridor bbox for the flood-evidence fetches.
         let sampleLats = part.samples.map(\.latitude)
@@ -5035,7 +5121,7 @@ final class AppModel: ObservableObject {
         r.alertHeadlines = score.headlines
         r.alertEvents = score.events
         r.throughClosedRoad = HazardFeedScores.routeThroughClosure(
-            FasterRoutePolicy.coordinates(of: r.route.polyline), closures: corridorRoads)
+            FasterRoutePolicy.coordinates(of: r.fullPolyline), closures: corridorRoads)
         r.closuresChecked = closureAnswer.complete
         r.alertPolygons = score.alertPolygons
         r.riskSamples = blended
@@ -5125,7 +5211,7 @@ final class AppModel: ObservableObject {
     /// because Overpass and EPQS on a long corridor take 30 s+ and the GO
     /// gate keys on the SAFETY verdict — the weather band must not wait for
     /// bridge heights.
-    private func attributeScored(_ input: PlannedRoute) async -> PlannedRoute {
+    func attributeScored(_ input: PlannedRoute) async -> PlannedRoute {
         var r = input
         // The weather pass already partitioned this polyline at the same
         // 40 km spacing and its riskSamples sit ON those boundaries — reuse
@@ -5134,11 +5220,11 @@ final class AppModel: ObservableObject {
         // partitions.
         let corridorSamples =
             input.riskSamples.isEmpty
-            ? RouteService.corridorPartition(of: r.route.polyline, everyMeters: 40_000).samples
+            ? RouteService.corridorPartition(of: r.fullPolyline, everyMeters: 40_000).samples
             : input.riskSamples.map(\.coordinate)
         let routeLength = r.distanceMeters
         let gradeSpacing = max(10_000.0, routeLength / 60)
-        let gradeSamples = RouteService.samplePoints(of: r.route.polyline, everyMeters: gradeSpacing)
+        let gradeSamples = RouteService.samplePoints(of: r.fullPolyline, everyMeters: gradeSpacing)
         let femaSamples = corridorSamples.enumerated()
             .filter { $0.offset % 2 == 0 }.map(\.element)  // every ~80 km
             .prefix(25)
@@ -5169,7 +5255,7 @@ final class AppModel: ObservableObject {
         // segments spliced in where the terrain has real relief.
         var table = GradeProfile.segments(elevations: coarseElevs, spacingMeters: gradeSpacing)
         let refined = await Self.refineGrade(
-            polyline: r.route.polyline, coarseElevations: coarseElevs,
+            polyline: r.fullPolyline, coarseElevations: coarseElevs,
             spacing: gradeSpacing)
         if let refined {
             r.maxGradePercent = max(coarse ?? 0, refined.maxPercent)
@@ -5179,7 +5265,7 @@ final class AppModel: ObservableObject {
         r.gradeProfile = table
         // Where the steep-grade signs stand, resolved here once — the map
         // used to walk the full polyline per frame.
-        r.steepMarkers = RouteService.steepMarkers(of: r.route.polyline, profile: table)
+        r.steepMarkers = RouteService.steepMarkers(of: r.fullPolyline, profile: table)
         let fema = (await femaHits).compactMap { $0 }
         r.femaFloodFraction =
             fema.isEmpty
@@ -5191,7 +5277,7 @@ final class AppModel: ObservableObject {
             // roads crossing under or over it don't count — the old rule
             // (within 60 m of a point every 250 m) read a 6 ft garage bar as
             // I-65's clearance and failed every route into downtown Milwaukee.
-            let line = FasterRoutePolicy.coordinates(of: r.route.polyline)
+            let line = FasterRoutePolicy.coordinates(of: r.fullPolyline)
             r.clearancesMeters = zip(
                 found.clearances,
                 RouteAttributes.onRoute(found.clearances, route: line)
@@ -5214,7 +5300,7 @@ final class AppModel: ObservableObject {
         {
             let intervalMeters = max(range * 0.6 * 1609.344, 40_000)
             let checkpoints = RouteService.samplePoints(
-                of: r.route.polyline, everyMeters: intervalMeters)
+                of: r.fullPolyline, everyMeters: intervalMeters)
             var gapAtMile: Double?
             var uncheckedAtMile: Double?
             for (i, pt) in checkpoints.enumerated().dropFirst() {
@@ -5448,6 +5534,7 @@ final class AppModel: ObservableObject {
         tripLearningErased = false
         mode = .navigating
         startLeg(route, resetsNeeds: !drivingOn)
+        askChargeIfDue()
         // A round trip heads back from the destination once it is reached
         // ("Head back" on the arrival banner), to where this leg begins.
         roundTripHome =
@@ -5484,6 +5571,47 @@ final class AppModel: ObservableObject {
             tripMeters: route.distanceMeters)
     }
 
+    // MARK: D2 — was the electric car charged at Home?
+
+    /// Home, when the driver saved one.
+    private var homeCoordinate: CLLocationCoordinate2D? {
+        favorites.favorites.first(where: { $0.symbol == .home })?.coordinate
+    }
+
+    private func isAtHome(_ here: CLLocationCoordinate2D?) -> Bool {
+        guard let here, let home = homeCoordinate else { return false }
+        return POIRanking.meters(here, home) <= ChargeAsk.homeRadiusMeters
+    }
+
+    /// A trip is starting: ask once if the car sat long at Home and its
+    /// charge cannot be read, then start the next stay fresh.
+    func askChargeIfDue() {
+        let store = ChargeAskStore.shared
+        let here = location.coordinate
+        guard isAtHome(here) else { return }
+        let now = Date()
+        let fresh = smartcar.fuelReading.map { now.timeIntervalSince($0.at) < 900 } ?? false
+        let readable = fresh || vehicle.telemetry().fuelFraction != nil
+        let dwell = ChargeAsk.dwell(arrivedHomeAt: store.arrivedHomeAt, now: now, atHomeNow: true)
+        if ChargeAsk.shouldAsk(
+            isElectric: vehicle.profile?.fuelType == .electric, chargeReadable: readable,
+            homeDwellSeconds: dwell, alreadyAsked: store.asked)
+        {
+            chargePrompt = true
+        }
+        store.leftHome()
+    }
+
+    /// A trip ended: at Home the stay starts; anywhere else it is over.
+    private func noteTripEndForCharge() {
+        let store = ChargeAskStore.shared
+        if isAtHome(location.coordinate) {
+            store.arrivedHome(at: Date())
+        } else {
+            store.leftHome()
+        }
+    }
+
     func endNavigation() {
         // FIRST, before anything is torn down. This used to sit near the end
         // of the teardown, below `navigation.stop()` (which nils the route,
@@ -5493,6 +5621,7 @@ final class AppModel: ObservableObject {
         // this road takes 1.5x as long in CLEAR weather, and inflated every
         // future estimate for it.
         learnTripDuration()  // teach the delay model what this drive cost
+        noteTripEndForCharge()
         tripGeneration += 1
         Self.clearNotices()  // the trip's lock-screen warnings go with it
         tripClosures = []
@@ -5565,6 +5694,10 @@ final class AppModel: ObservableObject {
         refuelPrompt = false
         refuelPromptShownAt = nil
         refuelAskedAt = nil
+        resetFuelLines()
+        lastRestFix = nil
+        tooLongPrompt = nil
+        tooLongShown = .none
         upcomingSteepGrade = nil
         workZonesAhead = 0
         workZoneRoad = nil
@@ -6390,6 +6523,26 @@ final class AppModel: ObservableObject {
                 // own (owner item 9). Gating it here left a driver who hid
                 // the chips sitting in a jam with an equally safe way round.
                 let newDelay = delay >= 8 ? Int(delay.rounded()) : nil
+                // D3: a fresh jam is named in a five-second notice: how slow,
+                // how many minutes lost and, when the learned hours say,
+                // when it should clear.
+                if newDelay != nil, self.trafficDelayMinutes == nil, self.notifyTraffic,
+                    let jam = TrafficAhead.jam(
+                        expectedSeconds: eta.expectedTravelTime, typicalSeconds: scaledBaseline,
+                        routeMeters: horizon, learnedDelaySeconds: learned * 60)
+                {
+                    let area = TrafficArea(fix)
+                    let steps = stride(from: 0.0, through: 120.0, by: 15.0).map { minutesAhead in
+                        Double(
+                            self.trafficModel.predictedDelayMinutes(
+                                routerSeconds: scaledBaseline, area: area,
+                                roadClass: self.currentRoadClass, weather: self.currentTrafficWeather,
+                                at: Date().addingTimeInterval(minutesAhead * 60))) * 60
+                    }
+                    self.trafficAheadPrompt = TrafficAhead.prompt(
+                        mph: jam.mph, delayMinutes: jam.delayMinutes,
+                        clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps))
+                }
                 // A FRESH jam is weighed once (not every re-measure of the
                 // same jam): a faster road is taken, offered or refused, and
                 // an offer is spoken once. A jam with nothing to take, an

@@ -64,9 +64,13 @@ enum FasterRoutePolicy {
     /// Whether the candidate saves enough to be worth a switch: FLOWS's own
     /// "same time" tolerance (8% of the shorter trip, 2 to 15 minutes).
     static func savesEnough(currentSeconds: Double, candidateSeconds: Double) -> Bool {
-        flows_modes_faster_saves_enough(
-            currentSeconds, candidateSeconds,
-            RouteService.etaTieTolerance(shorterETA: candidateSeconds))
+        // The stay-or-go-around decision is the traffic rule's (D3): the way
+        // around must beat the road ahead by the tie tolerance plus a minute.
+        TrafficAhead.choose(
+            throughSeconds: currentSeconds, aroundSeconds: candidateSeconds, aroundLegal: true,
+            clearSeconds: nil, toJamSeconds: 0,
+            minSaveSeconds: RouteService.etaTieTolerance(shorterETA: candidateSeconds))
+            == .goAround
     }
 
     /// Switch unless the candidate is Red or raises the level of the road

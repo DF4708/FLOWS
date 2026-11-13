@@ -97,6 +97,7 @@ final class PlanRun: ObservableObject {
             return .failed(text)
         case .none:
             // The whole-plan bound passed.
+            FlowsDiag.log(.warn, "plan", "whole plan passed its time limit")
             _ = flows_plan_next(state, Event.failed, Deadline.wholePlanSeconds * 1000)
             model.plannerNotice = nil
             return .failed(RouteError.tookTooLong.errorDescription ?? "Planning took too long.")
@@ -107,12 +108,16 @@ final class PlanRun: ObservableObject {
         model: AppModel, from: PlannerEndpoint, to: PlannerEndpoint, via: [PlannerEndpoint]
     ) async -> Answer? {
         do {
+            FlowsDiag.log(.info, "plan", "run: resolving start")
             let start = try await resolve(model: model, from)
+            FlowsDiag.log(.info, "plan", "run: start resolved, resolving destination")
             let end = try await resolve(model: model, to)
             for stop in via { _ = try await resolve(model: model, stop) }
+            FlowsDiag.log(.info, "plan", "run: destination resolved, routing")
             let routes = try await model.plan(
                 from: start.0, fromName: start.1, to: end.0, toName: end.1)
             if Task.isCancelled { return nil }
+            FlowsDiag.log(.info, "plan", "run: routed \(routes.count)")
             let notice = model.plannerNotice
             return .routes(routes, notice)
         } catch is CancellationError {
