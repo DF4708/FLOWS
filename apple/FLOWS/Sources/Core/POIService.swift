@@ -406,8 +406,14 @@ final class POIService: ObservableObject {
             "state park", "state forest", "state natural area",
             "national", "historic", "monument", "museum", "zoo",
             "aquarium", "landmark", "memorial",
+            "lighthouse", "falls", "waterfall", "cave", "cavern", "battlefield",
+            "garden", "botanical", "arboretum", "castle", "observatory", "recreation area",
+            "provincial park", "county park", "natural area", "nature preserve", "nature center",
+            "scenic", "overlook", "historic site", "historic district", "gorge", "canyon",
+            "dunes", "lake park",
         ]
         .contains { name.contains($0) }
+            || " \(name) ".contains(" fort ")
         guard let category = item.pointOfInterestCategory else { return namedAttraction }
         switch category {
         case .museum, .zoo, .aquarium, .amusementPark, .nationalPark:

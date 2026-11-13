@@ -12,7 +12,6 @@
 pub const CLEAR_FRACTION: f64 = 0.25;
 pub const CLEAR_STEP_MIN: f64 = 15.0;
 pub const CLEAR_CAP_MIN: f64 = 120.0;
-pub const AROUND_SLACK_S: f64 = 60.0;
 const MPS_PER_MPH: f64 = 0.44704;
 
 /// `[jam_mph, delay_min]`, NaN when unknown. Free speed is the route over
@@ -56,8 +55,7 @@ pub fn clear_minutes(delays: &[f64]) -> f64 {
 }
 
 /// 0 stay, 1 offer the way around. A jam that clears before we reach it
-/// counts as nothing; the way around must be legal and faster by the slack
-/// and the policy's minimum saving.
+/// counts as nothing; the way around must be legal and faster by the policy's minimum saving.
 #[must_use]
 pub fn choose(through_s: f64, around_s: f64, around_legal: bool, clear_s: f64, to_jam_s: f64, min_save_s: f64) -> i64 {
     if !around_legal || through_s.is_nan() || around_s.is_nan() {
@@ -67,5 +65,5 @@ pub fn choose(through_s: f64, around_s: f64, around_legal: bool, clear_s: f64, t
     if cleared {
         return 0;
     }
-    i64::from(around_s + AROUND_SLACK_S + min_save_s.max(0.0) < through_s)
+    i64::from(around_s + min_save_s.max(0.0) < through_s)
 }

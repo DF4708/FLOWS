@@ -6502,14 +6502,20 @@ final class AppModel: ObservableObject {
                                 roadClass: self.currentRoadClass, weather: self.currentTrafficWeather,
                                 at: Date().addingTimeInterval(minutesAhead * 60))) * 60
                     }
-                    self.trafficAheadPrompt = TrafficAhead.prompt(
-                        mph: jam.mph, delayMinutes: jam.delayMinutes,
-                        clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps),
-                        // The jam's start is not known; the middle of the probed
-                        // stretch is the estimate.
-                        toJamMinutes: scaledBaseline / 120)
-                    if self.voiceAlerts, let said = self.trafficAheadPrompt?.text {
-                        DriveVoice.shared.speak(said)
+                    // Where the slowdown starts is read from the road ahead,
+                    // leg by leg. When it cannot be placed FLOWS is not sure
+                    // enough to say anything (D3): no pop-up, no voice.
+                    let toJam = await self.minutesToJamStart(
+                        from: fix, leg: leg, horizon: horizon, scaledBaseline: scaledBaseline)
+                    if Task.isCancelled { return }
+                    if let toJam {
+                        self.trafficAheadPrompt = TrafficAhead.prompt(
+                            mph: jam.mph, delayMinutes: jam.delayMinutes,
+                            clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps),
+                            toJamMinutes: toJam)
+                        if self.voiceAlerts, let said = self.trafficAheadPrompt?.text {
+                            DriveVoice.shared.speak(said)
+                        }
                     }
                 }
                 // A FRESH jam is weighed once (not every re-measure of the
@@ -6534,6 +6540,45 @@ final class AppModel: ObservableObject {
                 self.trafficDelayMinutes = newDelay
             }
         }
+    }
+
+    /// Minutes until the slowdown ahead starts (D3), from the map's expected
+    /// drive time to points 3, 10, 20, 35, 50, 70 and 100 miles ahead (never
+    /// past the probed stretch), stopping at the first slow leg. nil when no
+    /// leg shows it or a probe fails.
+    private func minutesToJamStart(
+        from fix: CLLocationCoordinate2D, leg: PlannedRoute, horizon: Double,
+        scaledBaseline: Double
+    ) async -> Double? {
+        guard horizon > 0, scaledBaseline > 0 else { return nil }
+        let along = navigation.guidance?.alongMeters ?? 0
+        let marks = [3.0, 10, 20, 35, 50, 70, 100].map { $0 * 1609.344 }.filter { $0 < horizon }
+            + [horizon]
+        var distances: [Double] = []
+        var seconds: [Double] = []
+        for meters in marks {
+            guard
+                let point = TrafficCadence.pointAlong(
+                    polyline: leg.route.polyline, from: along, meters: meters)
+            else { return nil }
+            let request = MKDirections.Request()
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: fix))
+            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: point))
+            request.transportType = .automobile
+            request.departureDate = Date()
+            guard let eta = try? await MKDirections(request: request).calculateETA(),
+                !Task.isCancelled
+            else { return nil }
+            distances.append(meters)
+            seconds.append(eta.expectedTravelTime)
+            if let found = TrafficAhead.minutesToJam(
+                distances: distances, expectedSeconds: seconds,
+                typicalSecondsPerMeter: scaledBaseline / horizon)
+            {
+                return found
+            }
+        }
+        return nil
     }
 
     /// Measure what this stretch of road actually cost: the fuel burned

@@ -215,7 +215,7 @@ enum PlacesAlongRoute {
 
     /// A pair of rows within 2 miles along the road and a third of a mile of
     /// each other, one on the driver's right and one on the left, is the same
-    /// stop on both ways of a divided road: the left one cannot be reached.
+    /// stop (same name) on both ways of a divided road: the left one cannot be reached.
     /// Only rows with no road text are judged here; the federal rows were
     /// judged by their text.
     private static func dropFarSideTwins(_ places: [AlongPlace], route: PlannedRoute) -> [AlongPlace] {
@@ -238,7 +238,9 @@ enum PlacesAlongRoute {
             if p.facing == nil, sides[i] == -1 {
                 let here = CLLocation(latitude: p.coordinate.latitude, longitude: p.coordinate.longitude)
                 farSide = places.indices.contains { j in
-                    guard sides[j] == 1, abs(places[j].milesAlong - p.milesAlong) <= 2 else { return false }
+                    guard sides[j] == 1, abs(places[j].milesAlong - p.milesAlong) <= 2,
+                        sameStop(places[j], p)
+                    else { return false }
                     let other = places[j].coordinate
                     return here.distance(
                         from: CLLocation(latitude: other.latitude, longitude: other.longitude))
@@ -248,6 +250,18 @@ enum PlacesAlongRoute {
             if !farSide { out.append(p) }
         }
         return out
+    }
+
+    /// The same place mapped twice: one name once spaces, case and marks are
+    /// taken out, or the same source identity. Two different names never are.
+    private static func sameStop(_ a: AlongPlace, _ b: AlongPlace) -> Bool {
+        if a.id == b.id { return true }
+        func key(_ s: String) -> String {
+            s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        let x = key(a.name)
+        return !x.isEmpty && x == key(b.name)
     }
 
     private static func answer(_ places: [AlongPlace], spread: Bool) -> PlaceList {
@@ -603,10 +617,13 @@ enum PlacesAlongRoute {
         where e.lat >= south - margin && e.lat <= north + margin
             && e.lon >= west - margin && e.lon <= east + margin
         {
-            if kind == .showers
-                && (e.shower == "no" || ShowerAvailability.isDisproved(lat: e.lat, lon: e.lon))
-            {
-                continue
+            if kind == .showers {
+                // Pilot, Flying J, Love's, TA and Petro stay unless the table or a
+                // driver says no; any other stop needs the table to say yes (D-N).
+                if e.shower == "no" || ShowerAvailability.isDisproved(lat: e.lat, lon: e.lon) {
+                    continue
+                }
+                if !Self.isMajorTruckBrand(e.brand), e.shower != "yes" { continue }
             }
             let name = "\(e.brand) truck stop"
             out.append(
@@ -615,6 +632,15 @@ enum PlacesAlongRoute {
                     detail: nil))
         }
         return out
+    }
+
+    /// Pilot, Flying J, Love's, TA and Petro travel centres.
+    private static func isMajorTruckBrand(_ brand: String) -> Bool {
+        let b = brand.lowercased()
+        let words = b.split { !$0.isLetter }.map(String.init)
+        return words.contains("pilot") || words.contains("petro") || words.contains("ta")
+            || words.contains("loves") || b.contains("love's") || b.contains("flying j")
+            || b.contains("travelcenters") || b.contains("travel centers of america")
     }
 
     /// The federal survey's rows near the road, as rows to filter.

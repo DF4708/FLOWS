@@ -57,18 +57,54 @@ enum TrafficAhead {
             minSaveSeconds) == 1 ? .goAround : .stay
     }
 
+    /// Minutes from now until the slowdown starts, read from the probed
+    /// stretch: `distances` are metres ahead (ascending), `expectedSeconds`
+    /// what the map expects the drive to each of them to take now, and
+    /// `typicalSecondsPerMeter` the same road with no jam. The jam starts at
+    /// the first leg that runs well under its usual speed (at least a quarter
+    /// longer and at least 90 seconds lost); the answer is the time to the
+    /// start of that leg. nil when no leg shows it: the start cannot be
+    /// placed, so FLOWS is not sure enough to say (D3).
+    static func minutesToJam(
+        distances: [Double], expectedSeconds: [Double], typicalSecondsPerMeter: Double
+    ) -> Double? {
+        guard distances.count == expectedSeconds.count, typicalSecondsPerMeter > 0 else {
+            return nil
+        }
+        var lastMeters = 0.0
+        var lastSeconds = 0.0
+        for (meters, seconds) in zip(distances, expectedSeconds) {
+            guard meters > lastMeters, seconds.isFinite, seconds >= lastSeconds else { return nil }
+            let usual = (meters - lastMeters) * typicalSecondsPerMeter
+            let took = seconds - lastSeconds
+            if took >= usual * 1.25, took - usual >= 90 {
+                return lastSeconds / 60
+            }
+            lastMeters = meters
+            lastSeconds = seconds
+        }
+        return nil
+    }
+
+    /// "a" or "an" before a spoken number: eight, eleven, eighteen and the
+    /// eighties and eight hundreds take "an".
+    private static func article(for n: Int) -> String {
+        n == 11 || n == 18 || String(n).hasPrefix("8") ? "an" : "a"
+    }
+
     /// The notice, in the plan's words (D3). The jam's start and speed are
     /// estimates, so each figure says "about".
     static func prompt(
-        mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double = 1
+        mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double
     ) -> TrafficAheadPrompt {
         let delay = max(1, Int(delayMinutes.rounded()))
         let clear = clearMinutes.map { max(1, Int($0.rounded())) }
         let toJam = max(1, Int(toJamMinutes.rounded()))
         let speed = max(1, Int(mph.rounded()))
         let text =
-            "Traffic up ahead, expect to slow down in about \(toJam) minutes to about \(speed) miles per hour "
-            + "and a delay of about \(delay) minutes. If a faster route appears, I will automatically re-route you to it."
+            "Traffic up ahead, expect to slow down in about \(toJam) minute\(toJam == 1 ? "" : "s") "
+            + "to about \(speed) miles per hour and about \(article(for: delay)) \(delay) minute delay. "
+            + "If a faster route appears, I will automatically re-route you to it."
         return TrafficAheadPrompt(
             text: text, jamMph: mph, delayMinutes: delay, clearMinutes: clear)
     }

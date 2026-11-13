@@ -89,6 +89,10 @@ fn access_ok(tags: &str) -> bool {
 /// A shower for a driver (D-N): a truck stop of a major brand, or an OSM
 /// shower that is not a pool, bath house or spa.
 fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
+    // A stop the map itself says has no shower is not a shower, brand or not.
+    if tag(tags, "shower") == Some("no") {
+        return [0.0, KIND_SHOWER, NOTE_NONE];
+    }
     if is_truck_stop(name, tags) {
         return [1.0, KIND_TRUCK_STOP, NOTE_NONE];
     }
