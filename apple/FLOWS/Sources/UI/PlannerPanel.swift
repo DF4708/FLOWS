@@ -191,6 +191,7 @@ struct PlannerPanel: View {
                 Spacer(minLength: 0)
                 // X = minimize, not close: the planner tucks into the round
                 // search icon at the top right and comes back from there.
+                PrinterMenuButton()
                 WindowCloseButton(id: "planner-x", label: "Tuck the planner away") {
                     // The keyboard goes with the planner; it stayed up over
                     // the map after the planner tucked away.

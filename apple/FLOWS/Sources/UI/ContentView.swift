@@ -435,6 +435,8 @@ struct ContentView: View {
     @State private var golden = GoldenScale()
     /// Where every floating window goes (WindowLayout does the math).
     @StateObject private var registry = WindowRegistry()
+    /// Which left-menu screen is up, and the Plan Trip answer (P1, P3).
+    @StateObject private var stageModel = PlannerStageModel()
 
     /// The map key (the Risk window) shows unless the driver tucked it. The
     /// window registry gives it room, or turns it into its icon when there is
@@ -451,6 +453,13 @@ struct ContentView: View {
             mainStack
                 .environment(\.golden, GoldenScale(size: geo.size))
                 .environmentObject(registry)
+                .environmentObject(stageModel)
+                .onChange(of: model.mode == .choosing) { _, now in
+                    if !now { stageModel.backToRoutes() }
+                }
+                .onChange(of: stageModel.stage) { _, _ in refreshOvals() }
+                .onChange(of: model.mealTimingOn) { _, _ in refreshOvals() }
+                .onChange(of: stageModel.routeID) { _, _ in refreshOvals() }
                 .overlay {
                     // The walkthrough shows again after "Redo Walkthrough".
                     // The very first run shows it through WelcomeCard.
@@ -1626,9 +1635,18 @@ struct ContentView: View {
 
     @Namespace private var mapScope
 
+    private func refreshOvals() {
+        stageModel.refreshOvals(
+            route: model.routeChoices.first { $0.id == stageModel.routeID },
+            timed: model.mealTimingOn)
+    }
+
     /// Everything drawn on the map, in drawing order (first is lowest).
     @MapContentBuilder
     private var mapLayers: some MapContent {
+        if stageModel.stage == .tripOptions, !stageModel.ovals.isEmpty {
+            MealOvalsLayer(ovals: stageModel.ovals)
+        }
         // OFFLINE LIFELINE: the recorded breadcrumb trail — the way you
         // came, drawable with zero network. Orange dashes, newest at the
         // vehicle; follow it backward to walk out the way you came in.
@@ -2031,6 +2049,10 @@ struct ContentView: View {
                 {
                     hazardInfo = info
                     model.poi.touristDetail = nil  // shares the bottom-center slot
+                    return
+                }
+                if stageModel.addingStop, let tapped = proxy.convert(point, from: .local) {
+                    stageModel.placeStop(at: tapped, model: model)
                     return
                 }
                 hazardInfo = nil
@@ -2976,6 +2998,7 @@ private struct PlanningChrome: View {
     var legendChecking = false
 
     private var choosing: Bool { model.mode == .choosing }
+    @EnvironmentObject private var stageModel: PlannerStageModel
 
     private func tucked(_ id: String) -> Bool { model.collapsedPanels.contains(id) }
 
@@ -3035,7 +3058,8 @@ private struct PlanningChrome: View {
 
     private var syncValue: PlanningSync {
         PlanningSync(
-            state: choosing ? .routes : .planning, open: wanted, icons: baseIcons.count)
+            state: choosing ? (stageModel.stage == .tripOptions ? .tripOptions : .routes) : .planning,
+            open: wanted, icons: baseIcons.count)
     }
 
     /// A window with no room asks for it: the cards that can be tucked make
@@ -3087,6 +3111,7 @@ private struct PlanningChrome: View {
             ) {
                 if choosing {
                     RouteChoicesView(camera: $camera)
+                        .overlay(alignment: .bottomTrailing) { GoButton() }
                 } else {
                     PlannerPanel(camera: $camera)
                 }

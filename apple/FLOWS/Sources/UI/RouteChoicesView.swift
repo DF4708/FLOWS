@@ -17,6 +17,7 @@ import SwiftUI
 /// band, and the worst active alert.
 struct RouteChoicesView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var stage: PlannerStageModel
     @Environment(\.golden) private var golden
     @Binding var camera: MapCameraPosition
     /// Compact stacks this panel across the BOTTOM (the map's top half is
@@ -2056,10 +2057,18 @@ struct RouteChoicesView: View {
     }
 
     private var routesTitle: some View {
-        Text("Routes")
-            .scaledFont(size: 15, weight: .bold)
-            .lineLimit(1)
-            .fixedSize()  // a landscape phone wrapped this to "Route / s"
+        HStack(spacing: 8) {
+            if stage.stage == .tripOptions {
+                Button("Routes") { stage.backToRoutes() }
+                    .scaledFont(.caption, weight: .bold)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+            }
+            Text(stage.stage == .routes ? "Routes" : "Trip Options")
+                .scaledFont(size: 15, weight: .bold)
+                .lineLimit(1)
+                .fixedSize()  // a landscape phone wrapped this to "Route / s"
+        }
     }
 
     /// Walk ↔ drive, then train, bus, plane and rental car.
@@ -2129,12 +2138,14 @@ struct RouteChoicesView: View {
                     routesTitle
                     modeToggles
                     Spacer()
+                    PrinterMenuButton()
                     tuckButton
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         routesTitle
                         Spacer()
+                        PrinterMenuButton()
                         tuckButton
                     }
                     HStack(spacing: 8) {
@@ -2149,12 +2160,23 @@ struct RouteChoicesView: View {
                     .background(Theme.riskYellow.opacity(0.25))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            if !model.walkingMode { filterChips }
+            if stage.stage == .routes {
+                PlanTripGroup()
+                if !model.walkingMode { filterChips }
+            }
             // A stop added here (a tourist stop, a place tapped on the map):
             // GO drives there first, then on.
             if let stop = model.plannedStop {
                 plannedStopRow(stop)
             }
+            if stage.stage == .tripOptions {
+                ScrollView {
+                    TripOptionsGrid(
+                        route: model.routeChoices.first { $0.id == stage.routeID })
+                    // Room under the list for the GO button.
+                    Color.clear.frame(height: GoButton.size(golden) + 16)
+                }
+            } else {
             ScrollView {
                 // One snapshot for the whole list — every derived value the
                 // cards share is computed here exactly once per render.
@@ -2253,7 +2275,7 @@ struct RouteChoicesView: View {
                                     fuelCostText: fuelCostText(closest),
                                     isHighlighted: closest.id == model.highlightedRouteID,
                                     onHighlight: { highlight(closest) },
-                                    onGo: { model.select(route: closest) })
+                                    onGo: { goOn(closest) })
                             }
                         }
                         .padding(.vertical, 6)
@@ -2270,7 +2292,7 @@ struct RouteChoicesView: View {
                             fuelCostText: fuelCostText(route),
                             isHighlighted: route.id == model.highlightedRouteID,
                             onHighlight: { highlight(route) },
-                            onGo: { model.select(route: route) })
+                            onGo: { goOn(route) })
                     }
                 }
                 // Cards align to their own edges, so scrolling never leaves
@@ -2278,6 +2300,7 @@ struct RouteChoicesView: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
+            }
         }
         .collapsibleMenu("routes")
         .floatingCard()
@@ -2486,10 +2509,23 @@ struct RouteChoicesView: View {
         if route.planKind == .avoidHighways {
             points.append(("Back roads — slower but steadier", true))
         }
+        if RouteTraffic.busier(route, among: choices) {
+            points.append(("More traffic than a similar route right now", false))
+        }
         if (route.familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin {
             points.append(("Strong winds — take care in a tall vehicle", false))
         }
         return Array(points.prefix(4))
+    }
+
+    /// GO on a card: with Plan Trip Yes the road's options open first.
+    private func goOn(_ route: PlannedRoute) {
+        if stage.planTrip {
+            model.highlightChosen(route.id)
+            stage.openOptions(for: route.id)
+        } else {
+            model.select(route: route)
+        }
     }
 
     private func highlight(_ route: PlannedRoute) {
