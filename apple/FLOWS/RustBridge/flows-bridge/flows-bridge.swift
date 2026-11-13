@@ -3742,8 +3742,8 @@ public func flows_wt_radio_pick<GenericToRustStr: ToRustStr>(_ region: GenericTo
     })
     })
 }
-public func flows_meal_windows(_ eta_s: UnsafeBufferPointer<Double>, _ utc_off_s: UnsafeBufferPointer<Double>, _ n: Int64) -> RustVec<Double> {
-    RustVec(ptr: __swift_bridge__$flows_meal_windows(eta_s.toFfiSlice(), utc_off_s.toFfiSlice(), n))
+public func flows_meal_windows(_ table: UnsafeBufferPointer<UInt8>, _ eta_s: UnsafeBufferPointer<Double>, _ lat: UnsafeBufferPointer<Double>, _ lon: UnsafeBufferPointer<Double>, _ device_off_s: UnsafeBufferPointer<Double>, _ n: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_meal_windows(table.toFfiSlice(), eta_s.toFfiSlice(), lat.toFfiSlice(), lon.toFfiSlice(), device_off_s.toFfiSlice(), n))
 }
 
 

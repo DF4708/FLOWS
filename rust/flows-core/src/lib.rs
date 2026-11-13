@@ -131,6 +131,7 @@ pub mod charge_ask;
 pub mod fuel_points;
 pub mod link_setup;
 pub mod meal_windows;
+pub mod time_zones;
 pub mod places_along;
 pub mod plan_run;
 pub mod rest_clock;

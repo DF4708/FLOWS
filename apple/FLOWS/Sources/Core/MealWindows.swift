@@ -24,6 +24,9 @@ struct MealOval: Equatable, Sendable {
     let bearingDegrees: Double
     let fromMile: Double
     let toMile: Double
+    /// True when part of the route lies outside the time-zone table (US and
+    /// Canada), so those stretches used this device's own clock.
+    let usesDeviceClock: Bool
 
     static func == (a: MealOval, b: MealOval) -> Bool {
         a.meal == b.meal && a.fromMile == b.fromMile && a.toMile == b.toMile
@@ -35,9 +38,23 @@ enum MealWindows {
     private static let widthMeters = 5000.0
     private static let maxSamples = 200.0
 
-    /// One oval per meal the trip crosses. The local clock comes from this
-    /// device's time zone for now; a stretch with no sample in the window
-    /// has no oval.
+    /// The packed time-zone table, mapped from the bundle. Missing or damaged,
+    /// Rust finds it does not open and every sample uses the device offset;
+    /// one byte crosses because an empty buffer must never.
+    private static let zoneTable: Data = {
+        if let url = Bundle.main.url(forResource: "time_zones", withExtension: "ftz"),
+            let data = try? Data(contentsOf: url, options: .alwaysMapped), !data.isEmpty
+        {
+            return data
+        }
+        FlowsDiag.log(.warn, "p10", "time-zone table unavailable; the device clock is used")
+        return Data([0])
+    }()
+
+    /// One oval per meal the trip crosses. The local clock comes from the
+    /// time-zone table (US and Canada, daylight time included); a sample
+    /// outside it uses this device's offset and `usesDeviceClock` says so. A
+    /// stretch with no sample in the window has no oval.
     static func ovals(route: PlannedRoute, start: Date) -> [MealOval] {
         let totalMiles = route.distanceMeters / metersPerMile
         let seconds = route.eta
@@ -47,7 +64,22 @@ enum MealWindows {
         let t0 = start.timeIntervalSince1970
         let etas = miles.map { t0 + seconds * ($0 / totalMiles) }
         let offsets = etas.map { Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: $0))) }
-        let answer = Array(etas.lent { e in offsets.lent { o in flows_meal_windows(e, o, Int64(count)) } })
+        let points = miles.map { route.point(atMile: $0)?.coordinate }
+        let lats = points.map { $0?.latitude ?? .nan }
+        let lons = points.map { $0?.longitude ?? .nan }
+        let reply = Array(
+            zoneTable.lentBytes { z in
+                etas.lent { e in
+                    lats.lent { la in
+                        lons.lent { lo in
+                            offsets.lent { o in flows_meal_windows(z, e, la, lo, o, Int64(count)) }
+                        }
+                    }
+                }
+            })
+        guard reply.count == 10 else { return [] }
+        let answer = Array(reply.prefix(9))
+        let usesDevice = reply[9] > 0
         var ovals: [MealOval] = []
         var i = 0
         while i + 2 < answer.count {
@@ -67,7 +99,7 @@ enum MealWindows {
                     lengthMeters: max((b - a) * metersPerMile, widthMeters),
                     widthMeters: widthMeters,
                     bearingDegrees: mid?.bearingDegrees ?? p.bearingDegrees,
-                    fromMile: a, toMile: b))
+                    fromMile: a, toMile: b, usesDeviceClock: usesDevice))
         }
         return ovals
     }

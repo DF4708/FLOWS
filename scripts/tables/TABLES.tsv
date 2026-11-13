@@ -20,3 +20,4 @@ rust/flows-core/src/alerts.rs	2026-11-11	730	-	-	scripts/alert_lengths	USUAL_EVE
 apple/FLOWS/Resources/pron/cmudict.pron	2025-10-24	36500	869010387	2626624	rust pron_pack from cmudict.dict	CMU Pronouncing Dictionary, commit 74790861f652b15e4ac49015a90074ad62a27690 (BSD-style licence, CMUDICT-LICENSE.txt)
 apple/FLOWS/Resources/pron/names.tsv	2026-11-13	36500	-	-	by hand	Hand pronunciations for road-trip names (owner-editable; wins over CMUdict)
 apple/FLOWS/Resources/walkthrough_stations.tsv	2026-11-13	36500	187512277	773	by hand; each stream HEAD/GET checked	Public stations' own pages (listed per row); owner-editable
+apple/FLOWS/Resources/time_zones.ftz	2026-11-13	36500	3800872563	296512	rust tz_pack from ne_10m_time_zones.geojson	Natural Earth ne_10m_time_zones (public domain), https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_time_zones.geojson; North America polygons only

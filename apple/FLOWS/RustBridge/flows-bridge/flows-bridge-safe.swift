@@ -557,8 +557,8 @@ public func flows_wt_radio_pick<GenericToRustStr: ToRustStr>(_ region: GenericTo
     _flowsLend(lens) { (lens: UnsafeBufferPointer<Int64>) -> Int64 in flows_wt_radio_pick(region, regions_joined, lens, count) }
 }
 
-public func flows_meal_windows(_ eta_s: Span<Double>, _ utc_off_s: Span<Double>, _ n: Int64) -> RustVec<Double> {
-    _flowsLend(eta_s) { (eta_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(utc_off_s) { (utc_off_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_meal_windows(eta_s, utc_off_s, n) } }
+public func flows_meal_windows(_ table: Span<UInt8>, _ eta_s: Span<Double>, _ lat: Span<Double>, _ lon: Span<Double>, _ device_off_s: Span<Double>, _ n: Int64) -> RustVec<Double> {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustVec<Double> in _flowsLend(eta_s) { (eta_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lat) { (lat: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lon) { (lon: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(device_off_s) { (device_off_s: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_meal_windows(table, eta_s, lat, lon, device_off_s, n) } } } } }
 }
 
 public func flows_readout_grade_at(_ mile: Double, _ stretches: Span<Double>, _ count: Int64) -> Double {

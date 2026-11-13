@@ -169,7 +169,14 @@ mod ffi {
         fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], count: i64)
             -> i64;
 
-        fn flows_meal_windows(eta_s: &[f64], utc_off_s: &[f64], n: i64) -> Vec<f64>;
+        fn flows_meal_windows(
+            table: &[u8],
+            eta_s: &[f64],
+            lat: &[f64],
+            lon: &[f64],
+            device_off_s: &[f64],
+            n: i64,
+        ) -> Vec<f64>;
     }
 }
 
@@ -532,15 +539,30 @@ pub fn flows_wt_radio_pick(region: &str, regions_joined: &str, lens: &[i64], cou
     })
 }
 
-pub fn flows_meal_windows(eta_s: &[f64], utc_off_s: &[f64], n: i64) -> Vec<f64> {
+pub fn flows_meal_windows(
+    table: &[u8],
+    eta_s: &[f64],
+    lat: &[f64],
+    lon: &[f64],
+    device_off_s: &[f64],
+    n: i64,
+) -> Vec<f64> {
     contain(
-        vec![0.0, -1.0, -1.0, 1.0, -1.0, -1.0, 2.0, -1.0, -1.0],
+        vec![0.0, -1.0, -1.0, 1.0, -1.0, -1.0, 2.0, -1.0, -1.0, 0.0],
         || {
             let take = count_of(n)
                 .unwrap_or(0)
                 .min(eta_s.len())
-                .min(utc_off_s.len());
-            meal_windows::windows(&eta_s[..take], &utc_off_s[..take])
+                .min(lat.len())
+                .min(lon.len())
+                .min(device_off_s.len());
+            meal_windows::windows_zoned(
+                table,
+                &eta_s[..take],
+                &lat[..take],
+                &lon[..take],
+                &device_off_s[..take],
+            )
         },
     )
 }
