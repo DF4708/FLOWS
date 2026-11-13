@@ -195,19 +195,23 @@ import SwiftUI
         private let config: SweepConfig
         private let model: AppModel
         private let registry: WindowRegistry
+        private let stage: PlannerStageModel
         private var events = 0
         private var failures = 0
         private var worstOpen = 0
         private var screen: CGSize
 
         /// Starts the sweep once, when the environment asks for one.
-        static func start(model: AppModel, registry: WindowRegistry) {
+        static func start(model: AppModel, registry: WindowRegistry, stage: PlannerStageModel) {
             guard let config = SweepConfig.current, !started else { return }
             started = true
-            Task { await SweepDriver(config: config, model: model, registry: registry).run() }
+            Task { await SweepDriver(config: config, model: model, registry: registry, stage: stage).run() }
         }
 
-        private init(config: SweepConfig, model: AppModel, registry: WindowRegistry) {
+        private init(
+            config: SweepConfig, model: AppModel, registry: WindowRegistry, stage: PlannerStageModel
+        ) {
+            self.stage = stage
             self.config = config
             self.model = model
             self.registry = registry
@@ -257,12 +261,12 @@ import SwiftUI
                     SweepState.shared.size = screen
                 })
             list.append(
-                Step(name: "popup.on") { [registry] in
-                    registry.setContentHeight(.popup, 90)
+                Step(name: "popup.on") { [model] in
+                    model.tooLongPrompt = "You have been driving a long time. Take a break."
                 })
             list.append(
-                Step(name: "popup.off") { [registry] in
-                    registry.setContentHeight(.popup, 0)
+                Step(name: "popup.off") { [model] in
+                    model.tooLongPrompt = nil
                 })
             list.append(
                 Step(name: "detail.towing") { [model] in model.showTowingCard.toggle() })
@@ -303,9 +307,12 @@ import SwiftUI
             model.mode =
                 switch config.state {
                 case .driving: .navigating
-                case .routes: .choosing
-                case .planning, .tripOptions: .planning
+                case .routes, .tripOptions: .choosing
+                case .planning: .planning
                 }
+            if config.state == .tripOptions {
+                stage.openOptions(for: model.routeChoices.first?.id ?? UUID())
+            }
             // The first layout, and the driving HUD registering its menus.
             await settle(60)
             check("start")
@@ -318,7 +325,8 @@ import SwiftUI
                 check(step.name)
             }
             if config.state == .driving { await timeMenus() }
-            registry.setContentHeight(.popup, 0)
+            model.tooLongPrompt = nil
+            stage.backToRoutes()
             model.showTowingCard = false
             model.routeFilters = savedFilters
             model.collapsedPanels = savedPanels
@@ -371,8 +379,10 @@ import SwiftUI
         func sweepSized() -> some View { modifier(SweepSized()) }
 
         /// Starts the live sweep when the environment asks for one.
-        func sweepHost(model: AppModel, registry: WindowRegistry) -> some View {
-            task { SweepDriver.start(model: model, registry: registry) }
+        func sweepHost(
+            model: AppModel, registry: WindowRegistry, stage: PlannerStageModel
+        ) -> some View {
+            task { SweepDriver.start(model: model, registry: registry, stage: stage) }
         }
 
         /// Registers a screen's own state changes for the sweep driver.

@@ -478,7 +478,7 @@ struct ContentView: View {
         }
         #if FLOWS_SWEEP
             .sweepSized()
-            .sweepHost(model: model, registry: registry)
+            .sweepHost(model: model, registry: registry, stage: stageModel)
         #endif
     }
 
