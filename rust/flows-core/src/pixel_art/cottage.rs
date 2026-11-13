@@ -424,9 +424,16 @@ fn woman(c: &mut Canvas, frame: u32) {
         // Far side darker, a green rim only on the front facing the screen.
         let toward = ((x - 336) as f32 / 28.0).clamp(0.0, 1.0).powi(2);
         let dim = mix(col, 0x0A0818, 0.3 * (1.0 - toward));
-        mix(dim, GREEN, ((0.03 + 0.32 * toward) * (flick / 0.34)).clamp(0.0, 0.36))
+        mix(dim, GREEN, ((0.03 + 0.2 * toward) * (flick / 0.34)).clamp(0.0, 0.26))
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
+    // Skin keeps its own colour: only a faint, soft light that is strongest
+    // toward the screen, plus a one-pixel green rim on the front edge.
+    let skin_lit = move |col: u32, x: i32| -> u32 {
+        let toward = ((x - 346) as f32 / 18.0).clamp(0.0, 1.0);
+        mix(mix(col, 0x0A0818, 0.18 * (1.0 - toward)), GREEN, 0.07 * toward * (flick / 0.34))
+    };
+    let rim = (0.5 * (flick / 0.34)).clamp(0.0, 0.6);
     // Legs: thigh forward, shin down.
     c.line(346, 196, 372, 194, lit(0x2A2A4A, 366, 194), 7);
     c.line(372, 196, 373, 226, lit(0x2A2A4A, 366, 210), 5);
@@ -439,16 +446,21 @@ fn woman(c: &mut Canvas, frame: u32) {
     });
     // Neck, head in profile looking right at the screen, hair in a bun.
     let (hx, hy) = (357.0, 140.0);
-    c.rect(354, 146, 5, 8, lit(skin.tone(2), 356, 150));
-    c.ellipse(hx, hy, 7.0, 8.0, |x, y| Some(lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x, y)));
+    c.rect(354, 146, 5, 8, skin_lit(skin.tone(2), 356));
+    for y in 146..154 {
+        c.put(358, y, mix(skin.tone(2), GREEN, rim));
+    }
+    c.ellipse(hx, hy, 7.0, 8.0, |x, _y| Some(skin_lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x)));
     c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, _y| Some(mix(0x3A2418, 0x1A1008, 0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)))));
     c.disc(hx - 8.0, hy - 5.0, 3.5, 0x2A1A10);
+    // One eye and a brow so the profile reads as a face.
+    c.rect(hx as i32 + 3, hy as i32 - 3, 3, 1, 0x2A1A10);
+    c.put(hx as i32 + 3, hy as i32 - 1, 0xEDE4DC);
     c.put(hx as i32 + 4, hy as i32 - 1, 0x14141A);
-    c.put(hx as i32 + 7, hy as i32 + 2, lit(skin.tone(1), 364, 142));
+    c.put(hx as i32 + 7, hy as i32 + 2, skin.tone(1));
     c.rect(hx as i32 + 2, hy as i32 + 4, 3, 1, 0xB05060);
     // A brighter green rim on the edges that face the screen: the face's front
     // and the chest.
-    let rim = (0.5 * (flick / 0.34)).clamp(0.0, 0.6);
     for y in (hy as i32 - 6)..=(hy as i32 + 6) {
         let dy = (y as f32 - hy) / 8.0;
         let x = (hx + 7.0 * (1.0 - dy * dy).max(0.0).sqrt()).floor() as i32;
