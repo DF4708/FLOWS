@@ -17,7 +17,7 @@ struct WalkthroughStation: Equatable, Sendable {
 }
 
 /// The one radio station that plays during the first-run walkthrough (E3).
-/// The table is Resources/walkthrough_stations.tsv (region, name, url); the
+/// The table is Resources/walkthrough_stations.tsv (region, name, url, source, checked); the
 /// pick, and the regions that never get a station, are in
 /// rust/flows-core/src/walkthrough_radio.rs.
 @MainActor

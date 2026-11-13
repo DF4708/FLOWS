@@ -19,3 +19,4 @@ apple/FLOWS/Resources/app_risk_bundle.frb1	2026-07-19	400	324650607	5030158	scri
 rust/flows-core/src/alerts.rs	2026-11-11	730	-	-	scripts/alert_lengths	USUAL_EVENT_HOURS: IEM NWS archive medians 2022-24, NIFC WFIGS
 apple/FLOWS/Resources/pron/cmudict.pron	2025-10-24	36500	869010387	2626624	rust pron_pack from cmudict.dict	CMU Pronouncing Dictionary, commit 74790861f652b15e4ac49015a90074ad62a27690 (BSD-style licence, CMUDICT-LICENSE.txt)
 apple/FLOWS/Resources/pron/names.tsv	2026-11-13	36500	-	-	by hand	Hand pronunciations for road-trip names (owner-editable; wins over CMUdict)
+apple/FLOWS/Resources/walkthrough_stations.tsv	2026-11-13	36500	187512277	773	by hand; each stream HEAD/GET checked	Public stations' own pages (listed per row); owner-editable

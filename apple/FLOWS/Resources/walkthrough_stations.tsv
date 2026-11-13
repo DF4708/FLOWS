@@ -1,5 +1,7 @@
-# Walkthrough radio (E3): region, name, https stream. Hand-edited; never RU, CN, IR or KP.
-US	SomaFM Groove Salad	https://ice1.somafm.com/groovesalad-128-mp3
-GB	BBC World Service	https://stream.live.vc.bbcmedia.co.uk/bbc_world_service
-DE	Deutschlandfunk	https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3
-FR	franceinfo	https://icecast.radiofrance.fr/franceinfo-midfi.mp3
+# Walkthrough radio (E3): region, name, https stream, source page, checked (stream answered audio on that day). One pop-leaning station per region; never RU, CN, IR or KP.
+US	Radio Paradise	https://stream.radioparadise.com/mp3-128	https://radioparadise.com	2026-11-13
+GB	BBC World Service	https://stream.live.vc.bbcmedia.co.uk/bbc_world_service	https://www.bbc.co.uk/sounds/play/live:bbc_world_service	2026-11-13
+DE	SWR3	https://liveradio.swr.de/sw282p3/swr3/play.mp3	https://www.swr3.de	2026-11-13
+FR	FIP	https://icecast.radiofrance.fr/fip-midfi.mp3	https://www.radiofrance.fr/fip	2026-11-13
+CH	SRF 3	https://stream.srg-ssr.ch/m/drs3/mp3_128	https://www.srf.ch/radio-srf-3	2026-11-13
+AT	Hitradio Ö3	https://orf-live.ors-shoutcast.at/oe3-q2a	https://oe3.orf.at	2026-11-13
