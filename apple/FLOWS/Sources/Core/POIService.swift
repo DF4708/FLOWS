@@ -400,7 +400,7 @@ final class POIService: ObservableObject {
     /// museum, zoo, aquarium, amusement park, national park, landmark or
     /// monument — or a park its name says is a state or national one (city
     /// parks and playgrounds share the park category).
-    static func isAttraction(_ item: MKMapItem) -> Bool {
+    nonisolated static func isAttraction(_ item: MKMapItem) -> Bool {
         let name = (item.name ?? "").lowercased()
         let namedAttraction = [
             "state park", "state forest", "state natural area",

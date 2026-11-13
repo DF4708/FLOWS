@@ -146,9 +146,9 @@ final class VoiceChoices: ObservableObject {
         case .mac:
             return [
                 "Open System Settings.",
-                "Click Accessibility, then Spoken Content.",
-                "Next to System voice, click the little i or Manage Voices.",
-                "Click the download button beside the voice you want.",
+                "Click Accessibility, then Read & Speak.",
+                "Next to System voice, click the little i (Show Detail). A voice box opens.",
+                "In the box, open the Voice list and click the download button beside the voice you want.",
                 "Come back to FLOWS. It starts using the voice by itself.",
             ]
         }

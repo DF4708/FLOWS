@@ -19,7 +19,7 @@ struct FuelPrompt: Equatable, Sendable {
     var visibleSeconds: Double { 10 }
 }
 
-/// "You may run low on gas on this trip." Shown five seconds.
+/// "Not enough fuel stations were selected to safely reach your destination. Please consider adding more." Shown five seconds.
 struct ShortFuelPrompt: Equatable, Sendable {
     let text: String
     let shortfallMiles: Double

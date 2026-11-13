@@ -49,7 +49,7 @@ enum FuelWarning {
 
     /// Said once when a planned trip is longer than the fuel and the chosen
     /// stops can cover. Plain words, one line.
-    static let shortFuelText = "You may run low on gas on this trip. Plan a fuel stop."
+    static let shortFuelText = "Not enough fuel stations were selected to safely reach your destination. Please consider adding more."
     /// How long that pop-up stays up.
     static let shortFuelSeconds = 5.0
 

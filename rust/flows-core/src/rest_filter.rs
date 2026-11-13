@@ -15,6 +15,12 @@ pub const KIND_SERVICES: f64 = 1.0;
 pub const KIND_TOILETS: f64 = 2.0;
 pub const KIND_FEDERAL: f64 = 3.0;
 pub const KIND_PARKING: f64 = 4.0;
+/// An OSM shower (amenity=shower, shower=yes).
+pub const KIND_SHOWER: f64 = 5.0;
+/// A major-brand truck stop (Pilot, Flying J, Love's, TA, Petro): showers and parking.
+pub const KIND_TRUCK_STOP: f64 = 6.0;
+/// A state weigh station or weighbridge.
+pub const KIND_WEIGH: f64 = 7.0;
 /// Note codes.
 pub const NOTE_NONE: f64 = 0.0;
 pub const NOTE_ASK_STORE: f64 = 1.0;
@@ -35,12 +41,89 @@ fn chain_note(lower_name: &str) -> f64 {
     }
 }
 
+/// Words of a name, lower case, apostrophes dropped ("Love's" is "loves").
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .replace(['\'', '\u{2019}'], "")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A fuel stop of a major truck-stop brand (Pilot, Flying J, Love's, TA,
+/// Petro), read from its name and brand tags.
+fn is_truck_stop(name: &str, tags: &str) -> bool {
+    if tag(tags, "amenity") != Some("fuel") {
+        return false;
+    }
+    let text = format!("{} {} {}", name, tag(tags, "brand").unwrap_or(""), tag(tags, "operator").unwrap_or(""));
+    let w = words(&text);
+    let joined = w.join(" ");
+    w.iter().any(|x| matches!(x.as_str(), "pilot" | "loves" | "petro" | "ta"))
+        || joined.contains("flying j")
+        || joined.contains("travelcenters")
+        || joined.contains("travel centers of america")
+}
+
+/// A swimming pool, bath house, spa or the like: not a shower for a driver.
+fn is_bathing_place(name: &str, tags: &str) -> bool {
+    let w = words(name);
+    let joined = w.join(" ");
+    let by_name = w.iter().any(|x| {
+        matches!(
+            x.as_str(),
+            "pool" | "pools" | "spa" | "spas" | "bathhouse" | "bathhouses" | "swim" | "swimming"
+                | "aquatic" | "aquatics" | "natatorium" | "sauna" | "waterpark"
+        )
+    }) || joined.contains("bath house");
+    let by_tag = matches!(tag(tags, "leisure"), Some("swimming_pool" | "water_park" | "sauna" | "swimming_area"))
+        || tag(tags, "amenity") == Some("public_bath");
+    by_name || by_tag
+}
+
+fn access_ok(tags: &str) -> bool {
+    !matches!(tag(tags, "access"), Some("private" | "no" | "customers"))
+}
+
+/// A shower for a driver (D-N): a truck stop of a major brand, or an OSM
+/// shower that is not a pool, bath house or spa.
+fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
+    if is_truck_stop(name, tags) {
+        return [1.0, KIND_TRUCK_STOP, NOTE_NONE];
+    }
+    if is_bathing_place(name, tags) || !access_ok(tags) {
+        return [0.0, KIND_SHOWER, NOTE_NONE];
+    }
+    if tag(tags, "amenity") == Some("shower") || tag(tags, "shower") == Some("yes") {
+        return [1.0, KIND_SHOWER, NOTE_NONE];
+    }
+    [0.0, KIND_SHOWER, NOTE_NONE]
+}
+
+/// A state weigh station or weighbridge (D-M) that is open to the public.
+fn classify_weigh(tags: &str) -> [f64; 3] {
+    let is = tag(tags, "highway") == Some("weigh_station") || tag(tags, "amenity") == Some("weighbridge");
+    [if is && access_ok(tags) { 1.0 } else { 0.0 }, KIND_WEIGH, NOTE_NONE]
+}
+
 /// One element: `[keep 0/1, kind, note]`. `tags` is `key=value` pairs joined
 /// by `;`; the federal table rows carry `source=federal`.
 #[must_use]
 pub fn classify(name: &str, tags: &str) -> [f64; 3] {
     let drop = [0.0, KIND_PARKING, NOTE_NONE];
     let lower = name.to_lowercase();
+    // The caller says which list the row is for (`want=` in the tags): showers and
+    // weigh stations have their own rules, and truck parking also takes the
+    // major truck stops, which the rest rules drop as fuel stops.
+    match tag(tags, "want") {
+        Some("shower") => return classify_shower(name, tags),
+        Some("weigh") => return classify_weigh(tags),
+        Some("parking") if is_truck_stop(name, tags) => {
+            return [1.0, KIND_TRUCK_STOP, chain_note(&lower)];
+        }
+        _ => {}
+    }
     if tag(tags, "fee") == Some("yes") || tag(tags, "amenity") == Some("fuel") {
         return drop;
     }
