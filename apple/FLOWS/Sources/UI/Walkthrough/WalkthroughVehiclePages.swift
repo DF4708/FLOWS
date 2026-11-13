@@ -11,6 +11,7 @@ import SwiftUI
 /// The vehicle page's eight questions, one at a time. The caller cross-fades
 /// between steps; this view draws only the current one.
 struct WalkthroughVehiclePage: View {
+    @EnvironmentObject private var model: AppModel
     let step: VehicleStep
     @Binding var draft: WalkthroughDraft
 
@@ -153,8 +154,8 @@ struct WalkthroughVehiclePage: View {
     // MARK: - Limits
 
     private var limits: some View {
-        let height = draft.limits["height"] ?? spec?.heightFeet ?? 13.5
-        let grade = draft.limits["grade"] ?? 12
+        let height = draft.limits["height"] ?? spec?.heightFeet ?? model.vehicleHeightFeet
+        let grade = draft.limits["grade"] ?? model.maxGradeDegrees
         return VStack(alignment: .leading, spacing: 12) {
             title("How tall, and how steep?", "FLOWS keeps you off roads that are too low or too steep.")
             Text("Height: " + FilterLimits.feetAndInches(feet: height))

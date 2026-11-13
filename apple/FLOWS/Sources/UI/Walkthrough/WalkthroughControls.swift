@@ -54,7 +54,7 @@ struct WalkthroughControls: View {
                         Image(systemName: isLast ? "checkmark" : "chevron.right")
                     }
                     .scaledFont(size: 15, weight: .bold)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(canAdvance ? Theme.onCTA : Color.white)
                     .padding(.horizontal, 18)
                     .frame(minHeight: Theme.tapMinimum)
                     .background(canAdvance ? Theme.cta : Color.gray, in: Capsule())

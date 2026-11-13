@@ -23,7 +23,7 @@ struct WalkthroughChoice<Value: Hashable>: View {
                 } label: {
                     Text(option.title)
                         .scaledFont(size: 14, weight: .bold)
-                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .foregroundStyle(on ? Theme.onCTA : Color.primary)
                         .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                         .background(
                             on ? Theme.cta : Color.gray.opacity(0.18),

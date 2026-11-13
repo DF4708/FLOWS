@@ -135,6 +135,13 @@ import SwiftUI
             {
                 found.append("vehicle limits has neither its window nor its icon")
             }
+            // The slender trip pill never collapses to its icon while there is room.
+            if model.mode == .choosing, size.height >= 600,
+                !model.collapsedPanels.contains("summary"),
+                frames["icon.noroom.tripPill"] != nil
+            {
+                found.append("trip pill collapsed to its icon with room to spare")
+            }
             // Every X is as big as a round icon.
             let circle = GoldenScale(size: size).iconCircle
             for (id, button) in registry.closeButtonSizes.sorted(by: { $0.key < $1.key })

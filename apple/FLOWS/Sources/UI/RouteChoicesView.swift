@@ -1499,6 +1499,14 @@ struct RouteChoicesView: View {
     /// from the far station, not a second card.
     private func transitToggle(_ mode: TransitMode, symbol: String, help: String) -> some View {
         let isOn = model.activeTransitModes.contains(mode)
+        let label =
+            switch mode {
+            case .rail: "Train"
+            case .bus: "Bus"
+            case .plane: "Plane"
+            case .ship: "Ship"
+            case .rental: "Rental car"
+            }
         let tint: Color =
             switch mode {
             case .rail: .purple
@@ -1525,6 +1533,8 @@ struct RouteChoicesView: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// Close one card, and turn off the toggles it stands for — the whole
@@ -2876,6 +2886,7 @@ private struct RouteCard: View {
                             .background(Color.brown)
                             .clipShape(Circle())
                             .help("Best route for trucks: clearance, grades, wind, amenities")
+                            .accessibilityLabel("Best route for trucks")
                     }
                     riskBadge
                 }
@@ -2918,6 +2929,7 @@ private struct RouteCard: View {
                                 )
                                 .scaledFont(.caption2)
                                 .foregroundStyle(point.good ? Theme.riskGreen : Theme.riskYellow)
+                                .accessibilityLabel(point.good ? "Good" : "Watch out")
                                 Text(point.text)
                                     .scaledFont(.caption)
                             }

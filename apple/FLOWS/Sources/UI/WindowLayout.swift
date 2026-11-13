@@ -93,6 +93,11 @@ struct WindowLayoutResult: Equatable, Sendable {
 enum WindowLayout {
     /// Smallest a window may be before it collapses to its icon.
     static let minWindowHeight: CGFloat = 120
+    /// The trip pill is a slender strip by design (W4): its floor is its own
+    /// small height, not the card floor.
+    static func minHeight(for slot: WindowSlot) -> CGFloat {
+        slot == .tripPill ? 40 : minWindowHeight
+    }
     /// Width of the right wall of driving instruments.
     static let instrumentWidth: CGFloat = 96
     static let popupMaxWidth: CGFloat = 480
@@ -306,7 +311,7 @@ enum WindowLayout {
         var y = columnTop
         for slot in stack {
             let h = min(height(slot), max(columnBottom - y, 0))
-            if h < minWindowHeight, slot != .vehicleLimits {
+            if h < minHeight(for: slot), slot != .vehicleLimits {
                 result.collapsed.append(slot)
                 continue
             }
@@ -344,7 +349,7 @@ enum WindowLayout {
             if let keep {
                 let w = min(m.card, half)
                 let h = min(height(keep), max(bounds.maxY - columnTop, 0))
-                if h < minWindowHeight, keep != .vehicleLimits {
+                if h < minHeight(for: keep), keep != .vehicleLimits {
                     result.collapsed.append(keep)
                 } else {
                     result.frames[keep] = CGRect(
@@ -373,7 +378,7 @@ enum WindowLayout {
         if let keep {
             let room = menuTop - (menuOpen ? m.g : 0) - columnTop
             let h = min(height(keep), max(room, 0))
-            if h < minWindowHeight, keep != .vehicleLimits {
+            if h < minHeight(for: keep), keep != .vehicleLimits {
                 result.collapsed.append(keep)
             } else {
                 result.frames[keep] = CGRect(
