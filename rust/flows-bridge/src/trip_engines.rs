@@ -548,7 +548,7 @@ pub fn flows_meal_windows(
     n: i64,
 ) -> Vec<f64> {
     contain(
-        vec![0.0, -1.0, -1.0, 1.0, -1.0, -1.0, 2.0, -1.0, -1.0, 0.0],
+        vec![0.0],
         || {
             let take = count_of(n)
                 .unwrap_or(0)
