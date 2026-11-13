@@ -4330,34 +4330,13 @@ struct SettingsSheet: View {
             Divider()
             Text("Notifications")
                 .scaledFont(size: 14, weight: .semibold)
-            Toggle(isOn: $model.notifyImminent) {
-                Text("Storm and emergency warnings just ahead").scaledFont(.caption)
-            }
-            Toggle(isOn: $model.notifyEscalation) {
-                Text("Warn me when my route gets riskier").scaledFont(.caption)
-            }
-            Toggle(isOn: $model.voiceAlerts) {
-                Text(
-                    "Speak alerts and faster-route offers out loud "
-                        + "(answer with a plain yes or no)"
-                ).scaledFont(.caption)
+            SettingsSwitchList(trucker: model.truckerUI) { row in
+                Binding(
+                    get: { model[keyPath: row.path] },
+                    set: { model[keyPath: row.path] = $0 })
             }
             Toggle(isOn: $model.speakTurns) {
                 Text("Turn-by-turn voice directions").scaledFont(.caption)
-            }
-            Toggle(isOn: $model.notifyFuel) {
-                Text("Remind me when to get fuel").scaledFont(.caption)
-            }
-            Toggle(isOn: $model.crashDetectionEnabled) {
-                Text("Ask if I'm OK after a crash (iPhone)").scaledFont(.caption)
-            }
-            Toggle(isOn: $model.radioAutoSwitch) {
-                // Named as the drive bar names the radio; only weather
-                // stations move — AM/FM music stays on its station.
-                Text(
-                    "\(model.truckerUI ? "Trucker" : "Emergency") radio switches to the "
-                        + "nearest weather station as you drive"
-                ).scaledFont(.caption)
             }
             // Part of the fuel reminders: with those off it asks nothing,
             // so it greys out rather than show an ON that does nothing.
