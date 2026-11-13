@@ -75,6 +75,17 @@ extension View {
     func walkthroughOptionFont() -> some View {
         scaledFont(.callout, weight: .semibold)
     }
+
+    /// The one size of every walkthrough body line (help text, notes, errors);
+    /// the option font above is the same size in a heavier weight.
+    func walkthroughBodyFont() -> some View {
+        scaledFont(.callout)
+    }
+
+    /// The one size of every walkthrough title, on every page.
+    func walkthroughTitleFont() -> some View {
+        scaledFont(size: 18, weight: .bold)
+    }
 }
 
 /// The one face of every option button: the same font, weight, height,

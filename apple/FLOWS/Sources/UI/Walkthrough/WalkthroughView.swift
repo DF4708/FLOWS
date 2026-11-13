@@ -79,7 +79,7 @@ struct WalkthroughView: View {
         guard state.page == .welcome, cardHeight > 0 else { return nil }
         // The card's own top padding and bottom gap, and a little air.
         return PixelLift(
-            focusRow: CliffRoadScene.carBottomRow, floor: CliffRoadScene.colors["A"] ?? 0,
+            focusRow: CliffRoadScene.carBottomRow,
             clearBottom: cardHeight + 4 + 10)
     }
 
@@ -109,6 +109,9 @@ struct WalkthroughView: View {
 
     // MARK: - Question card
 
+    /// How solid the question card is (the rest lets the picture through).
+    private static let cardOpacity: Double = 0.72
+
     private var card: some View {
         ScrollWhenTight {
             VStack(alignment: .leading, spacing: 12) {
@@ -121,7 +124,8 @@ struct WalkthroughView: View {
             .padding(16)
         }
         .frame(maxWidth: 520)
-        .background(Theme.cardBackground)
+        // See-through: the picture shows behind the card, the text stays readable.
+        .background(Theme.cardBackground.opacity(Self.cardOpacity))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 8)

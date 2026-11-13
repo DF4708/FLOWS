@@ -40,15 +40,15 @@ struct WalkthroughWelcomePage: View {
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityHidden(true)
-            Text("FLOWS").scaledFont(size: 28, weight: .heavy)
+            Text("FLOWS").walkthroughTitleFont()
             Text("Forecasted Live Operational Weather System")
-                .scaledFont(.callout, weight: .semibold)
+                .walkthroughOptionFont()
                 .multilineTextAlignment(.center)
             Text(
                 "FLOWS plans your trip, watches the weather and the road "
                     + "ahead, and tells you early when something is wrong."
             )
-            .scaledFont(.callout)
+            .walkthroughBodyFont()
             .multilineTextAlignment(.center)
             .foregroundStyle(.secondary)
         }
@@ -63,7 +63,7 @@ struct WalkthroughTermsView: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 Text(Onboarding.termsText)
-                    .scaledFont(.callout)
+                    .walkthroughBodyFont()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button {
@@ -115,7 +115,7 @@ struct WalkthroughSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your settings").scaledFont(size: 18, weight: .bold)
+            Text("Your settings").walkthroughTitleFont()
             question("Do you agree to the terms?")
             WalkthroughChoice(
                 options: [(true, "Yes"), (false, "No")], selection: termsChoice)
@@ -127,7 +127,7 @@ struct WalkthroughSettingsPage: View {
             .buttonStyle(.plain)
             if draft.terms == false {
                 Text("FLOWS needs a Yes here to start.")
-                    .scaledFont(.caption)
+                    .walkthroughBodyFont()
                     .foregroundStyle(.red)
             }
             question("How do you travel?")
@@ -172,7 +172,7 @@ struct WalkthroughSettingsPage: View {
                 Image(systemName: connected ? "checkmark.circle.fill" : "link")
                     .foregroundStyle(connected ? Theme.riskGreen : Color.secondary)
                 Text(connected ? "\(name) is connected" : "Connect \(name) now, or later in Settings")
-                    .scaledFont(.caption, weight: .semibold)
+                    .walkthroughOptionFont()
             }
             if !connected {
                 LinkSetupView(service: service, title: "Connect \(name)")

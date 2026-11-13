@@ -31,8 +31,8 @@ struct WalkthroughPersonalPage: View {
 
     private func title(_ text: String, _ help: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(text).scaledFont(size: 18, weight: .bold)
-            Text(help).scaledFont(.caption).foregroundStyle(.secondary)
+            Text(text).walkthroughTitleFont()
+            Text(help).walkthroughBodyFont().foregroundStyle(.secondary)
         }
     }
 
@@ -119,9 +119,9 @@ struct WalkthroughPlacesStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your favourite places").scaledFont(size: 18, weight: .bold)
+            Text("Your favourite places").walkthroughTitleFont()
             Text("Type an address and press Find. You can skip any of them.")
-                .scaledFont(.caption).foregroundStyle(.secondary)
+                .walkthroughBodyFont().foregroundStyle(.secondary)
             ForEach($rows) { $row in
                 rowView($row)
             }
@@ -192,7 +192,7 @@ struct WalkthroughPlacesStep: View {
             }
             if row.wrappedValue.failed {
                 Text("That address was not found. Try the street, city and state.")
-                    .scaledFont(.caption2).foregroundStyle(.red)
+                    .walkthroughBodyFont().foregroundStyle(.red)
             }
         }
     }

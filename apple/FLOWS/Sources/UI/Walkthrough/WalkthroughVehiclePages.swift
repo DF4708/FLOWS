@@ -37,9 +37,9 @@ struct WalkthroughVehiclePage: View {
 
     private func title(_ text: String, _ help: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(text).scaledFont(size: 18, weight: .bold)
+            Text(text).walkthroughTitleFont()
             if let help {
-                Text(help).scaledFont(.caption).foregroundStyle(.secondary)
+                Text(help).walkthroughBodyFont().foregroundStyle(.secondary)
             }
         }
     }
@@ -92,7 +92,7 @@ struct WalkthroughVehiclePage: View {
                     "Your \(spec.model) holds about \(spec.tankUnits.fixed(0)) "
                         + (spec.fuelType == .electric ? "kWh." : "gallons.")
                 )
-                .scaledFont(.caption)
+                .walkthroughBodyFont()
                 .foregroundStyle(.secondary)
             }
         }

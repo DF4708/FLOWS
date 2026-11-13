@@ -9,13 +9,12 @@
 import SwiftUI
 
 /// Keeps one row of a picture clear of what is laid over its bottom (the
-/// question card): when the row would sit lower than the space left above
-/// `clearBottom`, the picture slides up and `floor` fills what that bares.
+/// question card) by choosing the crop: the picture moves up inside the window
+/// and, when the crop has no more to give, grows a little. It is never squeezed
+/// and never leaves a bare edge.
 struct PixelLift {
     /// The fine row to keep visible (the car's wheels).
     let focusRow: Int
-    /// The picture's own bottom colour, for the strip the slide bares.
-    let floor: UInt32
     /// The height of what covers the bottom of the window, in points.
     let clearBottom: CGFloat
 }
@@ -48,21 +47,21 @@ struct PixelSceneView: View {
             let w = CGFloat(PixelFrame.width)
             let h = CGFloat(PixelFrame.height)
             // Cover: the larger of the two fits, so no edge of the space is bare.
-            let scale = max(size.width / w, size.height / h)
+            var scale = max(size.width / w, size.height / h)
+            if let lift {
+                // The picture below the car must reach down to the window's bottom
+                // edge and the card hides that much, so zoom in only when the
+                // crop alone cannot put the car above the card.
+                let below = h - CGFloat(lift.focusRow)
+                scale = max(scale, lift.clearBottom / below)
+            }
             let originX = (size.width - w * scale) / 2
             var originY = (size.height - h * scale) / 2
             if let lift {
-                // Slide up just enough to clear the card, never so far that
-                // the car leaves the top of the window.
-                let focus = originY + CGFloat(lift.focusRow) * scale
-                let room = size.height - lift.clearBottom
-                let slide = min(max(0, focus - room), focus - 60 * scale)
-                if slide > 0 {
-                    originY -= slide
-                    gc.fill(
-                        Path(CGRect(origin: .zero, size: size)),
-                        with: .color(Self.colour(lift.floor)))
-                }
+                // Pick the crop: the car sits just above the card, as far up as the
+                // picture allows without baring its top or bottom.
+                let ideal = size.height - lift.clearBottom - CGFloat(lift.focusRow) * scale
+                originY = min(0, max(size.height - h * scale, ideal))
             }
             // One path per colour; the picture's merged runs are the
             // rectangles. A hair of overlap keeps seams from showing.
