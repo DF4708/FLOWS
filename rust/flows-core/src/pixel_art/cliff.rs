@@ -295,12 +295,12 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     // Near arm: upper arm down to an elbow on the door top, forearm resting
     // along it, the hand lifting and dropping on every beat (10 a loop).
     let lift = if pulse > 0.9 { 2 } else if pulse > 0.4 { 1 } else { 0 };
-    c.line(mx + 1, belt - 17, mx - 6, belt - 5, 0x14101C, 6);
-    c.line(mx + 1, belt - 17, mx - 6, belt - 5, 0x4AB4CC, 4);
-    c.rect(mx - 7, belt - 6, 15, 5, 0x14101C);
-    c.rect(mx - 6, belt - 5, 14, 3, skin.tone(4));
-    c.rect(mx + 8, belt - 7 - lift, 6, 5, 0x14101C);
-    c.rect(mx + 8, belt - 6 - lift, 5, 3, skin.tone(4));
-    c.rect(mx + 8, belt - 4 - lift, 5, 1, skin.tone(2));
+    c.line(mx + 1, belt - 17, mx - 5, belt - 7, skin.tone(3), 4);
+    c.line(mx + 1, belt - 17, mx - 2, belt - 12, 0x4AB4CC, 5);
+    c.rect(mx - 6, belt - 6, 14, 3, skin.tone(3));
+    c.rect(mx - 5, belt - 7, 12, 1, skin.tone(3));
+    c.rect(mx - 5, belt - 3, 13, 1, skin.tone(1));
+    c.rect(mx + 8, belt - 7 - lift, 5, 4, skin.tone(3));
+    c.rect(mx + 9, belt - 3 - lift, 4, 1, skin.tone(1));
     let _ = (mix(0, 0, 0.0), fbm(0.0, 0.0, 0, 1));
 }
