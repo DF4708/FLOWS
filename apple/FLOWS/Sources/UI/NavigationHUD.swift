@@ -128,11 +128,7 @@ struct NavigationHUD: View {
             // a crash check-in takes the pop-up band under it (its buttons
             // never scroll away).
             WindowBox(slot: .banners, probe: true) { bannerContent }
-            WindowBox(slot: .popup, probe: true) {
-                if model.crash.state != .idle {
-                    CrashCheckInCard()
-                }
-            }
+            PopupHost()
             // Typing a station search in a short window leaves only the
             // strip above the keyboard: the directions window and the drive
             // bar step aside for the card until the keyboard goes away.
@@ -155,6 +151,9 @@ struct NavigationHUD: View {
                     bottomBar
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            WindowBox(slot: .rest, alignment: .top) {
+                if showsRestWindow { RestWindow() }
             }
             if instrumentsFit {
                 WindowBox(slot: .instruments, measured: false, alignment: .center) {
@@ -339,9 +338,6 @@ struct NavigationHUD: View {
                     if let lastChance = model.fuelWarningText {
                         lastChanceFuelBanner(lastChance)
                     }
-                    if model.refuelPrompt {
-                        refuelGauge
-                    }
                 }
             }
             do {
@@ -371,9 +367,6 @@ struct NavigationHUD: View {
                     }
                     if let steep = model.upcomingSteepGrade {
                         steepGradeChip(steep)
-                    }
-                    if model.truckerUI, model.hosStatus != .ok {
-                        hosChip
                     }
                     if model.notifyTraffic, model.workZonesAhead > 0 {
                         Label(
@@ -557,8 +550,14 @@ struct NavigationHUD: View {
         return icons
     }
 
+    /// A rest is near or due and the window is not tucked into its icon.
+    private var showsRestWindow: Bool {
+        RestPresence.applies(model.restState) && !model.collapsedPanels.contains("rest")
+    }
+
     private var syncValue: PlanningSync {
         var open: [WindowSlot] = []
+        if showsRestWindow { open.append(.rest) }
         if cardsShown { open.append(.cards) }
         if detailCards != nil { open.append(.infoCard) }
         #if os(macOS)
@@ -3326,14 +3325,6 @@ struct NavigationHUD: View {
         }
     }
 
-    /// A stop at a gas station, with no fuel reading from the car: did you
-    /// fill up, yes or no, and the dial for a tank that isn't full.
-    private var refuelGauge: some View {
-        GasGaugeCard(
-            onYes: { level in model.answerRefuelPrompt(didFill: true, levelNow: level) },
-            onNo: { model.answerRefuelPrompt(didFill: false) })
-    }
-
     /// The grade table applied: "7.2% grade in 1.4 mi".
     private func steepGradeChip(_ seg: GradeSegment) -> some View {
         let currentMile = (model.navigation.guidance?.alongMeters ?? 0) / 1609.344
@@ -3351,36 +3342,6 @@ struct NavigationHUD: View {
         .foregroundStyle(.black)
         .clipShape(Capsule())
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
-    }
-
-    /// FMCSA §395.3 hours-of-service checkpoints (trucker mode), in plain
-    /// words on the chip.
-    private var hosChip: some View {
-        let text: String
-        switch model.hosStatus {
-        case .breakSoon(let until):
-            text =
-                until < 90
-                ? "Driving hours: 30-min break due in 1 min"
-                : "Driving hours: 30-min break due in \((until / 60).fixed(0)) min"
-        case .breakDue:
-            text = "Driving hours: 8 h driven — take your 30-min break now"
-        case .limitReached:
-            text = "Driving hours: 11 h limit reached — stop driving"
-        case .ok:
-            text = ""
-        }
-        return Label(text, systemImage: "clock.badge.exclamationmark.fill")
-            .scaledFont(.footnote, weight: .bold)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                model.hosStatus == .limitReached
-                    ? Theme.riskRed.opacity(0.92) : Theme.riskYellow.opacity(0.92)
-            )
-            .foregroundStyle(model.hosStatus == .limitReached ? .white : .black)
-            .clipShape(Capsule())
-            .shadow(color: Theme.cardShadow, radius: 8, y: 3)
     }
 
     /// The music service's tile: album art or the service's monogram; it

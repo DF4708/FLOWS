@@ -223,90 +223,6 @@ struct ImminentBannerView: View {
     }
 }
 
-/// The fuel question after a stop at a gas station (owner, 2026-11-11): a
-/// plain yes or no, with a half dial that starts on Full and can be turned
-/// to where the tank is now for a fill that stopped short. Yes sets the
-/// tank to the dial; No changes nothing. There is no third way out: the
-/// old close button counted as a full tank, and a range that reads too
-/// high is the one that strands a driver.
-struct GasGaugeCard: View {
-    @Environment(\.golden) private var golden
-    /// Yes, with the tank's level now (1 = full).
-    var onYes: (Double) -> Void
-    var onNo: () -> Void
-
-    @State private var fraction: Double = 1
-
-    /// The level a Yes sets: the top of the dial is Full, where a finger
-    /// can't land on exactly 100 %.
-    static func level(dial: Double) -> Double {
-        let f = min(max(dial, 0), 1)
-        return f >= 0.97 ? 1 : f
-    }
-
-    private var levelText: String {
-        let level = Self.level(dial: fraction)
-        return level >= 1
-            ? "Tank now: Full"
-            : "Tank now: \(Int((level * 100).rounded()))%"
-    }
-
-    private func answer(
-        _ title: String, primary: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(size: 16, weight: .heavy)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
-                .background(primary ? Theme.cta : Theme.fill(0.08))
-                .foregroundStyle(primary ? Theme.onCTA : Color.primary)
-                .clipShape(Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Label("Did you fill up?", systemImage: "fuelpump.circle.fill")
-                .scaledFont(size: 15, weight: .bold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Not full? Turn the dial to where the tank is now.")
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            GaugeDial(fraction: $fraction)
-                // A draggable needle is unusable without sight and hard
-                // with a tremor — VoiceOver gets the value spoken as a
-                // percentage and adjusts it in 5% steps instead.
-                .accessibilityElement()
-                .accessibilityLabel("Fuel level now")
-                .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: fraction = min(fraction + 0.05, 1)
-                    case .decrement: fraction = max(fraction - 0.05, 0)
-                    @unknown default: break
-                    }
-                }
-                // Golden sizing rather than the old hardcoded 220×130 — both
-                // sides improved this control, in different dimensions.
-                .frame(width: golden.step(1), height: golden.step(1) * 0.6)
-            Text(levelText)
-                .scaledFont(size: 13, weight: .semibold)
-                .accessibilityHidden(true)  // the dial speaks its own value
-            // The two answers, the same size side by side.
-            HStack(spacing: 8) {
-                answer("No", primary: false) { onNo() }
-                answer("Yes", primary: true) { onYes(Self.level(dial: fraction)) }
-            }
-        }
-        .floatingCard()
-        .frame(maxWidth: golden.cardMax)
-    }
-}
-
 /// The dial itself: E→F arc, ticks, centrally rotating red needle. The
 /// filled arc takes its color from the tank level on an exponential curve
 /// (FuelWarning.band) — green through the ordinary middle of a tank, yellow
@@ -612,13 +528,8 @@ struct DemoAlertsView: View {
                     ImminentBannerView(
                         warning: sampleStorm, isCompact: true,
                         onDismiss: {}, onShelterDelay: nil, onFindRest: {})
-
-                    Text("Fuel gauge check-in (drag the needle)")
-                        .scaledFont(.caption, weight: .bold)
-                        .id("cards")
-                    GasGaugeCard(onYes: { _ in }, onNo: {})
-
                     Text("Towing card (your own numbers — look only here)")
+                        .id("cards")
                         .scaledFont(.caption, weight: .bold)
                     // Locked: the live card's switch and sliders ARE the towing
                     // settings. Touching the preview turned towing on or off

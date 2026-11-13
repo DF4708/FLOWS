@@ -2937,10 +2937,15 @@ struct StripIconView: View {
         case .recenter:
             PlanningRecenterButton()
         case .tucked(let badge):
-            TrayBadgeButton(symbol: badge.symbol, name: badge.name) {
+            let restore = {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     CollapsedPanelTray.restore(badge.id, model: model)
                 }
+            }
+            if badge.id == "rest" {
+                RestBedIcon(action: restore)
+            } else {
+                TrayBadgeButton(symbol: badge.symbol, name: badge.name, action: restore)
             }
         case .noRoom(let slot):
             let badge = noRoomBadge(slot)
@@ -3075,12 +3080,8 @@ private struct PlanningChrome: View {
         ZStack {
             Color.clear
             WindowBox(slot: .banners, probe: true) { bannerContent }
-            // The crash check-in is a pop-up: its buttons never scroll away.
-            WindowBox(slot: .popup, probe: true) {
-                if model.crash.state != .idle {
-                    CrashCheckInCard()
-                }
-            }
+            // Pop-ups and the crash check-in share the pop-up band; the crash wins.
+            PopupHost()
             WindowBox(
                 slot: .leftMenu, measured: false, alignment: phonePortrait ? .bottom : .top
             ) {
@@ -3629,6 +3630,7 @@ struct CollapsedPanelTray: View {
         PanelBadge(
             id: "fuel", symbol: "gauge.with.dots.needle.bottom.50percent",
             name: "Driving instruments"),
+        PanelBadge(id: "rest", symbol: "bed.double.fill", name: "Rest"),
         // A warning closed with its X: still in force, waiting here.
         PanelBadge(
             id: AppModel.warningPanelID, symbol: "exclamationmark.triangle.fill",
@@ -3657,6 +3659,8 @@ struct CollapsedPanelTray: View {
                     // limits card only while a limit filter is on.
                     && (id != "summary" || screen == .choosing)
                     && (id != "sliders" || limitFilterOn(model))
+                    // The bed icon is there while there is a rest to talk about.
+                    && (id != "rest" || (screen == .driving && RestPresence.applies(model.restState)))
                     && TuckedMenus.comesBack(
                         id, on: screen,
                         mapKeyComesBack: mapKeyComesBack,
@@ -3706,9 +3710,14 @@ struct CollapsedPanelTray: View {
     }
 
     private func badgeButton(_ panel: PanelBadge) -> some View {
-        TrayBadgeButton(symbol: panel.symbol, name: panel.name) {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                Self.restore(panel.id, model: model)
+        let restore = {
+            withAnimation(.easeInOut(duration: 0.2)) { Self.restore(panel.id, model: model) }
+        }
+        return Group {
+            if panel.id == "rest" {
+                RestBedIcon(action: restore)
+            } else {
+                TrayBadgeButton(symbol: panel.symbol, name: panel.name, action: restore)
             }
         }
     }
