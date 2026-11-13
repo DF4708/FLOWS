@@ -57,14 +57,14 @@ final class SiriSchemaRulesTests: XCTestCase {
         XCTAssertEqual(
             R.tripRequest(
                 mode: .driving, preferences: [.avoidTolls], walkingNow: false,
-                filters: [.noTolls, .avoidTraffic], tripUnderway: true),
+                filters: [.noTolls], tripUnderway: true),
             .plan(walking: nil, addFilters: []))
     }
 
     func testPreferencesReportOnlyTheTwoSiriKnowsInAFixedOrder() {
         XCTAssertEqual(R.preferences(in: []), [])
         XCTAssertEqual(
-            R.preferences(in: [.noHighways, .avoidTraffic, .noTolls]),
+            R.preferences(in: [.noHighways, .bridgeWeight, .noTolls]),
             [.avoidTolls, .avoidHighways])
         XCTAssertEqual(R.preferences(in: [.bridgeWeight, .noHighways]), [.avoidHighways])
         XCTAssertEqual(R.TripPreference.avoidTolls.filter, .noTolls)

@@ -70,17 +70,17 @@ final class VehicleSettingsTests: XCTestCase {
     // MARK: towing's filters
 
     func testTowingOffTakesBackOnlyWhatTowingAdded() {
-        var filters: Set<RouteFilter> = [.avoidTraffic, .lowBridges]
+        var filters: Set<RouteFilter> = [.noTolls, .lowBridges]
         var hold = TowingFilterHold()
         hold.towingOn(&filters)
         XCTAssertTrue(RouteFilter.towingSafety.isSubset(of: filters))
         hold.towingOff(&filters)
         // The driver's own Low bridges survives unhitching.
-        XCTAssertEqual(filters, [.avoidTraffic, .lowBridges])
+        XCTAssertEqual(filters, [.noTolls, .lowBridges])
     }
 
     func testAFilterTheDriverTouchesWhileTowingIsTheirs() {
-        var filters: Set<RouteFilter> = [.avoidTraffic]
+        var filters: Set<RouteFilter> = [.noTolls]
         var hold = TowingFilterHold()
         hold.towingOn(&filters)
         // Switched off and back on by hand while towing.
@@ -89,7 +89,7 @@ final class VehicleSettingsTests: XCTestCase {
         hold.driverChose(.bridgeWeight)
         filters.insert(.bridgeWeight)
         hold.towingOff(&filters)
-        XCTAssertEqual(filters, [.avoidTraffic, .bridgeWeight])
+        XCTAssertEqual(filters, [.noTolls, .bridgeWeight])
     }
 
     func testTheTowingCardNamesOnlyTheFiltersOn() {
@@ -105,10 +105,10 @@ final class VehicleSettingsTests: XCTestCase {
             RouteFilter.towingSummary(active: [.lowBridges, .noHighWinds]),
             "Route filters set: avoiding low bridges and high winds.")
         XCTAssertEqual(
-            RouteFilter.towingSummary(active: [.lowBridges, .avoidTraffic]),
+            RouteFilter.towingSummary(active: [.lowBridges, .noTolls]),
             "Route filters set: avoiding low bridges.")
         XCTAssertEqual(
-            RouteFilter.towingSummary(active: [.avoidTraffic]),
+            RouteFilter.towingSummary(active: [.noTolls]),
             "Towing route filters are off.")
     }
 

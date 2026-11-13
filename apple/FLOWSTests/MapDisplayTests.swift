@@ -412,8 +412,8 @@ final class MapDisplayTests: XCTestCase {
         return r
     }
 
-    func testAJamAvoidTrafficHidIsNotDrawn() {
-        // Avoid traffic (on by default) compares each road with its peers:
+    func testAJamTheAlwaysOnTrafficRuleHidIsNotDrawn() {
+        // Traffic (always on) compares each road with its peers:
         // judged alone every road passed, and the map drew the jammed
         // freeway the list had hidden.
         let calm = road(highways: true, congestion: 1.1)
@@ -421,13 +421,13 @@ final class MapDisplayTests: XCTestCase {
         let local = road(highways: false, congestion: 1.6)
         XCTAssertEqual(
             RouteFilter.listed(
-                [jammed, calm, local], judged: [.avoidTraffic],
+                [jammed, calm, local], judged: [],
                 limits: FilterLimits()
             ).map(\.id),
             [calm.id, local.id])
         XCTAssertEqual(
             RouteFilter.offered(
-                [jammed, calm, local], judged: [.avoidTraffic],
+                [jammed, calm, local], judged: [],
                 limits: FilterLimits()
             ).map(\.id),
             [calm.id, local.id])
@@ -438,7 +438,7 @@ final class MapDisplayTests: XCTestCase {
         let tall = FilterLimits(vehicleHeightMeters: 13.5 * 0.3048)
         let a = route(clearancesFeet: [12])
         let b = route(clearancesFeet: [16])
-        let judged = RouteFilter.judging([.lowBridges, .avoidTraffic], walking: true)
+        let judged = RouteFilter.judging([.lowBridges, .noTolls], walking: true)
         XCTAssertEqual(
             RouteFilter.offered([a, b], judged: judged, limits: tall).map(\.id),
             [a.id, b.id])

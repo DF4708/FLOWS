@@ -19,12 +19,12 @@ final class RoutePlanningRulesTests: XCTestCase {
     // MARK: filters on foot
 
     /// The chips are hidden while walking, so only the walk's own No
-    /// highways may judge it — Avoid traffic (on by default) timed walks
-    /// against car speeds and threw every one out.
+    /// highways may judge it. Traffic ratios time a walk against car speeds, so a
+    /// walk is never busier either.
     func testWalkingIsJudgedOnlyByNoHighways() {
-        let on: Set<RouteFilter> = [.avoidTraffic, .noTolls, .noHighways, .lowBridges]
+        let on: Set<RouteFilter> = [.bridgeWeight, .noTolls, .noHighways, .lowBridges]
         XCTAssertEqual(RouteFilter.judging(on, walking: true), [.noHighways])
-        XCTAssertEqual(RouteFilter.judging([.avoidTraffic], walking: true), [])
+        XCTAssertEqual(RouteFilter.judging([.noTolls], walking: true), [])
         XCTAssertEqual(RouteFilter.judging(on, walking: false), on)
     }
 
@@ -33,49 +33,49 @@ final class RoutePlanningRulesTests: XCTestCase {
     func testWalkingKeepsANoHighwaysTheDriverChose() {
         // Chosen before walking: walking adds nothing, so leaving it takes
         // nothing away.
-        let chosen = RouteFilter.forcing([.noHighways], onto: [.avoidTraffic, .noHighways])
-        XCTAssertEqual(chosen.filters, [.avoidTraffic, .noHighways])
+        let chosen = RouteFilter.forcing([.noHighways], onto: [.noTolls, .noHighways])
+        XCTAssertEqual(chosen.filters, [.noTolls, .noHighways])
         XCTAssertTrue(chosen.added.isEmpty)
-        XCTAssertEqual(chosen.filters.subtracting(chosen.added), [.avoidTraffic, .noHighways])
+        XCTAssertEqual(chosen.filters.subtracting(chosen.added), [.noTolls, .noHighways])
 
         // Not chosen: walking adds it and takes it back.
-        let added = RouteFilter.forcing([.noHighways], onto: [.avoidTraffic])
+        let added = RouteFilter.forcing([.noHighways], onto: [.noTolls])
         XCTAssertEqual(added.added, [.noHighways])
-        XCTAssertEqual(added.filters.subtracting(added.added), [.avoidTraffic])
+        XCTAssertEqual(added.filters.subtracting(added.added), [.noTolls])
     }
 
     func testTowingKeepsAFilterChosenBeforeIt() {
-        let towing = RouteFilter.forcing(RouteFilter.towingSafety, onto: [.avoidTraffic, .lowBridges])
-        XCTAssertEqual(towing.filters, RouteFilter.towingSafety.union([.avoidTraffic]))
+        let towing = RouteFilter.forcing(RouteFilter.towingSafety, onto: [.noTolls, .lowBridges])
+        XCTAssertEqual(towing.filters, RouteFilter.towingSafety.union([.noTolls]))
         XCTAssertFalse(towing.added.contains(.lowBridges))
         // Towing off: the driver's No low bridges is still on.
-        XCTAssertEqual(towing.filters.subtracting(towing.added), [.avoidTraffic, .lowBridges])
+        XCTAssertEqual(towing.filters.subtracting(towing.added), [.noTolls, .lowBridges])
     }
 
-    // MARK: Avoid traffic
+    // MARK: Traffic is always on (RouteTraffic.busier)
 
-    func testAvoidTrafficNeverEmptiesAnInTownPlan() {
+    func testTrafficNeverEmptiesAnInTownPlan() {
         // A 2 am errand on city streets: ~1.6 on the fixed scale, which the
         // old 1.35 cutoff read as traffic on every route.
         let town: [(ratio: Double, highways: Bool)] = [(1.62, false), (1.70, false)]
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 1.62, highways: false, among: town))
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 1.70, highways: false, among: town))
-        // Nothing to compare with: nothing to avoid.
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 3, highways: true, among: []))
+        XCTAssertFalse(RouteTraffic.busier(ratio: 1.62, highways: false, among: town))
+        XCTAssertFalse(RouteTraffic.busier(ratio: 1.70, highways: false, among: town))
+        // Nothing to compare with: never busier.
+        XCTAssertFalse(RouteTraffic.busier(ratio: 3, highways: true, among: []))
     }
 
     func testLocalRoadsAreJudgedAgainstLocalRoads() {
         // Beside a free-flowing interstate, the local-roads option is slower
         // by its speed limits, not by traffic — it stays.
         let mixed: [(ratio: Double, highways: Bool)] = [(1.02, true), (1.55, false)]
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 1.55, highways: false, among: mixed))
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 1.02, highways: true, among: mixed))
+        XCTAssertFalse(RouteTraffic.busier(ratio: 1.55, highways: false, among: mixed))
+        XCTAssertFalse(RouteTraffic.busier(ratio: 1.02, highways: true, among: mixed))
     }
 
     func testAJammedHighwayFailsNextToAMovingOne() {
         let highways: [(ratio: Double, highways: Bool)] = [(1.05, true), (1.60, true)]
-        XCTAssertFalse(RouteFilter.avoidsTraffic(ratio: 1.60, highways: true, among: highways))
-        XCTAssertTrue(RouteFilter.avoidsTraffic(ratio: 1.05, highways: true, among: highways))
+        XCTAssertTrue(RouteTraffic.busier(ratio: 1.60, highways: true, among: highways))
+        XCTAssertFalse(RouteTraffic.busier(ratio: 1.05, highways: true, among: highways))
     }
 
     // MARK: Cheapest and tolls
