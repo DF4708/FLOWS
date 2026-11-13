@@ -267,12 +267,16 @@ enum WindowLayout {
                 // Room is kept for the icons that follow, so a tall window never
                 // pushes them out (Settings is the owner's full height).
                 let icons = entries[(index + 1)...].filter { !($0.slot.map(isOpen) ?? false) }.count
-                let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g)
-                // The last open window is never cut for the icons below it: it takes
-                // what is left of the column and the icons that no longer fit go
-                // in the column to its left. (Cut rows were half drawn.)
-                let lastOpen = !entries[(index + 1)...].contains { $0.slot.map(isOpen) ?? false }
-                let room = max(bottom - y - (lastOpen ? 0 : reserve), 0)
+                // Icons never leave the column: a window also leaves the smallest
+                // height of each open window after it, so the last window shrinks
+                // first (it scrolls inside) and, only when even its minimum cannot
+                // fit, the window above it shrinks too.
+                let laterMinimums = entries[(index + 1)...].reduce(CGFloat(0)) { sum, later in
+                    guard let s = later.slot, isOpen(s) else { return sum }
+                    return sum + (s == .vehicleLimits ? 60 : minHeight(for: s)) + m.g
+                }
+                let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g) + laterMinimums
+                let room = max(bottom - y - reserve, 0)
                 let h = isSettings ? room : min(height(slot), room)
                 let width = isSettings ? m.card : stackWidth
                 let floor = slot == .vehicleLimits ? 60 : minHeight(for: slot)

@@ -5320,6 +5320,12 @@ private struct LegendCard: View {
     private var legendBox: some View {
         legendContent
             .allowsHitTesting(false)
+            // In its window the card is the scroll surface: the rows stay
+            // non-interactive, but the card area must be hit-testable or a
+            // shrunk window cannot be dragged or wheel-scrolled.
+            .background {
+                if inStack { Color.clear.contentShape(Rectangle()) }
+            }
             .overlay(alignment: .topTrailing) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
