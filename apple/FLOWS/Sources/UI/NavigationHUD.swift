@@ -196,6 +196,14 @@ struct NavigationHUD: View {
         .onChange(of: modelCardOpen) { _, open in
             if open { openMenu = nil }
         }
+        #if FLOWS_SWEEP
+            .sweepActions([
+                "menu.radio": { showRadio = true },
+                "menu.music": { showMusicMenu = true },
+                "menu.shelter": { showShelterSheet = true },
+                "menu.close": { openMenu = nil },
+            ])
+        #endif
         // A short window (a phone held sideways) cannot fit the directions
         // window, the instruments and the drive bar at the largest text
         // sizes, so the HUD's type stops growing a step earlier there.

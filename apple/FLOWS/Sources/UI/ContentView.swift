@@ -457,6 +457,10 @@ struct ContentView: View {
                     safeInsets = insets
                 }
         }
+        #if FLOWS_SWEEP
+            .sweepSized()
+            .sweepHost(model: model, registry: registry)
+        #endif
     }
 
     /// Whether a detail card is open: a tapped hazard, a tourist stop or the
@@ -3257,6 +3261,11 @@ private struct ChromeOverlapReporter: View {
                 "\(a) overlaps \(b) by \(Int(shared.width))x\(Int(shared.height)) pt "
                     + "in a \(Int(size.width))x\(Int(size.height)) window")
         }
+        #if FLOWS_SWEEP
+            SweepState.shared.frames = Dictionary(
+                frames.map { ($0.id, $0.rect) }, uniquingKeysWith: { first, _ in first })
+            SweepState.shared.frameStamp &+= 1
+        #endif
         cover.value = ChromeLayout.cover(
             top: frames.filter { $0.id.hasPrefix("top.") }.map(\.rect),
             bottom: frames.filter { $0.id.hasPrefix("bottom.") }.map(\.rect),
