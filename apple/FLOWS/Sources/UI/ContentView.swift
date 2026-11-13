@@ -2885,14 +2885,14 @@ private struct VehicleOnboardingCard: View {
 
 /// What the planning and route screens want open, in one value the registry
 /// is synced from.
-private struct PlanningSync: Equatable {
+struct PlanningSync: Equatable {
     var state: WindowState
     var open: [WindowSlot]
     var icons: Int
 }
 
 /// One round icon in the strip.
-private enum StripIcon: Identifiable, Equatable {
+enum StripIcon: Identifiable, Equatable {
     case gear
     case recenter
     case tucked(CollapsedPanelTray.PanelBadge)
@@ -2904,6 +2904,43 @@ private enum StripIcon: Identifiable, Equatable {
         case .recenter: "recenter"
         case .tucked(let badge): "tucked." + badge.id
         case .noRoom(let slot): "noroom." + slot.rawValue
+        }
+    }
+}
+
+/// A round icon of the strip, drawn by the planning and the driving chrome.
+struct StripIconView: View {
+    @EnvironmentObject private var model: AppModel
+    let icon: StripIcon
+    /// A window with no room asked for: open it, tucking others away.
+    let makeRoom: (WindowSlot) -> Void
+
+    private func noRoomBadge(_ slot: WindowSlot) -> (symbol: String, name: String) {
+        switch slot {
+        case .tripPill: ("arrow.triangle.turn.up.right.circle.fill", "Trip")
+        case .risk: ("list.bullet.rectangle", "Map key")
+        case .vehicleLimits: ("slider.horizontal.3", "Vehicle limits")
+        case .cards: ("rectangle.stack.fill", "Menu")
+        case .rest: ("bed.double.fill", "Rest")
+        default: ("info.circle.fill", "Details")
+        }
+    }
+
+    var body: some View {
+        switch icon {
+        case .gear:
+            SettingsGear()
+        case .recenter:
+            PlanningRecenterButton()
+        case .tucked(let badge):
+            TrayBadgeButton(symbol: badge.symbol, name: badge.name) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    CollapsedPanelTray.restore(badge.id, model: model)
+                }
+            }
+        case .noRoom(let slot):
+            let badge = noRoomBadge(slot)
+            TrayBadgeButton(symbol: badge.symbol, name: badge.name) { makeRoom(slot) }
         }
     }
 }
@@ -2992,18 +3029,9 @@ private struct PlanningChrome: View {
             state: choosing ? .routes : .planning, open: wanted, icons: baseIcons.count)
     }
 
-    private func noRoomBadge(_ slot: WindowSlot) -> (symbol: String, name: String) {
-        switch slot {
-        case .tripPill: ("arrow.triangle.turn.up.right.circle.fill", "Trip")
-        case .risk: ("list.bullet.rectangle", "Map key")
-        case .vehicleLimits: ("slider.horizontal.3", "Vehicle limits")
-        default: ("info.circle.fill", "Details")
-        }
-    }
-
     /// A window with no room asks for it: the cards that can be tucked make
     /// way (on a phone the last one opened is the one kept).
-    private func makeRoom(for slot: WindowSlot) {
+    private func makeRoom(_ slot: WindowSlot) {
         withAnimation(.easeInOut(duration: 0.2)) {
             registry.openWindow(slot)
             if registry.windowClass != .phone {
@@ -3012,25 +3040,6 @@ private struct PlanningChrome: View {
                     _ = model.collapsedPanels.insert(id)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func iconView(_ icon: StripIcon) -> some View {
-        switch icon {
-        case .gear:
-            SettingsGear()
-        case .recenter:
-            PlanningRecenterButton()
-        case .tucked(let badge):
-            TrayBadgeButton(symbol: badge.symbol, name: badge.name) {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    CollapsedPanelTray.restore(badge.id, model: model)
-                }
-            }
-        case .noRoom(let slot):
-            let badge = noRoomBadge(slot)
-            TrayBadgeButton(symbol: badge.symbol, name: badge.name) { makeRoom(for: slot) }
         }
     }
 
@@ -3100,7 +3109,7 @@ private struct PlanningChrome: View {
             ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
                 if registry.iconFrames.indices.contains(index) {
                     let frame = registry.iconFrames[index]
-                    iconView(icon)
+                    StripIconView(icon: icon, makeRoom: makeRoom)
                         .position(x: frame.midX, y: frame.midY)
                         .chromeRegion("icon." + icon.id)
                 }
@@ -3168,27 +3177,6 @@ struct OfflinePill: View {
 }
 
 #if os(macOS)
-    /// Settings on the Mac: a panel rather than a modal sheet, so a click on the
-    /// map (or Done) closes it. It opens inside the chrome's own stacks — under
-    /// the gear and its icons while planning, above the drive bar while driving —
-    /// instead of floating over whatever sat in the top-right.
-    struct SettingsPanelCard: View {
-        @Environment(\.golden) private var golden
-
-        var body: some View {
-            SettingsSheet()
-                // At least the sheet's own 340 pt width. Its height is whatever
-                // the column or card stack has left, up to the cap: the sheet
-                // scrolls, and a fixed 480 pt floor ran the gear, the planner or
-                // the route list off a small window.
-                .frame(width: max(golden.sidePanel, 340))
-                .frame(maxHeight: max(golden.size.height / Theme.phi, 480))
-                .background(Theme.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                .shadow(color: Theme.cardShadow, radius: 18, y: 6)
-        }
-    }
-
     /// Settings in its registry window: the slot gives the size, the sheet
     /// scrolls inside it.
     struct SettingsWindowBody: View {
@@ -5112,7 +5100,7 @@ struct SettingsSheet: View {
         // The width floor is for the macOS panel — on an iPhone sheet a
         // 480 pt floor pushed the scroll area past a landscape window's
         // edge. The panel takes its height from the room the Mac window has
-        // (SettingsPanelCard).
+        // (SettingsWindowBody).
         #if os(macOS)
             .frame(minWidth: 340)
         #endif

@@ -17,6 +17,7 @@ import SwiftUI
 /// mode flip still feels like one app.
 struct NavigationHUD: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var registry: WindowRegistry
     /// Position, speed and the distance left move on every fix of a drive;
     /// this screen shows them, so it alone is redrawn for them.
     @ObservedObject private var tick = DriveTick.shared
@@ -47,11 +48,30 @@ struct NavigationHUD: View {
     /// Spotify Web API remote (token-gated) — observed here for the plain-
     /// words status line in the music menu.
     @StateObject private var spotify = SpotifyRemote.shared
-    /// Radio card visibility (trucker radio in trucker mode, emergency
-    /// radio otherwise — same card, same relays).
-    @State private var showRadio = false
-    /// Tapping the shelter countdown opens its two-way out.
-    @State private var showShelterSheet = false
+    /// The one menu card open in the menu window (W14): opening another
+    /// replaces it.
+    enum DrivingMenu: Equatable { case shelter, radio, music }
+    @State private var openMenu: DrivingMenu?
+    private var showRadio: Bool {
+        get { openMenu == .radio }
+        nonmutating set { setMenu(.radio, newValue) }
+    }
+    private var showShelterSheet: Bool {
+        get { openMenu == .shelter }
+        nonmutating set { setMenu(.shelter, newValue) }
+    }
+    private var showMusicMenu: Bool {
+        get { openMenu == .music }
+        nonmutating set { setMenu(.music, newValue) }
+    }
+    private func setMenu(_ menu: DrivingMenu, _ on: Bool) {
+        if on {
+            openMenu = menu
+            registry.openWindow(.cards)
+        } else if openMenu == menu {
+            openMenu = nil
+        }
+    }
     /// Ticks once a second while sheltering so the countdown moves.
     @State private var shelterTick = Date()
     /// The banner compass's needle angle, unwrapped (turnCompass).
@@ -82,8 +102,6 @@ struct NavigationHUD: View {
     @State private var showShareContactPicker = false
     /// Persisted station choice (67 bundled NOAA relays).
     @AppStorage("flows.radioChannel") private var radioChannelID = ""
-    /// Quick music menu (resume / station / genres) visibility.
-    @State private var showMusicMenu = false
     /// In-app mic states (music ask / radio ask) — "Listening…" feedback.
     @State private var musicMicListening = false
     @State private var radioMicListening = false
@@ -103,133 +121,81 @@ struct NavigationHUD: View {
     @State private var tankPulse = false
 
     var body: some View {
-        VStack {
+        let icons = driveIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) }
+        return ZStack {
+            Color.clear
+            // The alerts, offers and chips share the banners band at the top;
+            // a crash check-in takes the pop-up band under it (its buttons
+            // never scroll away).
+            WindowBox(slot: .banners, probe: true) { bannerContent }
+            WindowBox(slot: .popup, probe: true) {
+                if model.crash.state != .idle {
+                    CrashCheckInCard()
+                }
+            }
             // Typing a station search in a short window leaves only the
             // strip above the keyboard: the directions window and the drive
             // bar step aside for the card until the keyboard goes away.
-            if !searchingInShortWindow, !checkInInShortWindow {
-                Group {
-                    if let arrived = model.arrivedAt {
-                        arrivedBanner(arrived)
-                    } else if let failure = model.continuationFailure {
-                        continuationBanner(failure)
-                    } else {
-                        instructionBanner
-                    }
-                }
-                .chromeRegion("top.directions")
-            }
-            // Under the directions window: the alerts, offers and chips
-            // centred across the screen (owner, 2026-10-01: "Rest in X
-            // minutes" and "Recalculating route…" sat off to one side), and
-            // the top-right corner — the settings gear in the corner itself,
-            // the icons of menus tucked away (the instruments' gauge among
-            // them) stacked under it. The chips keep clear of that column on
-            // both sides, so they stay centred and never run under it.
-            ZStack(alignment: .topTrailing) {
-                topChips
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, showsCornerRow ? golden.iconCircle + golden.pad : 0)
-                if showsCornerRow {
-                    VStack(alignment: .trailing, spacing: golden.pad) {
-                        SettingsGear()
-                            .chromeRegion("top.gear")
-                        CollapsedPanelTray(axis: .vertical)
-                    }
-                }
-            }
-            // The map between the corner and the drive bar: the cards down
-            // the middle, the instruments on the right wall, centred top to
-            // bottom. In a SHORT window an open floating card
-            // takes the instruments' room: the driver just asked for that
-            // card, and the instruments return when it closes.
-            HStack(alignment: .center, spacing: golden.pad) {
-                // Wide layouts balance the column with the same room on the
-                // left, so the alerts and cards stay centred on the map.
-                if instrumentsFit, !isCompact {
-                    Color.clear.frame(width: instrumentWidth, height: 1)
-                }
-                VStack {
-                    // Empty map takes only what the rows leave: with an equal share
-                    // it left alerts and cards scrolling beside open map.
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    // The floating cards share one scrolls-when-tight region: with
-                    // several open in a short (landscape) window they must squeeze
-                    // and scroll HERE — never push the maneuver banner or the bottom
-                    // bar off the screen.
-                    #if os(macOS)
-                        // Settings opens from the gear in the drive bar, so it opens here,
-                        // above the cards and the bar, scrolling on its own: nested in the
-                        // cards' scroll it was a small window inside a small window.
-                        if model.showSettings {
-                            SettingsPanelCard()
-                                .chromeRegion("bottom.settings")
-                        }
-                    #endif
-                    ScrollWhenTight {
-                        VStack(spacing: 8) {
-                            if showShelterSheet {
-                                shelterSheet
-                            }
-                            if showRadio {
-                                radioCard
-                            }
-                            if showMusicMenu {
-                                musicMenuCard
-                            }
-                            if model.showMusicProviderPrompt {
-                                musicProviderCard
-                            }
-                            if model.poi.pendingFoodChoice {
-                                foodCategoryCard
-                            } else if model.poi.pendingStoreChoice {
-                                storeCategoryCard
-                            } else if model.poi.pendingFuelChoice {
-                                fuelTypeCard
-                            } else if !model.poi.results.isEmpty {
-                                poiListCard
-                            }
-                            // The detail cards (hazard, tourist stop, towing, crash
-                            // check-in) join this column, the most urgent nearest the
-                            // bar. They used to float in a separate slot at a guessed
-                            // height, on top of these cards and the bar.
-                            if let detailCards {
-                                detailCards
-                            }
+            WindowBox(slot: .directions, measured: false) {
+                if !searchingInShortWindow, !checkInInShortWindow {
+                    Group {
+                        if let arrived = model.arrivedAt {
+                            arrivedBanner(arrived)
+                        } else if let failure = model.continuationFailure {
+                            continuationBanner(failure)
+                        } else {
+                            instructionBanner
                         }
                     }
-                    .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            WindowBox(slot: .bottomBar, measured: false, alignment: .bottom) {
+                if !searchingInShortWindow {
+                    bottomBar
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if instrumentsFit {
+                WindowBox(slot: .instruments, measured: false, alignment: .center) {
+                    instrumentColumn
+                }
+            }
+            // The detail cards (hazard, tourist stop, towing) have their own
+            // window; the radio, music, pickers and stop list share the one
+            // menu window, the last one opened.
+            WindowBox(slot: .infoCard) {
+                if let detailCards {
+                    detailCards
+                }
+            }
+            WindowBox(slot: .cards) {
+                cardsContent
                     // Opaque cards: the radio card's station names once read
                     // straight through a towing card that slid over it.
                     .environment(\.solidCards, true)
-                    // One region: a card scrolled out of view covers nothing.
-                    .chromeRegion("bottom.cards")
-                }
-                .frame(maxWidth: .infinity)
-                if instrumentsFit {
-                    instrumentColumn
-                        .chromeRegion("side.instruments")
-                }
             }
-            // The crash check-in is never below the fold of the cards'
-            // scroll: it waits for the driver's answer, so it sits right
-            // above the bar in a row of its own. Its buttons never scroll;
-            // its words scroll within a quarter of the window, so its first
-            // claim on the height, ahead of the chips and the cards, is
-            // bounded.
-            if model.crash.state != .idle {
-                CrashCheckInCard()
-                    .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-                    .layoutPriority(1)
-                    .chromeRegion("bottom.crash-check-in")
-            }
-            if !searchingInShortWindow {
-                bottomBar
-                    .chromeRegion("bottom.drive-bar")
+            #if os(macOS)
+                WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
+            #endif
+            ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
+                if registry.iconFrames.indices.contains(index) {
+                    let frame = registry.iconFrames[index]
+                    StripIconView(icon: icon, makeRoom: makeRoom)
+                        .position(x: frame.midX, y: frame.midY)
+                        .chromeRegion("icon." + icon.id)
+                }
             }
         }
-        .padding(golden.pad)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: syncValue, initial: true) { _, value in
+            registry.sync(state: value.state, open: value.open, icons: value.icons)
+        }
+        // A new stop list or picker is the last thing opened: it replaces
+        // the radio or music card instead of stacking under it.
+        .onChange(of: modelCardOpen) { _, open in
+            if open { openMenu = nil }
+        }
         // A short window (a phone held sideways) cannot fit the directions
         // window, the instruments and the drive bar at the largest text
         // sizes, so the HUD's type stops growing a step earlier there.
@@ -318,18 +284,6 @@ struct NavigationHUD: View {
             && !model.collapsedPanels.contains("fuel")
     }
 
-    /// Any floating card open above the bottom bar (radio, music, pickers,
-    /// the stop list) — these get the fuel cluster's room in short windows.
-    private var floatingCardOpen: Bool {
-        showRadio || showMusicMenu || model.showMusicProviderPrompt
-            || model.poi.pendingFoodChoice || model.poi.pendingStoreChoice
-            || model.poi.pendingFuelChoice
-            // A stop list tucked into its button is not open: it kept the
-            // instruments away until the search was cleared.
-            || (!model.poi.results.isEmpty && !model.collapsedPanels.contains("stops"))
-            || detailCards != nil
-    }
-
     /// On a phone or in a short window an emergency message (a red or yellow
     /// alert, the crash check-in) takes the instruments' place until it is
     /// answered. They come back afterwards unless the driver tucked them away.
@@ -339,13 +293,6 @@ struct NavigationHUD: View {
         (isCompact || isShort)
             && ((model.imminentWarning != nil && !model.imminentWarningTucked)
                 || model.crash.state != .idle)
-    }
-
-    /// A prompt waiting at the top for the driver's answer: a reroute offer,
-    /// the long-trip share, the last-chance fuel banner or the refuel gauge.
-    private var topPromptOpen: Bool {
-        model.escalation != nil || model.tripSharePrompt
-            || model.fuelWarningText != nil || model.refuelPrompt
     }
 
     /// The station search has the keyboard in a short window.
@@ -361,22 +308,16 @@ struct NavigationHUD: View {
     }
 
     /// Everything that arrives at the top — the offline pill, alerts,
-    /// offers, prompts and chips — centred under the directions window.
+    /// offers, prompts and chips — the banners band above the directions
+    /// window. The band scrolls past a third of the screen instead of
+    /// pushing the drive bar off the bottom of it.
     @ViewBuilder
-    private var topChips: some View {
-        VStack {
+    private var bannerContent: some View {
+        VStack(spacing: 8) {
             if OfflinePill.shows(model.breadcrumbs) {
                 OfflinePill()
-                    .chromeRegion("top.offline-pill")
             }
-            // Everything else that arrives at the top — alerts, offers,
-            // prompts, chips — scrolls in its own region when there are
-            // too many for the window, instead of pushing the drive bar
-            // off the bottom of it. The banners that hold state (a chooser
-            // opened, a needle dragged, a pulse running) scroll in ONE
-            // copy; the plain chips under them lie flat while they fit, so
-            // the map beside a chip still pans.
-            ScrollWhenTight(maxHeight: golden.size.height / 3) {
+            do {
                 VStack {
                     if let warning = model.imminentWarning, !model.imminentWarningTucked {
                         imminentBanner(warning)
@@ -395,13 +336,7 @@ struct NavigationHUD: View {
                     }
                 }
             }
-            .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-            // An emergency is sized before the chips and the cards, up to a
-            // third of the window: an open radio or hazard card scrolls
-            // rather than squeeze it. Everything else shares what is left.
-            .layoutPriority(1)
-            .chromeRegion("top.alerts")
-            ScrollWhenTight(holdsNoState: true) {
+            do {
                 // Chips hug the leading edge instead of floating down the
                 // middle of the map: "Rest in 87 mi" sat centred over the
                 // road on every long trip, which is exactly where the driver
@@ -565,22 +500,88 @@ struct NavigationHUD: View {
                     }
                 }
             }
-            .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-            .chromeRegion("top.chips")
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// A picker or list the app opened on its own (the stop list, a
+    /// category choice, the music service prompt).
+    private var modelCardOpen: Bool {
+        model.showMusicProviderPrompt || model.poi.pendingFoodChoice
+            || model.poi.pendingStoreChoice || model.poi.pendingFuelChoice
+            || (!model.poi.results.isEmpty && !model.collapsedPanels.contains("stops"))
+    }
+
+    private var cardsShown: Bool { openMenu != nil || modelCardOpen }
+
+    /// The one menu card in the menu window: the one the driver opened last.
+    @ViewBuilder
+    private var cardsContent: some View {
+        switch openMenu {
+        case .shelter:
+            shelterSheet
+        case .radio:
+            radioCard
+        case .music:
+            musicMenuCard
+        case nil:
+            if model.showMusicProviderPrompt {
+                musicProviderCard
+            } else if model.poi.pendingFoodChoice {
+                foodCategoryCard
+            } else if model.poi.pendingStoreChoice {
+                storeCategoryCard
+            } else if model.poi.pendingFuelChoice {
+                fuelTypeCard
+            } else if !model.poi.results.isEmpty, !model.collapsedPanels.contains("stops") {
+                poiListCard
+            }
         }
     }
 
-    /// The instruments show on the right wall: a car with a vehicle on file,
-    /// not tucked away, not a short window whose room an open card or a
-    /// waiting prompt is using, and not giving their place to an emergency.
-    private var instrumentsFit: Bool {
-        showsFuelCluster && !(isShort && (floatingCardOpen || topPromptOpen))
-            && !emergencyTakesInstrumentsPlace
+    /// The round icons of the strip: the gear, then the tucked windows.
+    private var driveIcons: [StripIcon] {
+        guard showsCornerRow else { return [] }
+        var icons: [StripIcon] = [.gear]
+        for badge in CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack) {
+            icons.append(.tucked(badge))
+        }
+        return icons
     }
 
-    /// The top-right corner under the directions window: the settings gear
-    /// and the tucked-menu icons beside it (the instruments' own icon among
-    /// them when they are tucked away).
+    private var syncValue: PlanningSync {
+        var open: [WindowSlot] = []
+        if cardsShown { open.append(.cards) }
+        if detailCards != nil { open.append(.infoCard) }
+        #if os(macOS)
+            if model.showSettings { open.append(.settings) }
+        #endif
+        return PlanningSync(state: .driving, open: open, icons: driveIcons.count)
+    }
+
+    /// The height between the directions window and the drive bar, which
+    /// is the most a menu card can take.
+    private var cardRoom: CGFloat? {
+        guard let top = registry.frame(for: .directions)?.maxY,
+            let bottom = registry.frame(for: .bottomBar)?.minY
+        else { return nil }
+        return max(bottom - top - 2 * golden.pad, 0)
+    }
+
+    /// A window with no room asks for it.
+    private func makeRoom(_ slot: WindowSlot) {
+        withAnimation(.easeInOut(duration: 0.2)) { registry.openWindow(slot) }
+    }
+
+    /// The instruments show on the right wall: a car with a vehicle on file,
+    /// not tucked away, and not giving their place to an emergency. An open
+    /// card sits beside them, never over them.
+    private var instrumentsFit: Bool {
+        showsFuelCluster && !emergencyTakesInstrumentsPlace
+    }
+
+    /// The top-right corner: the settings gear and the tucked-menu icons
+    /// (the instruments' own icon among them when they are tucked away).
     private var showsCornerRow: Bool {
         !searchingInShortWindow && !checkInInShortWindow
     }
@@ -2242,11 +2243,14 @@ struct NavigationHUD: View {
             tripStats
             Spacer(minLength: 12)
             recenterButton
+            radioButton
             if MusicController.isAvailable {
                 musicControls
             }
             towingButton
-            radioButton
+            if MusicController.isAvailable {
+                musicTile
+            }
             Spacer(minLength: 12)
             endButton
         }
@@ -2262,12 +2266,15 @@ struct NavigationHUD: View {
                 endButton
             }
             HStack(spacing: 10) {
+                radioButton
                 if MusicController.isAvailable {
                     musicControls
                 }
                 Spacer(minLength: 8)
                 towingButton
-                radioButton
+                if MusicController.isAvailable {
+                    musicTile
+                }
             }
         }
     }
@@ -2287,12 +2294,15 @@ struct NavigationHUD: View {
                 endButton
             }
             HStack(spacing: 10) {
+                radioButton
                 if MusicController.isAvailable {
                     musicControls
                 }
                 Spacer()
                 towingButton
-                radioButton
+                if MusicController.isAvailable {
+                    musicTile
+                }
             }
         }
     }
@@ -2652,6 +2662,9 @@ struct NavigationHUD: View {
         }
         .floatingCard()
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
+        // Never taller than the menu window: the station list inside gives way
+        // before the window's own scroll could take the drag (V2).
+        .frame(maxHeight: cardRoom)
     }
 
     /// A section's name, in the same weight everywhere on the card.
@@ -2859,6 +2872,7 @@ struct NavigationHUD: View {
                         }
                     }
                 }
+                .scrollBounceBehavior(.always)
                 .frame(maxHeight: isCompact ? 150 : 190)
                 Text(
                     "Station list: radio-browser.info, a community "
@@ -3351,47 +3365,60 @@ struct NavigationHUD: View {
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
     }
 
+    /// The music service's tile: album art or the service's monogram; it
+    /// opens the quick music menu (the Streaming button). It sits where the
+    /// radio button used to, and the radio button where it was (V1).
+    @ViewBuilder
+    private var musicTile: some View {
+        // Album art (real artwork on iOS; placeholder tile on macOS,
+        // track name in the tooltip). Tapping opens the quick music
+        // menu — its rows match what the picked service can actually
+        // do (in-place transport, or deep links into its own app). Not
+        // for the radio: everything radio lives in the radio card now,
+        // and its "FM" tile beside the arrows was a second door to it
+        // (owner, 2026-10-01).
+        if model.musicProvider != .radio {
+            Button {
+                showMusicMenu.toggle()
+            } label: {
+                Group {
+                    if model.musicControllable, let art = music.artwork {
+                        Image(decorative: art, scale: 1)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        // The active SERVICE, visibly: a brand-colored
+                        // monogram (logos need each service's asset license).
+                        Text(model.musicProvider.monogram)
+                            .scaledFont(size: 14, weight: .heavy)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 30, height: 30)
+                .background(
+                    model.musicControllable && music.artwork != nil
+                        ? Color.black.opacity(0.08)
+                        : model.musicProvider.badgeColor
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help(
+                music.trackName.isEmpty
+                    ? model.musicProvider.displayName : music.trackName)
+            .accessibilityLabel("Music: \(model.musicProvider.displayName)")
+            // As tall as the bar's other buttons, and the same rounded square.
+            .padding(.horizontal, 6)
+            .frame(height: barButtonHeight)
+            .background(Theme.fill(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
     /// Hands-free music: play/pause, skip, shuffle — mirrored as Siri App
     /// Intents ("skip track in FLOWS") so nothing needs a tap while driving.
     private var musicControls: some View {
         HStack(spacing: 4) {
-            // Album art (real artwork on iOS; placeholder tile on macOS,
-            // track name in the tooltip). Tapping opens the quick music
-            // menu — its rows match what the picked service can actually
-            // do (in-place transport, or deep links into its own app). Not
-            // for the radio: everything radio lives in the radio card now,
-            // and its "FM" tile beside the arrows was a second door to it
-            // (owner, 2026-10-01).
-            if model.musicProvider != .radio {
-                Button {
-                    showMusicMenu.toggle()
-                } label: {
-                    Group {
-                        if model.musicControllable, let art = music.artwork {
-                            Image(decorative: art, scale: 1)
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            // The active SERVICE, visibly: a brand-colored
-                            // monogram (logos need each service's asset license).
-                            Text(model.musicProvider.monogram)
-                                .scaledFont(size: 14, weight: .heavy)
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 30, height: 30)
-                    .background(
-                        model.musicControllable && music.artwork != nil
-                            ? Color.black.opacity(0.08)
-                            : model.musicProvider.badgeColor
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help(
-                    music.trackName.isEmpty
-                        ? model.musicProvider.displayName : music.trackName)
-            }
             // The token-aware gate, like the skip button below: a linked
             // Spotify on iPhone gets back and play/pause, not "Open Spotify".
             if model.musicControllable {
