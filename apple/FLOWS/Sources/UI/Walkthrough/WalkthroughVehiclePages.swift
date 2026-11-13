@@ -102,28 +102,29 @@ struct WalkthroughVehiclePage: View {
 
     private var icon: some View {
         let shape = VehicleShape(rawValue: draft.vehicleShapeRaw ?? "") ?? .car
-        return VStack(alignment: .leading, spacing: 12) {
-            ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
-                .scaleEffect(1.6)
-                .frame(maxWidth: .infinity, minHeight: 64)
+        return VStack(alignment: .leading, spacing: 8) {
             title("Pick your picture", "This is how you look on the map.")
-            Menu {
-                ForEach(VehicleShape.allCases) { option in
-                    Button(option.title) { draft.vehicleShapeRaw = option.rawValue }
+            HStack(spacing: 10) {
+                ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
+                    .frame(width: 40, height: Theme.tapMinimum)
+                Menu {
+                    ForEach(VehicleShape.allCases) { option in
+                        Button(option.title) { draft.vehicleShapeRaw = option.rawValue }
+                    }
+                } label: {
+                    HStack {
+                        Text(shape.title).walkthroughOptionFont()
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").walkthroughOptionFont()
+                    }
+                    .foregroundStyle(Color.primary)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                    .background(Color.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 }
-            } label: {
-                HStack {
-                    Text(shape.title).walkthroughOptionFont()
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down").walkthroughOptionFont()
-                }
-                .foregroundStyle(Color.primary)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
-                .background(Color.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            Text("Pick a colour").walkthroughOptionFont()
+            Text("Pick a color").walkthroughOptionFont()
             HStack(spacing: 8) {
                 ForEach(AppModel.vehicleColorChoices, id: \.self) { name in
                     let on = draft.vehicleColourRaw == name
