@@ -66,3 +66,65 @@ struct WalkthroughControls: View {
         .padding(16)
     }
 }
+
+// MARK: - One look for every option
+
+extension View {
+    /// The one font every walkthrough question, option, slider label and
+    /// switch label shares.
+    func walkthroughOptionFont() -> some View {
+        scaledFont(.callout, weight: .semibold)
+    }
+}
+
+/// The one face of every option button: the same font, weight, height,
+/// padding, corner and colours. Picked is Theme.cta with Theme.onCTA text.
+struct WalkthroughOptionLabel: View {
+    let title: String
+    var systemImage: String?
+    var on = false
+    /// A pop-up menu shows a chevron at its right end.
+    var chevron = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let systemImage { Image(systemName: systemImage) }
+            Text(title).lineLimit(2).multilineTextAlignment(.center)
+            if chevron {
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+            }
+        }
+        .walkthroughOptionFont()
+        .foregroundStyle(on ? Theme.onCTA : Color.primary)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+        .background(
+            on ? Theme.cta : Color.gray.opacity(0.18),
+            in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// A pick-one menu drawn with the option face.
+struct WalkthroughMenuPicker: View {
+    let placeholder: String
+    @Binding var selection: String
+    let options: [String]
+
+    var body: some View {
+        Menu {
+            Button(placeholder) { selection = "" }
+            ForEach(options, id: \.self) { name in
+                Button(name) { selection = name }
+            }
+        } label: {
+            WalkthroughOptionLabel(
+                title: selection.isEmpty ? placeholder : selection, on: !selection.isEmpty,
+                chevron: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+    }
+}

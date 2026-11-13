@@ -52,22 +52,18 @@ struct WalkthroughVehiclePage: View {
         let models = draft.make.isEmpty ? [] : VehicleSpecs.models(make: draft.make)
         return VStack(alignment: .leading, spacing: 12) {
             title("What do you drive?", "You can skip this and add it later in Settings.")
-            Picker(
-                "Make",
+            WalkthroughMenuPicker(
+                placeholder: "Pick a make",
                 selection: Binding(
                     get: { draft.make },
                     set: {
                         draft.make = $0
                         draft.model = ""
-                    })
-            ) {
-                Text("Pick a make").tag("")
-                ForEach(VehicleSpecs.makes, id: \.self) { Text($0).tag($0) }
-            }
-            .pickerStyle(.menu)
+                    }),
+                options: VehicleSpecs.makes)
             if !models.isEmpty {
-                Picker(
-                    "Model",
+                WalkthroughMenuPicker(
+                    placeholder: "Pick a model",
                     selection: Binding(
                         get: { draft.model },
                         set: { name in
@@ -75,12 +71,8 @@ struct WalkthroughVehiclePage: View {
                             if let found = VehicleSpecs.spec(make: draft.make, model: name) {
                                 draft.fuelType = found.fuelType.rawValue
                             }
-                        })
-                ) {
-                    Text("Pick a model").tag("")
-                    ForEach(models) { Text($0.model).tag($0.model) }
-                }
-                .pickerStyle(.menu)
+                        }),
+                    options: models.map(\.model))
             }
         }
     }
@@ -119,7 +111,7 @@ struct WalkthroughVehiclePage: View {
                     } label: {
                         VStack(spacing: 4) {
                             ChosenVehicleMapIcon(shape: shape, colorName: draft.vehicleColourRaw)
-                            Text(shape.title).scaledFont(size: 11, weight: .semibold)
+                            Text(shape.title).walkthroughOptionFont().lineLimit(1).minimumScaleFactor(0.7)
                         }
                         .padding(6)
                         .frame(maxWidth: .infinity)
@@ -159,12 +151,12 @@ struct WalkthroughVehiclePage: View {
         return VStack(alignment: .leading, spacing: 12) {
             title("How tall, and how steep?", "FLOWS keeps you off roads that are too low or too steep.")
             Text("Height: " + FilterLimits.feetAndInches(feet: height))
-                .scaledFont(.callout, weight: .semibold)
+                .walkthroughOptionFont()
             Slider(
                 value: Binding(get: { height }, set: { draft.limits["height"] = $0 }),
                 in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
             Text("Steepest road: \(grade.fixed(1)) degrees")
-                .scaledFont(.callout, weight: .semibold)
+                .walkthroughOptionFont()
             Slider(
                 value: Binding(get: { grade }, set: { draft.limits["grade"] = $0 }),
                 in: 2...15, step: 0.5)
@@ -216,7 +208,7 @@ struct WalkthroughVehiclePage: View {
             ForEach(TripNeedsDefaults.all, id: \.id) { need in
                 let value = draft.tripNeeds[need.id] ?? need.value
                 Text("\(need.label) \(Int(value)) \(need.unit)")
-                    .scaledFont(.callout, weight: .semibold)
+                    .walkthroughOptionFont()
                 Slider(
                     value: Binding(get: { value }, set: { draft.tripNeeds[need.id] = $0 }),
                     in: need.min...need.max, step: 5)

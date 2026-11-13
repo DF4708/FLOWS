@@ -67,10 +67,12 @@ struct WalkthroughPersonalPage: View {
                 Text("A").scaledFont(size: 22, weight: .semibold)
             }
             if textTouched {
-                Button("Match the phone's text size") { textTouched = false }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.blue)
-                    .scaledFont(.caption, weight: .bold)
+                Button {
+                    textTouched = false
+                } label: {
+                    WalkthroughOptionLabel(title: "Match the phone's text size")
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -126,12 +128,9 @@ struct WalkthroughPlacesStep: View {
             Button {
                 rows.append(Row(name: "Favorite", symbolRaw: FavoriteAddress.Symbol.other.rawValue))
             } label: {
-                Label("Add a place", systemImage: "plus.circle.fill")
-                    .scaledFont(size: 14, weight: .bold)
-                    .frame(minHeight: Theme.tapMinimum)
+                WalkthroughOptionLabel(title: "Add a place", systemImage: "plus.circle.fill")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Theme.cta)
         }
         .onAppear { if rows.isEmpty { rows = Self.start(from: draft.favourites) } }
     }
@@ -157,7 +156,7 @@ struct WalkthroughPlacesStep: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: symbol.systemImage).frame(width: 22)
-                Text(row.wrappedValue.name).scaledFont(.callout, weight: .semibold)
+                Text(row.wrappedValue.name).walkthroughOptionFont()
                 Spacer()
                 Button {
                     remove(row.wrappedValue.id)
@@ -177,11 +176,16 @@ struct WalkthroughPlacesStep: View {
                         row.wrappedValue.found = false
                         row.wrappedValue.failed = false
                     }
-                Button(row.wrappedValue.found ? "Saved" : "Find") {
+                Button {
                     find(row.wrappedValue.id)
+                } label: {
+                    WalkthroughOptionLabel(
+                        title: row.wrappedValue.found ? "Saved" : "Find",
+                        on: row.wrappedValue.found
+                    )
+                    .frame(width: 96)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(row.wrappedValue.found ? Theme.riskGreen : Theme.cta)
+                .buttonStyle(.plain)
                 .disabled(
                     searching != nil || row.wrappedValue.found
                         || row.wrappedValue.address.trimmingCharacters(in: .whitespaces).isEmpty)

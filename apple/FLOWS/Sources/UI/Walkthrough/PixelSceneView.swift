@@ -8,9 +8,12 @@
 
 import SwiftUI
 
-/// Draws a `PixelScene` as crisp blocks: a whole-number scale, no smoothing,
-/// twelve frames a second over a five second loop. With Reduce Motion on it
-/// draws one still picture (a quarter of the way round) and stops.
+/// Draws a `PixelScene` over the whole of the space it is given, twelve
+/// frames a second over a five second loop. The picture is drawn three times
+/// finer than its grid (`PixelFrame.fine`), scaled up until it covers the
+/// space with no bars (never stretched: the longer side is cropped) and
+/// centred on its middle. With Reduce Motion on it draws one still picture (a
+/// quarter of the way round) and stops.
 struct PixelSceneView: View {
     let scene: any PixelScene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,27 +29,41 @@ struct PixelSceneView: View {
     }
 
     private func canvas(phase: Double) -> some View {
-        let frame = scene.draw(phase)
+        let fine = scene.draw(phase).fine()
         return Canvas { gc, size in
-            let fit = min(size.width / CGFloat(PixelFrame.width), size.height / CGFloat(PixelFrame.height))
-            let scale = max(1, fit.rounded(.down))
-            let w = CGFloat(PixelFrame.width) * scale
-            let h = CGFloat(PixelFrame.height) * scale
-            let ox = ((size.width - w) / 2).rounded(.down)
-            let oy = ((size.height - h) / 2).rounded(.down)
-            for run in frame.runs {
-                let rect = CGRect(
-                    x: ox + CGFloat(run.x) * scale, y: oy + CGFloat(run.y) * scale,
-                    width: CGFloat(run.w) * scale, height: CGFloat(run.h) * scale)
-                gc.fill(Path(rect), with: .color(Self.color(run.rgb)))
+            guard fine.width > 0, fine.height > 0, size.width > 0, size.height > 0 else { return }
+            let w = CGFloat(fine.width)
+            let h = CGFloat(fine.height)
+            // Cover: the larger of the two fits, so no edge of the space is bare.
+            let scale = max(size.width / w, size.height / h)
+            let originX = (size.width - w * scale) / 2
+            let originY = (size.height - h * scale) / 2
+            // One path per colour; each row's same-colour stretch is one
+            // rectangle. A hair of overlap keeps seams from showing.
+            var paths: [UInt32: Path] = [:]
+            for y in 0..<fine.height {
+                var x = 0
+                while x < fine.width {
+                    let colour = fine.pixels[y * fine.width + x]
+                    var end = x + 1
+                    while end < fine.width, fine.pixels[y * fine.width + end] == colour { end += 1 }
+                    paths[colour, default: Path()].addRect(
+                        CGRect(
+                            x: originX + CGFloat(x) * scale, y: originY + CGFloat(y) * scale,
+                            width: CGFloat(end - x) * scale + 0.5, height: scale + 0.5))
+                    x = end
+                }
+            }
+            for (colour, path) in paths {
+                gc.fill(
+                    path,
+                    with: .color(
+                        Color(
+                            red: Double((colour >> 16) & 0xFF) / 255,
+                            green: Double((colour >> 8) & 0xFF) / 255,
+                            blue: Double(colour & 0xFF) / 255)))
             }
         }
         .accessibilityHidden(true)
-    }
-
-    private static func color(_ rgb: UInt32) -> Color {
-        Color(
-            red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
-            blue: Double(rgb & 0xFF) / 255)
     }
 }

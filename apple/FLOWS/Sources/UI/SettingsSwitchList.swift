@@ -46,11 +46,17 @@ struct SettingsSwitchRow: Identifiable {
 struct SettingsSwitchList: View {
     let trucker: Bool
     let binding: (SettingsSwitchRow) -> Binding<Bool>
+    /// The walkthrough draws every label in its one option font.
+    var uniformFont = false
 
     var body: some View {
         ForEach(SettingsSwitchRow.all) { row in
             Toggle(isOn: binding(row)) {
-                Text(row.title(trucker)).scaledFont(.caption)
+                if uniformFont {
+                    Text(row.title(trucker)).walkthroughOptionFont()
+                } else {
+                    Text(row.title(trucker)).scaledFont(.caption)
+                }
             }
         }
     }

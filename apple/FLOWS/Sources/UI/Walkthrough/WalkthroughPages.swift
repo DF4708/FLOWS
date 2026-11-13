@@ -21,13 +21,7 @@ struct WalkthroughChoice<Value: Hashable>: View {
                 Button {
                     selection = option.value
                 } label: {
-                    Text(option.title)
-                        .scaledFont(size: 14, weight: .bold)
-                        .foregroundStyle(on ? Theme.onCTA : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
-                        .background(
-                            on ? Theme.cta : Color.gray.opacity(0.18),
-                            in: RoundedRectangle(cornerRadius: 10))
+                    WalkthroughOptionLabel(title: option.title, on: on)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -125,10 +119,12 @@ struct WalkthroughSettingsPage: View {
             question("Do you agree to the terms?")
             WalkthroughChoice(
                 options: [(true, "Yes"), (false, "No")], selection: termsChoice)
-            Button("Read the terms") { showTerms = true }
-                .buttonStyle(.plain)
-                .foregroundStyle(.blue)
-                .scaledFont(.caption, weight: .bold)
+            Button {
+                showTerms = true
+            } label: {
+                WalkthroughOptionLabel(title: "Read the terms")
+            }
+            .buttonStyle(.plain)
             if draft.terms == false {
                 Text("FLOWS needs a Yes here to start.")
                     .scaledFont(.caption)
@@ -151,17 +147,20 @@ struct WalkthroughSettingsPage: View {
                 connectBox(service)
             }
             question("Warnings and checks")
-            SettingsSwitchList(trucker: draft.truckerMode) { row in
-                Binding(
-                    get: { draft.switches[row.key] ?? true },
-                    set: { draft.switches[row.key] = $0 })
-            }
+            SettingsSwitchList(
+                trucker: draft.truckerMode,
+                binding: { row in
+                    Binding(
+                        get: { draft.switches[row.key] ?? true },
+                        set: { draft.switches[row.key] = $0 })
+                },
+                uniformFont: true)
         }
         .sheet(isPresented: $showTerms) { WalkthroughTermsView() }
     }
 
     private func question(_ text: String) -> some View {
-        Text(text).scaledFont(.callout, weight: .semibold)
+        Text(text).walkthroughOptionFont()
     }
 
     private func connectBox(_ service: LinkService) -> some View {

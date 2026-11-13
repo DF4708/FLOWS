@@ -108,6 +108,55 @@ struct PixelFrame: Equatable, Sendable {
         return out
     }
 
+    /// The picture drawn finer: every pixel becomes a 3 by 3 block, and the
+    /// stair-steps on curves and slants are rounded off (the Scale3x rule), so
+    /// the same art shows in pixels a third the size. Colours are unchanged;
+    /// pixels with nothing drawn come out black.
+    func fine() -> (pixels: [UInt32], width: Int, height: Int) {
+        let w = Self.width
+        let h = Self.height
+        let src = raster()
+        let k = Self.fineFactor
+        let outW = w * k
+        var out = [UInt32](repeating: 0xFF00_0000, count: outW * h * k)
+        func at(_ x: Int, _ y: Int) -> UInt32 {
+            src[min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)]
+        }
+        for y in 0..<h {
+            for x in 0..<w {
+                let b = at(x, y - 1)
+                let d = at(x - 1, y)
+                let e = at(x, y)
+                let f = at(x + 1, y)
+                let hh = at(x, y + 1)
+                var cells = [UInt32](repeating: e, count: 9)
+                if b != hh, d != f {
+                    let a = at(x - 1, y - 1)
+                    let c = at(x + 1, y - 1)
+                    let g = at(x - 1, y + 1)
+                    let i = at(x + 1, y + 1)
+                    if d == b { cells[0] = d }
+                    if (d == b && e != c) || (b == f && e != a) { cells[1] = b }
+                    if b == f { cells[2] = f }
+                    if (d == b && e != g) || (d == hh && e != a) { cells[3] = d }
+                    if (b == f && e != i) || (hh == f && e != c) { cells[5] = f }
+                    if d == hh { cells[6] = d }
+                    if (d == hh && e != i) || (hh == f && e != g) { cells[7] = hh }
+                    if hh == f { cells[8] = f }
+                }
+                for cy in 0..<k {
+                    for cx in 0..<k {
+                        out[(y * k + cy) * outW + x * k + cx] = cells[cy * k + cx]
+                    }
+                }
+            }
+        }
+        return (out, outW, h * k)
+    }
+
+    /// How many times finer `fine()` is than the drawing grid.
+    static let fineFactor = 3
+
     /// The distinct colours in the picture.
     var colorsUsed: Set<UInt32> {
         Set(runs.map(\.rgb))

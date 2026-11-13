@@ -38,18 +38,16 @@ struct WalkthroughView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let sceneHeight = min(geometry.size.width * 9 / 16, geometry.size.height * 0.36)
+        GeometryReader { _ in
             ZStack {
-                Color.black.ignoresSafeArea()
+                // The picture covers the whole window, whatever its size.
+                PixelSceneView(scene: scene)
+                    .ignoresSafeArea()
                 VStack(spacing: 0) {
-                    PixelSceneView(scene: scene)
-                        .frame(height: sceneHeight)
-                        .clipped()
+                    Spacer(minLength: 0)
                     card
                         .padding(.bottom, 4)
                 }
-                .ignoresSafeArea(edges: .top)
                 WalkthroughControls(
                     isFirst: state.isFirstStep, isLast: state.isLastStep,
                     canAdvance: state.canAdvance,
