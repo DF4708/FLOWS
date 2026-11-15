@@ -75,6 +75,9 @@ import SwiftUI
         @Published var size: CGSize?
         var frames: [String: CGRect] = [:]
         var frameStamp = 0
+        /// Each window box as it really drew (the anchor reports can stay on
+        /// the frame from before a resize).
+        var drawn: [String: CGRect] = [:]
     }
 
     /// The state changes the driving HUD can make that live in its own
@@ -113,7 +116,9 @@ import SwiftUI
         static func violations(
             registry: WindowRegistry, model: AppModel, size: CGSize
         ) -> [String] {
-            let frames = SweepState.shared.frames
+            // Each region as it really drew: the anchor reports can stay on a
+            // frame, or a region, from before the last change.
+            let frames = SweepState.shared.drawn
             var found: [String] = []
             let bounds = CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1)
             for (id, rect) in frames.sorted(by: { $0.key < $1.key })
@@ -151,31 +156,46 @@ import SwiftUI
                 && (model.routeFilters.contains(.lowBridges)
                     || model.routeFilters.contains(.mountainGrades)
                     || model.routeFilters.contains(.bridgeWeight))
-            if limitsOn,
+            // While Settings is open every other right-side window and icon is
+            // hidden until it closes (owner), so the rule waits for that.
+            if limitsOn, !model.showSettings,
                 frames["window.vehicleLimits"] == nil, frames["icon.tucked.sliders"] == nil,
                 frames["icon.noroom.vehicleLimits"] == nil
             {
-                found.append("vehicle limits has neither its window nor its icon")
+                let seen = frames.keys.sorted().joined(separator: " ")
+                found.append("vehicle limits has neither its window nor its icon (on screen: \(seen))")
             }
             // The slender trip pill never collapses to its icon while there is room.
             if model.mode == .choosing, size.height >= 600,
                 !model.collapsedPanels.contains("summary"),
                 frames["icon.noroom.tripPill"] != nil
             {
-                found.append("trip pill collapsed to its icon with room to spare")
+                let seen = frames.sorted { $0.key < $1.key }.map { "\($0.key) \(describe($0.value))" }.joined(separator: ", ")
+                found.append("trip pill collapsed to its icon with room to spare (in \(describe(size)): \(seen))")
             }
-            // Every X is as big as a round icon.
-            let circle = GoldenScale(size: size).iconCircle
-            for (id, button) in registry.closeButtonSizes.sorted(by: { $0.key < $1.key })
-            where abs(button.width - circle) > 1 || abs(button.height - circle) > 1 {
-                found.append("close button \(id) is \(describe(button)), icons are \(Int(circle))")
+            // Every X is one size (owner: one X size app-wide, the size of the
+            // travel buttons), and square.
+            let closes = registry.closeButtonSizes.sorted(by: { $0.key < $1.key })
+            if let first = closes.first {
+                for (id, button) in closes
+                where abs(button.width - first.value.width) > 1 || abs(button.height - button.width) > 1 {
+                    found.append(
+                        "close button \(id) is \(describe(button)), \(first.key) is \(describe(first.value))")
+                }
             }
             // The icons of one column are evenly spaced.
             let icons = frames.filter { $0.key.hasPrefix("icon.") }.map(\.value)
             for column in Dictionary(grouping: icons, by: { Int($0.minX.rounded()) }).values
             where column.count >= 3 {
                 let ordered = column.sorted { $0.minY < $1.minY }
-                let gaps = zip(ordered, ordered.dropFirst()).map { $1.minY - $0.maxY }
+                // An open window stands where its icon would be (owner: fixed
+                // order), so a gap that holds a window is not an icon gap.
+                let windows = frames.filter { $0.key.hasPrefix("window.") && $0.value.height > 0 }.map(\.value)
+                let gaps = zip(ordered, ordered.dropFirst())
+                    .filter { above, below in
+                        !windows.contains { $0.midY > above.maxY && $0.midY < below.minY }
+                    }
+                    .map { $1.minY - $0.maxY }
                 if let low = gaps.min(), let high = gaps.max(), high - low > 1 {
                     found.append("icon gaps differ \(gaps.map { Int($0) })")
                 }
@@ -203,7 +223,7 @@ import SwiftUI
             var shown = false
             while start.duration(to: .now) < .seconds(3) {
                 try? await Task.sleep(for: .milliseconds(8))
-                if let rect = SweepState.shared.frames["window.cards"],
+                if let rect = SweepState.shared.drawn["window.cards"],
                     rect.width > 0, rect.height > 0
                 {
                     shown = true
@@ -259,6 +279,21 @@ import SwiftUI
 
         private func settle(_ ticks: Int) async {
             try? await Task.sleep(for: .milliseconds(17 * ticks))
+            // Then until no frame has moved for 12 ticks (3 s at most): on a
+            // busy machine a measure-and-place round can outlast the wait.
+            var stamp = SweepState.shared.frameStamp
+            var quiet = 0
+            var waited = 0
+            while quiet < 12, waited < 180 {
+                try? await Task.sleep(for: .milliseconds(17))
+                waited += 1
+                if SweepState.shared.frameStamp == stamp {
+                    quiet += 1
+                } else {
+                    stamp = SweepState.shared.frameStamp
+                    quiet = 0
+                }
+            }
         }
 
         private func check(_ after: String) {
@@ -325,9 +360,7 @@ import SwiftUI
                     })
             } else {
                 for id in ["radio", "music", "shelter", "close"] {
-                    if let action = SweepActions.shared.table["menu.\(id)"] {
-                        list.append(Step(name: "menu.\(id)", run: action))
-                    }
+                    list.append(Step(name: "menu.\(id)") { SweepActions.shared.table["menu.\(id)"]?() })
                 }
             }
             return list
@@ -355,7 +388,8 @@ import SwiftUI
             for _ in 0..<config.count {
                 let step = list[random.below(list.count)]
                 step.run()
-                await settle(10)
+                // Window moves animate for 0.2 s; read the frames after they end.
+                await settle(18)
                 check(step.name)
             }
             if config.state == .driving { await timeMenus() }
@@ -374,15 +408,36 @@ import SwiftUI
         /// 20 opens of each driving menu; the slowest is reported against
         /// the 500 ms budget (a simulator time is a stand-in).
         private func timeMenus() async {
-            guard let close = SweepActions.shared.table["menu.close"] else { return }
+            let table = { (name: String) in SweepActions.shared.table["menu.\(name)"]?() }
+            // A sweep that cannot reach the menus has not timed them.
+            guard SweepActions.shared.table["menu.close"] != nil else {
+                failures += 1
+                report("VIOLATION the driving menus did not register, so none was timed")
+                return
+            }
+            // Settings hides every other right-side window while it is open
+            // (owner), so the menus are timed with it closed.
+            #if os(macOS)
+                model.showSettings = false
+            #endif
+            await settle(18)
             for id in ["radio", "music", "shelter"] {
-                guard let open = SweepActions.shared.table["menu.\(id)"] else { continue }
+                guard SweepActions.shared.table["menu.\(id)"] != nil else {
+                    failures += 1
+                    report("VIOLATION menu \(id) did not register, so it was not timed")
+                    continue
+                }
                 var slowest = 0
-                for _ in 0..<20 {
-                    close()
+                for round in 0..<20 {
+                    table("close")
                     await settle(6)
-                    let ms = await MenuProbe.open(id, registry: registry, run: open)
+                    let ms = await MenuProbe.open(id, registry: registry) { table(id) }
                     slowest = max(slowest, ms)
+                    if ms > 500 {
+                        let open = registry.open.map(\.rawValue).joined(separator: " ")
+                        let tucked = registry.result.collapsed.map(\.rawValue).joined(separator: " ")
+                        report("SLOW \(id) round \(round) \(ms) ms, open: \(open), as icons: \(tucked)")
+                    }
                     check("open.\(id)")
                 }
                 worstOpen = max(worstOpen, slowest)
@@ -391,7 +446,7 @@ import SwiftUI
                     report("VIOLATION menu \(id) opened in \(slowest) ms, budget 500")
                 }
             }
-            close()
+            table("close")
         }
     }
 
@@ -419,11 +474,13 @@ import SwiftUI
             task { SweepDriver.start(model: model, registry: registry, stage: stage) }
         }
 
-        /// Registers a screen's own state changes for the sweep driver.
+        /// Registers a screen's own state changes for the sweep driver. It
+        /// registers on every body pass, so the table always holds the
+        /// actions of the copy that is on screen (an onAppear registration
+        /// could be left holding those of a copy that had gone).
         func sweepActions(_ actions: [String: () -> Void]) -> some View {
-            onAppear {
-                for (name, action) in actions { SweepActions.shared.table[name] = action }
-            }
+            for (name, action) in actions { SweepActions.shared.table[name] = action }
+            return self
         }
     }
 

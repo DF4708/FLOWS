@@ -467,6 +467,16 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(refuelCheckInsEnabled, forKey: "flows.refuelCheckIns") }
     }
 
+    /// False only while the debug demo trip feeds its own fixes: a made-up
+    /// drive must not teach the driver's habits, trail or choices.
+    var realDrive: Bool {
+        #if FLOWS_SWEEP
+            return !location.scripted
+        #else
+            return true
+        #endif
+    }
+
     /// DEMO: inject a synthetic AMBER red alert (with vehicle + child
     /// entities and a reach circle) so the card and map symbol can be seen
     /// without a live emergency. Auto-clears with the X press, like a real one.
@@ -1751,6 +1761,9 @@ final class AppModel: ObservableObject {
         let item: MKMapItem
         /// Miles along the road where the stop lies, for ordering.
         let milesAlong: Double
+        /// A fuel station picked from the Fuel stations list: it counts in
+        /// the fuel plan.
+        var isFuel = false
         var name: String { item.name ?? "Stop" }
         static func == (a: PlannedStop, b: PlannedStop) -> Bool { a.id == b.id }
     }
@@ -3147,7 +3160,7 @@ final class AppModel: ObservableObject {
                 defer { self.lastHabitFix = fix }
                 // Breadcrumbs record in EVERY mode — the offline way-back
                 // trail must exist before you realize you need it.
-                self.breadcrumbs.record(fix.coordinate)
+                if self.realDrive { self.breadcrumbs.record(fix.coordinate) }
                 // Speed history feeds the crash decision — kept in every
                 // mode so an impact right at GO still has "before" speed.
                 self.recordSpeed(fix)
@@ -3172,7 +3185,7 @@ final class AppModel: ObservableObject {
                 // A walk teaches nothing about the vehicle: it burned no fuel,
                 // and its pace dragged the speed and idle shape (and so the
                 // next drive's range and fuel stops) toward walking.
-                if self.navigation.route?.isWalk != true {
+                if self.navigation.route?.isWalk != true, self.realDrive {
                     self.vehicle.recordFix(
                         speedMps: max(fix.speed, 0),
                         deltaMeters: min(delta, 500))  // GPS jump guard
@@ -3416,6 +3429,15 @@ final class AppModel: ObservableObject {
     }
     /// Fuel stops the driver added to this trip, as mile marks on the route.
     var fuelStops: [FuelStop] = []
+    /// The road whose fuel plan is drawn while planning (Trip Options with
+    /// Fuel stations open); nil draws none before the drive.
+    var fuelPlanRouteID: UUID?
+    /// Miles from the end of a road to its nearest fuel station, set when the
+    /// Fuel stations list for that road is ready.
+    var fuelMilesPastEnd: (routeID: UUID, miles: Double)?
+    /// The roads the last stop change put on the screen, so Trip Options can
+    /// stay open on the new road instead of closing.
+    var stopReplanRouteIDs: Set<UUID> = []
     /// Where the question was last put: one question a station visit (the
     /// arrival at an added gas stop asks, and the stop that follows there
     /// must not ask again).
@@ -5441,7 +5463,7 @@ final class AppModel: ObservableObject {
         // This method used to clear `routeChoices` on the next line and keep
         // nothing — the comparison set, and with it the ability to learn any
         // time-versus-risk exchange rate, was thrown away every trip.
-        if routeChoices.count > 1 {
+        if routeChoices.count > 1, realDrive {
             let fastest = FastestRoute.eta(routeChoices.map(\.eta)) ?? route.eta
             ChoiceLogStore.shared.record(
                 kind: "route",
@@ -7750,7 +7772,7 @@ final class AppModel: ObservableObject {
     /// → yes): a stop on the trip being driven, the first stop of the route
     /// being chosen (GO drives there first), or — with no trip yet — the
     /// destination to plan to. Says what happened, in plain words.
-    func addToTrip(_ item: MKMapItem) async -> String {
+    func addToTrip(_ item: MKMapItem, fuel: Bool = false) async -> String {
         let name = item.name ?? "That place"
         switch mode {
         case .navigating:
@@ -7758,7 +7780,7 @@ final class AppModel: ObservableObject {
                 ? "\(name) added — the route now stops there first."
                 : "Couldn't add \(name) to the route from here."
         case .choosing:
-            return await addPlannedStop(item)
+            return await addPlannedStop(item, fuel: fuel)
         case .planning:
             plannerDestination = name
             plannerDestinationPick = PlannerPick(
@@ -7778,7 +7800,7 @@ final class AppModel: ObservableObject {
     /// among the stops already added, the roads are planned again through
     /// all of them, and the routes shown are replaced by the result. Says
     /// what happened in plain words; nothing changes when no road fits.
-    private func addPlannedStop(_ item: MKMapItem) async -> String {
+    private func addPlannedStop(_ item: MKMapItem, fuel: Bool = false) async -> String {
         let name = item.name ?? "That place"
         guard plannedStops.count < RouteService.maxPlannedStops else {
             return "FLOWS plans up to \(RouteService.maxPlannedStops) stops. Remove one first."
@@ -7790,7 +7812,7 @@ final class AppModel: ObservableObject {
             ?? .infinity
         var next = plannedStops
         next.insert(
-            PlannedStop(item: item, milesAlong: miles),
+            PlannedStop(item: item, milesAlong: miles, isFuel: fuel),
             at: StopOrder.insertIndex(existing: next.map(\.milesAlong), miles: miles))
         switch await replanThroughStops(next, base: base) {
         case .added:
@@ -7850,6 +7872,7 @@ final class AppModel: ObservableObject {
         present(routes: routes)  // clears the stops; they are put back below
         guard mode == .choosing else { return .notReady }
         activeTransitModes = chosenMode
+        stopReplanRouteIDs = Set(routeChoices.map(\.id))
         plannedStops = stops
         stopBaseRoute = stops.isEmpty ? nil : base
         return .added

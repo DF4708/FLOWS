@@ -83,7 +83,7 @@ impl Picks {
 type Still = (u32, u32, Picks, Vec<u32>, i32);
 
 thread_local! {
-    /// The last still layer, so the six frames a second only draw what moves.
+    /// The last still layer, so each frame only draws what moves.
     static STILL: RefCell<Option<Still>> = const { RefCell::new(None) };
 }
 

@@ -240,11 +240,13 @@ fn no_scene_is_covered_in_a_fifty_percent_checker() {
 use flows_core::pixel_art::{render_frame, FRAMES};
 
 #[test]
-fn a_loop_is_thirty_frames_and_closes_for_every_scene() {
-    assert_eq!(FRAMES, 30);
+fn a_loop_is_five_seconds_at_24_frames_and_closes_for_every_scene() {
+    // Owner, 2026-11-13: the scenes run at 24 frames a second (was 6), still a
+    // 5 second loop.
+    assert_eq!(FRAMES, 120);
     let p = picks(0, -1, 0, 0);
     for s in SCENES {
-        for f in [0, 7, 15, 29] {
+        for f in [0, 7, 60, 119] {
             assert_eq!(render_frame(s, 3, &p, f), render_frame(s, 3, &p, f + FRAMES), "scene {s} frame {f}");
         }
         assert_eq!(render(s, 3, &p), render_frame(s, 3, &p, 0));
@@ -252,10 +254,10 @@ fn a_loop_is_thirty_frames_and_closes_for_every_scene() {
 }
 
 #[test]
-fn every_scene_moves_between_frame_0_and_frame_15() {
+fn every_scene_moves_between_the_start_and_the_middle_of_the_loop() {
     let p = picks(0, -1, 0, 0);
     for s in SCENES {
-        let d = differing(&render_frame(s, 3, &p, 0)[..N], &render_frame(s, 3, &p, 15)[..N]);
+        let d = differing(&render_frame(s, 3, &p, 0)[..N], &render_frame(s, 3, &p, FRAMES / 2)[..N]);
         assert!(d > 200, "scene {s}: only {d} pixels move");
     }
 }
@@ -297,13 +299,13 @@ fn the_cliff_road_lines_are_white() {
 }
 
 /// `PIXEL_DUMP=<dir> cargo test --test pixel_art -- --include-ignored` also
-/// writes frames 0 and 15 of every scene (three times the size).
+/// writes four frames of every scene (three times the size).
 #[test]
 #[ignore = "writes pictures for a look; needs PIXEL_DUMP"]
 fn dump_loop_frames_for_a_look() {
     let Ok(dir) = std::env::var("PIXEL_DUMP") else { return };
     for (name, s) in [("cliff", CLIFF_ROAD), ("beach", BEACH), ("garage", GARAGE), ("cottage", COTTAGE)] {
-        for f in [0u32, 10, 15, 20] {
+        for f in [0u32, 40, 60, 80] {
             let out = render_frame(s, 1, &picks(-1, -1, -1, 0), f);
             std::fs::write(format!("{dir}/{name}_f{f}.png"), png(&out[..N])).unwrap();
         }

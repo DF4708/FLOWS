@@ -117,3 +117,16 @@ pub fn crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64]) ->
     }
     -1
 }
+
+/// Miles from the end of the trip to the nearest fuel station. `stations`
+/// is `(miles along, miles off the road)` pairs; a pair that is not a number
+/// is skipped. No stations gives 0: nothing is guessed.
+#[must_use]
+pub fn miles_past_end(trip_miles: f64, stations: &[f64]) -> f64 {
+    stations
+        .chunks_exact(2)
+        .filter(|s| s[0].is_finite() && s[1].is_finite())
+        .map(|s| (trip_miles - s[0]).max(0.0) + s[1].max(0.0))
+        .fold(None, |best: Option<f64>, d| Some(best.map_or(d, |b| b.min(d))))
+        .unwrap_or(0.0)
+}

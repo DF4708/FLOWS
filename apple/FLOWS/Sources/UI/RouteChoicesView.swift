@@ -2133,33 +2133,30 @@ struct RouteChoicesView: View {
             // of its own, so laying it out twice to measure is safe.
             if stage.stage == .routes {
                 // Routes and Plan trip stacked to one travel button's height, left
-                // of the travel buttons, the printer and the X: one row.
+                // of the travel buttons, and the X: one row (the printer is on Trip Options only).
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         travelRows
                         modeToggles
                         Spacer(minLength: 0)
-                        PrinterMenuButton()
                         tuckButton
                     }
-                    // Too narrow for one row: the travel buttons, the printer and the
+                    // Too narrow for one row: the travel buttons and the
                     // X share the second row, under Routes and Plan trip.
                     VStack(alignment: .leading, spacing: 6) {
                         travelRows
                         HStack(spacing: 8) {
                             modeToggles
                             Spacer(minLength: 0)
-                            PrinterMenuButton()
                             tuckButton
                         }
                     }
-                    // Narrower still (settings open): the printer and X stay up
+                    // Narrower still (settings open): the X stays up
                     // on the Routes row and the toggles take their own row.
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             travelRows
                             Spacer(minLength: 0)
-                            PrinterMenuButton()
                             tuckButton
                         }
                         HStack(spacing: 8) { modeToggles }

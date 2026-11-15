@@ -517,6 +517,10 @@ public func flows_fuel_crossed(_ prev_mile: Double, _ cur_mile: Double, _ marks:
     _flowsLend(marks) { (marks: UnsafeBufferPointer<Double>) -> Int64 in _flowsLend(handled) { (handled: UnsafeBufferPointer<Double>) -> Int64 in flows_fuel_crossed(prev_mile, cur_mile, marks, handled) } }
 }
 
+public func flows_fuel_past_end(_ trip_miles: Double, _ stations: Span<Double>) -> Double {
+    _flowsLend(stations) { (stations: UnsafeBufferPointer<Double>) -> Double in flows_fuel_past_end(trip_miles, stations) }
+}
+
 public func flows_traffic_clear_minutes(_ delays: Span<Double>) -> Double {
     _flowsLend(delays) { (delays: UnsafeBufferPointer<Double>) -> Double in flows_traffic_clear_minutes(delays) }
 }

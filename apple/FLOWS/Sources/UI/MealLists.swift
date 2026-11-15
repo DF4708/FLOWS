@@ -59,14 +59,14 @@ struct MealListsView: View {
                 list = await PlacesAlongRoute.list(
                     .food, route: route, refresh: refresh > 0, spread: false)
             } else {
-                FoodSearchStars.shared.places = []
+                FoodSearchStars.shared.clear(.food)
                 let found = await PlacesAlongRoute.search(search, route: route)
                 list = found
                 updateStars()
             }
         }
         .onChange(of: stage.ovals) { _, _ in updateStars() }
-        .onDisappear { if !search.isEmpty { FoodSearchStars.shared.places = [] } }
+        .onDisappear { FoodSearchStars.shared.clear(.food) }
     }
 
     /// The map's green stars: only the places inside a meal oval, the same
@@ -74,7 +74,8 @@ struct MealListsView: View {
     private func updateStars() {
         guard !search.isEmpty, case .ready(let places)? = list else { return }
         let inside = Self.meals.flatMap { Self.rows(places, meal: $0.meal, ovals: stage.ovals) }
-        FoodSearchStars.shared.places = places.filter { p in inside.contains { $0.id == p.id } }
+        FoodSearchStars.shared.show(
+            places.filter { p in inside.contains { $0.id == p.id } }, kind: .food)
     }
 
     @ViewBuilder
@@ -145,10 +146,34 @@ struct MealOvalsLayer: MapContent {
 
     var body: some MapContent {
         ForEach(Array(ovals.enumerated()), id: \.offset) { _, oval in
+            // A light fill: the road's own colour still reads inside it.
             MapPolygon(coordinates: Self.outline(oval))
-                .foregroundStyle(Color.black.opacity(0.25))
+                .foregroundStyle(Color.black.opacity(0.12))
                 .stroke(Color.black, lineWidth: 2)
+            // "Dinner 5:30 to 7:30": which meal the oval is, and when. It sits
+            // beside the road, so the stars on the road stay clear of it.
+            Annotation("", coordinate: oval.centre, anchor: .trailing) {
+                Text(Self.label(oval))
+                    .scaledFont(size: 11, weight: .heavy)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.black.opacity(0.82))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                    .padding(.trailing, 16)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(oval.cardText)
+            }
         }
+    }
+
+    static func label(_ oval: MealOval) -> String {
+        let name: String
+        switch oval.meal {
+        case .breakfast: name = "Breakfast"
+        case .lunch: name = "Lunch"
+        case .dinner: name = "Dinner"
+        }
+        return "\(name) \(MealOval.clockText(oval.fromClockSeconds)) to \(MealOval.clockText(oval.toClockSeconds))"
     }
 
     /// The meal area as map points: a band `widthMeters` wide that follows

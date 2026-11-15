@@ -7,11 +7,12 @@
 // -----------------------------------------------------------------------------
 
 import CoreGraphics
+import CoreImage
 import SwiftUI
 
 /// Draws a `PixelScenes` picture over the whole of the space it is given:
 /// aspect fill (never squeezed; the longer side is cropped), every pixel a
-/// hard square (rectangles, no smoothing). The crop keeps the car's bottom row
+/// hard square (one image, no smoothing). The crop keeps the car's bottom row
 /// above whatever covers the window's bottom (`clearBottom`). With no picture
 /// it shows a plain dark fill.
 struct PixelSceneView: View {
@@ -27,42 +28,41 @@ struct PixelSceneView: View {
             let frame = Self.frame(
                 size: size, carBottomRow: picture.carBottomRow, clearBottom: clearBottom)
             guard frame.width > 0 else { return }
-            let scale = frame.width / CGFloat(PixelScenes.width)
-            // One path per colour, built from each row's runs; a hair of
-            // overlap keeps seams from showing.
-            var paths: [UInt32: Path] = [:]
-            for row in 0..<PixelScenes.height {
-                let base = row * PixelScenes.width
-                var start = 0
-                while start < PixelScenes.width {
-                    let colour = picture.pixels[base + start]
-                    var end = start + 1
-                    while end < PixelScenes.width, picture.pixels[base + end] == colour { end += 1 }
-                    let rect = CGRect(
-                        x: frame.minX + CGFloat(start) * scale,
-                        y: frame.minY + CGFloat(row) * scale,
-                        width: CGFloat(end - start) * scale + 0.5, height: scale + 0.5)
-                    if rect.maxY >= 0, rect.minY <= size.height {
-                        paths[colour, default: Path()].addRect(rect)
-                    }
-                    start = end
-                }
-            }
-            for (colour, path) in paths {
-                gc.fill(path, with: .color(Self.colour(colour)))
-            }
+            // The whole picture as one image, its pixels left hard (no smoothing).
+            guard let image = Self.image(picture.pixels) else { return }
+            gc.draw(
+                gc.resolve(Image(decorative: image, scale: 1).interpolation(.none)), in: frame)
         }
         .accessibilityHidden(true)
     }
 
     private static let darkFill = Color(red: 0.07, green: 0.08, blue: 0.10)
 
-    private static func colour(_ argb: UInt32) -> Color {
-        Color(
-            red: Double((argb >> 16) & 0xFF) / 255,
-            green: Double((argb >> 8) & 0xFF) / 255,
-            blue: Double(argb & 0xFF) / 255)
+    /// The picture as an image: the words are laid out as bytes (blue, green,
+    /// red, then the unused top byte), which is how a little-endian 32-bit
+    /// picture with the alpha skipped reads them.
+    static func image(_ pixels: [UInt32]) -> CGImage? {
+        let wide = PixelScenes.width
+        let tall = PixelScenes.height
+        guard pixels.count == wide * tall else { return nil }
+        var bytes = Data(count: pixels.count * 4)
+        var out = bytes.mutableSpan
+        for (i, word) in pixels.enumerated() {
+            out[i * 4] = UInt8(truncatingIfNeeded: word)
+            out[i * 4 + 1] = UInt8(truncatingIfNeeded: word >> 8)
+            out[i * 4 + 2] = UInt8(truncatingIfNeeded: word >> 16)
+            out[i * 4 + 3] = 0xFF
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let size = CGSize(width: wide, height: tall)
+        let picture = CIImage(
+            bitmapData: bytes, bytesPerRow: wide * 4, size: size, format: .BGRA8, colorSpace: space)
+        return painter.createCGImage(
+            picture, from: CGRect(origin: .zero, size: size), format: .BGRA8, colorSpace: space)
     }
+
+    /// Turns the bytes into an image; made once.
+    private static let painter = CIContext(options: [.cacheIntermediates: false])
 
     /// Most the picture may grow past cover scale to clear the card; past it
     /// the tyres may touch the card rather than zoom into blur.

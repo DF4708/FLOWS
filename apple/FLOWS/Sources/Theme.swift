@@ -483,6 +483,20 @@ extension View {
     /// are registered too.
     func chromeRegion(_ id: String) -> some View {
         anchorPreference(key: ChromeFramesKey.self, value: .bounds) { [id: $0] }
+            #if FLOWS_SWEEP
+                // The screen sweep reads each region as it really drew: an
+                // anchor can stay on the frame from before a resize.
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("chrome"))
+                } action: {
+                    SweepState.shared.drawn[id] = $0
+                    SweepState.shared.frameStamp &+= 1
+                }
+                .onDisappear {
+                    SweepState.shared.drawn[id] = nil
+                    SweepState.shared.frameStamp &+= 1
+                }
+            #endif
     }
 }
 

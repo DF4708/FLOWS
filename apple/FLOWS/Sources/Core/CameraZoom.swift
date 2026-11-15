@@ -194,3 +194,89 @@ enum CameraZoom {
         return walkingAltitude + (cruiseAltitude - walkingAltitude) * t
     }
 }
+
+extension CameraZoom {
+    /// The map rect to show so `rect` lands inside `free`, the part of the
+    /// window no window covers, with a little air around it.
+    ///
+    /// The map runs under every window, so the camera is given the rect the
+    /// WHOLE window shows: scaled so the trip fits the free part, and moved
+    /// so the trip's middle sits at the free part's middle.
+    static func rectShowing(
+        _ rect: MKMapRect, inside free: CGRect, of window: CGSize, air: Double = 0.1
+    ) -> MKMapRect {
+        let padded = rect.insetBy(dx: -rect.width * 0.2, dy: -rect.height * 0.2)
+        guard window.width > 0, window.height > 0,
+            free.width >= window.width * 0.2, free.height >= window.height * 0.2,
+            air >= 0, air < 0.5
+        else { return padded }
+        let wide = Double(free.width) * (1 - 2 * air)
+        let tall = Double(free.height) * (1 - 2 * air)
+        let scale = max(rect.width / wide, rect.height / tall)
+        guard scale.isFinite, scale > 0 else { return padded }
+        return MKMapRect(
+            x: rect.midX - Double(free.midX) * scale,
+            y: rect.midY - Double(free.midY) * scale,
+            width: Double(window.width) * scale,
+            height: Double(window.height) * scale)
+    }
+
+    /// The parts of `line` that are not on `picked`: the runs of points more
+    /// than `apart` map points from it. A grey road is drawn only there, so
+    /// it never lies under (and dulls) the picked road where they share the
+    /// pavement. Each run keeps the shared point before and after it, so it
+    /// still meets the picked road.
+    static func runsApart(
+        _ line: [MKMapPoint], from picked: [MKMapPoint], apart: Double
+    ) -> [[MKMapPoint]] {
+        guard apart > 0, line.count >= 2 else { return [] }
+        guard picked.count >= 2 else { return [line] }
+        struct Cell: Hashable {
+            let x: Int64
+            let y: Int64
+        }
+        func cell(_ p: MKMapPoint) -> Cell {
+            Cell(x: Int64((p.x / apart).rounded(.down)), y: Int64((p.y / apart).rounded(.down)))
+        }
+        var taken = Set<Cell>()
+        taken.insert(cell(picked[0]))
+        for i in 1..<picked.count {
+            let a = picked[i - 1]
+            let b = picked[i]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let length = (dx * dx + dy * dy).squareRoot()
+            // A straight stretch has few points: walk it a half cell at a time.
+            let steps = min(max(Int((length / (apart / 2)).rounded(.up)), 1), 200_000)
+            for s in 1...steps {
+                let t = Double(s) / Double(steps)
+                taken.insert(cell(MKMapPoint(x: a.x + dx * t, y: a.y + dy * t)))
+            }
+        }
+        func shared(_ p: MKMapPoint) -> Bool {
+            let c = cell(p)
+            for ox in -1...1 {
+                for oy in -1...1 where taken.contains(Cell(x: c.x + Int64(ox), y: c.y + Int64(oy))) {
+                    return true
+                }
+            }
+            return false
+        }
+        var runs: [[MKMapPoint]] = []
+        var run: [MKMapPoint] = []
+        for (i, p) in line.enumerated() {
+            if shared(p) {
+                if !run.isEmpty {
+                    run.append(p)
+                    runs.append(run)
+                    run = []
+                }
+            } else {
+                if run.isEmpty, i > 0 { run.append(line[i - 1]) }
+                run.append(p)
+            }
+        }
+        if run.count >= 2 { runs.append(run) }
+        return runs.filter { $0.count >= 2 }
+    }
+}

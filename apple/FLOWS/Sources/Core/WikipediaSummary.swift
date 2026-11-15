@@ -28,8 +28,35 @@ enum WikipediaSummary {
     /// does not match, or the network does not answer.
     static func get(_ title: String) async -> WikiSummary? {
         let wanted = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !wanted.isEmpty,
-            let encoded = wanted.replacingOccurrences(of: " ", with: "_")
+        guard !wanted.isEmpty else { return nil }
+        if let hit = await page(wanted, wanted: wanted) { return hit }
+        // A map name often differs from the page title only in its capitals
+        // ("RiverWalk" for "Riverwalk"): ask for the title spelled their way.
+        // It must still be the same name, so another town's page is never shown.
+        guard let spelled = await spelling(of: wanted), spelled != wanted else { return nil }
+        return await page(spelled, wanted: wanted)
+    }
+
+    /// The page title Wikipedia files `wanted` under, when it has one that
+    /// is the same name.
+    private static func spelling(of wanted: String) async -> String? {
+        var parts = URLComponents(string: "https://en.wikipedia.org/w/rest.php/v1/search/title")
+        parts?.queryItems = [URLQueryItem(name: "q", value: wanted), URLQueryItem(name: "limit", value: "5")]
+        guard let url = parts?.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.setValue(contact, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await ThrottledNet.fetch(request),
+            (resp as? HTTPURLResponse)?.statusCode == 200,
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let pages = json["pages"] as? [[String: Any]]
+        else { return nil }
+        return pages.lazy.compactMap { $0["title"] as? String }.first { sameTitle($0, wanted) }
+    }
+
+    private static func page(_ title: String, wanted: String) async -> WikiSummary? {
+        guard
+            let encoded = title.replacingOccurrences(of: " ", with: "_")
                 .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
             let url = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(encoded)")
         else { return nil }

@@ -13,7 +13,7 @@
 //! computer that lights the top half of her green, its text growing as she
 //! types. A cat on the sill looks out, its tail swishing.
 
-use super::anim::{unit, wave};
+use super::anim::{tick, unit, wave};
 use super::canvas::{fbm, hash01, mix, shade, Canvas, Mask, Ramp, W};
 use super::Picks;
 
@@ -117,9 +117,9 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     for k in 0..14 {
         let y = WIN.1 + 58 + (k * 5) / 2 + (k % 2);
         let spread = 2 + k;
-        let phase = (frame as i32 + k * 2) % 6;
+        let phase = (tick(frame) as i32 + k * 2) % 6;
         let on = phase < 3;
-        let x = MOON.0 as i32 + ((hash01(k, (frame % 6) as i32, 7) - 0.5) * spread as f32 * 1.6) as i32;
+        let x = MOON.0 as i32 + ((hash01(k, (tick(frame) % 6) as i32, 7) - 0.5) * spread as f32 * 1.6) as i32;
         if on && y < WIN.1 + 76 {
             c.rect(x, y, 2 + (k % 3), 1, 0xE8F0FF);
         }
@@ -473,7 +473,7 @@ fn woman(c: &mut Canvas, frame: u32) {
     // Arms: each reaches from the shoulder to the keys and taps on its turn.
     let (sx, sy) = (350, 160);
     for (i, kx) in [388, 398].into_iter().enumerate() {
-        let down = ((frame as usize + i) % 2) as i32;
+        let down = ((tick(frame) as usize + i) % 2) as i32;
         let hy2 = 172 + down;
         let ex = 366;
         let ey = 174 + i as i32;
@@ -530,13 +530,13 @@ fn screen(c: &mut Canvas, frame: u32) {
             }
         }
     }
-    let typed = (frame % 30) as i32 * 2 / 3;
+    let typed = tick(frame) as i32 * 2 / 3;
     let tx = sx + 14;
     for i in 0..typed {
         let h = 2 + (hash01(i, 9, 0x5E) * 3.0) as i32;
         c.rect(tx + i * 2, py + 4 - h + 1, 1, h, 0x7AFFAA);
     }
-    if frame % 2 == 0 {
+    if tick(frame) % 2 == 0 {
         c.rect(tx + typed * 2, py, 2, 5, 0xCFFFE0);
     }
     // The tube's glow on the glass and a faint scan line texture.

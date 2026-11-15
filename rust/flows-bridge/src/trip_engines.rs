@@ -72,6 +72,7 @@ mod ffi {
         ) -> Vec<f64>;
         fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64])
             -> i64;
+        fn flows_fuel_past_end(trip_miles: f64, stations: &[f64]) -> f64;
 
         fn flows_charge_should_ask(
             is_ev: bool,
@@ -307,6 +308,12 @@ pub fn flows_fuel_points(
             stops,
         )
     })
+}
+
+/// Miles from the trip's end to the nearest station (`along, off` pairs); 0
+/// for none.
+pub fn flows_fuel_past_end(trip_miles: f64, stations: &[f64]) -> f64 {
+    contain(0.0, || fuel_points::miles_past_end(trip_miles, stations))
 }
 
 pub fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64]) -> i64 {
@@ -582,9 +589,9 @@ pub fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32> {
     })
 }
 
-/// One frame of a walkthrough scene's 30-frame loop (5 s at 6 fps); same
+/// One frame of a walkthrough scene's loop (5 s at 24 fps); same
 /// layout and failure answer as `flows_pixel_scene`. `frame` wraps, so frame
-/// `f` and `f + 30` are the same picture.
+/// `f` and `f + FRAMES` are the same picture.
 pub fn flows_pixel_scene_frame(scene: i64, seed: i64, picks: &[f64], frame: i64) -> Vec<u32> {
     contain(vec![0], || {
         let scene = u32::try_from(scene).unwrap_or(0);

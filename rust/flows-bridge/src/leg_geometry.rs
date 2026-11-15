@@ -21,6 +21,8 @@
 //! Swift says so too, or a panic inside):
 //!
 //! - `match_fix`: `[index, meters off]`.
+//! - `off_road`: meters from the fix to the road at a matched point, -1
+//!   for none.
 //! - `progress`: `[step, to the turn, along, left, share left, step
 //!   length]`.
 //! - `ahead`: the index, -1 for none.
@@ -47,6 +49,7 @@ mod ffi {
         fn cumulative(self: &FlowsLegGeometry) -> Vec<f64>;
         fn step_ends(self: &FlowsLegGeometry) -> Vec<i64>;
         fn match_fix(self: &FlowsLegGeometry, last: i64, lat: f64, lon: f64) -> Vec<f64>;
+        fn off_road(self: &FlowsLegGeometry, index: i64, lat: f64, lon: f64) -> f64;
         fn progress(self: &FlowsLegGeometry, nearest: i64, step: i64) -> Vec<f64>;
         fn ahead(self: &FlowsLegGeometry, index: i64, meters: f64) -> i64;
 
@@ -123,6 +126,20 @@ impl FlowsLegGeometry {
                 .as_ref()
                 .and_then(|l| l.match_fix(last, (lat, lon)))
                 .map_or_else(Vec::new, |(i, m)| vec![as_f64(i), m])
+        })
+    }
+
+    /// Meters from the fix to the road around a matched point (the nearest
+    /// stretch in the match window), or -1 for a point the leg does not hold.
+    pub fn off_road(&self, index: i64, lat: f64, lon: f64) -> f64 {
+        contain(-1.0, || {
+            let Ok(index) = usize::try_from(index) else {
+                return -1.0;
+            };
+            self.0
+                .as_ref()
+                .and_then(|l| l.off_road_meters(index, (lat, lon)))
+                .unwrap_or(-1.0)
         })
     }
 

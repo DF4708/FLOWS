@@ -8,14 +8,25 @@
 
 //! What every scene shares for motion: the loop clock, music notes that pop
 //! up and fade, the classic radio with its beating speaker, and small passing
-//! clouds. A loop is `FRAMES` frames (5 seconds at 6 frames a second); every
+//! clouds. A loop is `FRAMES` frames (5 seconds at 24 frames a second); every
 //! motion here finishes a whole number of cycles in one loop, so the last
 //! frame runs straight into the first.
 
 use super::canvas::{mix, shade, Canvas, Ramp, Rgb};
 
-/// Frames in one loop: 5 seconds at 6 frames a second.
-pub const FRAMES: u32 = 30;
+/// Frames in one loop: 5 seconds at 24 frames a second.
+pub const FRAMES: u32 = 120;
+
+/// Frames between two steps of a stepped motion (a blink, a typed letter):
+/// those keep six steps a second, thirty in a loop.
+const STEP: u32 = FRAMES / 30;
+
+/// Which of the loop's thirty steps `frame` is in, for motion that jumps
+/// rather than glides.
+#[must_use]
+pub fn tick(frame: u32) -> u32 {
+    (frame % FRAMES) / STEP
+}
 
 /// Where the loop is, 0 up to 1 (not reaching it).
 #[must_use]
@@ -29,10 +40,13 @@ pub fn wave(frame: u32, cycles: f32, offset: f32) -> f32 {
     (std::f32::consts::TAU * (unit(frame) * cycles + offset)).sin()
 }
 
-/// The beat of the music: ten beats in a loop, a hit then two fading frames.
+/// The beat of the music: ten beats in a loop, each a hit that fades away
+/// before the next.
 #[must_use]
 pub fn beat(frame: u32) -> f32 {
-    [1.0, 0.55, 0.15][(frame % 3) as usize]
+    let span = FRAMES / 10;
+    let p = (frame % span) as f32 / span as f32;
+    (1.0 - p).powi(2)
 }
 
 fn dot(c: &mut Canvas, x: i32, y: i32, col: Rgb, a: f32) {
@@ -84,12 +98,13 @@ pub fn note(c: &mut Canvas, x: i32, y: i32, col: Rgb, double: bool, a: f32) {
 pub fn notes(c: &mut Canvas, x: i32, y: i32, frame: u32, cols: &[Rgb]) {
     let xs = [-14, -2, 10, 22];
     for s in 0..4u32 {
-        let age = (frame % FRAMES + FRAMES - s * 8) % FRAMES;
-        if age >= 15 || cols.is_empty() {
+        let age = (frame % FRAMES + FRAMES - s * 8 * STEP) % FRAMES;
+        let life = FRAMES / 2;
+        if age >= life || cols.is_empty() {
             continue;
         }
-        let u = age as f32 / 15.0;
-        let pop = ((age + 1) as f32 / 3.0).min(1.0);
+        let u = age as f32 / life as f32;
+        let pop = ((age + 1) as f32 / (3 * STEP) as f32).min(1.0);
         let fade = (1.0 - ((u - 0.8) / 0.2).max(0.0)).clamp(0.0, 1.0) * pop;
         let rise = u * 34.0;
         let sway = (std::f32::consts::TAU * u + s as f32 * 2.0).sin() * 3.0;

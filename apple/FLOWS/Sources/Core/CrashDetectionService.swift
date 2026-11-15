@@ -514,7 +514,8 @@ final class CrashDetectionService: ObservableObject {
         func end() {}
         func stopWatching() {}
         func requestAssistance() {}
-        func standDown() {}
+        /// "I'm OK" on the layout demo's card (showCheckInForLayoutDemo).
+        func standDown() { state = .idle }
         var isSpeaking: Bool { false }
         func resolveAddress() {}
         func emergencyReport() -> String { "" }

@@ -43,7 +43,7 @@ struct WalkthroughView: View {
         GeometryReader { geo in
             ZStack {
                 // The picture covers the whole window, whatever its size.
-                // A 5 second loop at 6 frames a second; Reduce Motion holds frame 0.
+                // A 5 second loop at 24 frames a second; Reduce Motion holds frame 0.
                 TimelineView(.animation(minimumInterval: 1.0 / Self.fps, paused: reduceMotion)) { context in
                     let frame = reduceMotion ? 0 : Self.frameNumber(at: context.date)
                     PixelSceneView(
@@ -142,11 +142,11 @@ struct WalkthroughView: View {
         let picks: PixelScenes.Picks
     }
 
-    private static let fps = 6.0
+    private static let fps = 24.0
     /// Frames in the loop (Rust's FRAMES).
     private static let frameCount = PixelScenes.loopFrames
 
-    /// The loop frame for a moment: 6 a second, round and round the 30 frames.
+    /// The loop frame for a moment: 24 a second, round and round the loop.
     private static func frameNumber(at date: Date) -> Int {
         Int(date.timeIntervalSinceReferenceDate * fps) % frameCount
     }
@@ -168,7 +168,7 @@ struct WalkthroughView: View {
     // MARK: - Question card
 
     /// How solid the question card is (the rest lets the picture through).
-    private static let cardOpacity: Double = 0.72
+    private static let cardOpacity: Double = 0.55
 
     /// The card's widest, and the room Back and Next take in a window corner
     /// (button, its 16 pt margin and a little air). When the window is narrower
@@ -192,9 +192,6 @@ struct WalkthroughView: View {
         .frame(maxWidth: Self.cardWidth)
         // See-through: the picture shows behind the card, the text stays readable.
         .background(Theme.cardBackground.opacity(Self.cardOpacity))
-        // A blur under the tint: busy art (quilt, shelves) stays visible but
-        // its fine detail does not fight the text.
-        .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -304,29 +301,28 @@ struct WalkthroughView: View {
     }
 }
 
-/// The frames of the scene on show, kept so each is drawn once: a page change
-/// or a new pick starts a fresh set.
+/// The frame on show, kept so a redraw between two frames (the card growing,
+/// the window resizing) does not ask Rust again. Rust draws a frame in a few
+/// milliseconds, so the loop's other frames are not kept.
 @MainActor
 final class SceneFrameCache {
     private struct Key: Equatable {
         let scene: PixelScenes.Scene
         let seed: Int
         let picks: PixelScenes.Picks
+        let frame: Int
     }
     private var key: Key?
-    private var pictures: [Int: PixelScenes.Picture] = [:]
+    private var last: PixelScenes.Picture?
 
     func picture(
         _ scene: PixelScenes.Scene, _ seed: Int, _ picks: PixelScenes.Picks, frame: Int
     ) -> PixelScenes.Picture? {
-        let wanted = Key(scene: scene, seed: seed, picks: picks)
-        if key != wanted {
-            key = wanted
-            pictures = [:]
-        }
-        if let found = pictures[frame] { return found }
+        let wanted = Key(scene: scene, seed: seed, picks: picks, frame: frame)
+        if key == wanted, let last { return last }
         let drawn = PixelScenes.render(scene, seed: seed, picks: picks, frame: frame)
-        pictures[frame] = drawn
+        key = wanted
+        last = drawn
         return drawn
     }
 }

@@ -134,7 +134,7 @@ fn surf(c: &mut Canvas, frame: u32, shore: i32, seed: u32, fine: f32) {
         c.tint(x, e - 1, 0xFFFFFF, 0.85);
         c.tint(x, e + 1, 0xE8F4F0, 0.5);
         for d in 2..(2 + (5.0 * fine).round() as i32) {
-            if hash01(x / 2, e - d + (frame as i32 % 6), seed ^ 0x5F) < 0.4 - d as f32 * 0.045 / fine {
+            if hash01(x / 2, e - d + (super::anim::tick(frame) as i32 % 6), seed ^ 0x5F) < 0.4 - d as f32 * 0.045 / fine {
                 c.tint(x, e - d, 0xFFFFFF, 0.75);
             }
         }

@@ -140,7 +140,7 @@ enum WindowLayout {
             menu = card
         } else {
             card = max(golden.sideColumn, 340)
-            menu = min(golden.sidePanel, 520)
+            menu = golden.sidePanel
         }
         return Metrics(
             g: golden.pad, icon: golden.iconCircle, card: card, menu: menu,
@@ -276,15 +276,26 @@ enum WindowLayout {
                     return sum + (s == .vehicleLimits ? 60 : minHeight(for: s)) + m.g
                 }
                 let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g) + laterMinimums
-                let room = max(bottom - y - reserve, 0)
-                let h = isSettings ? room : min(height(slot), room)
                 let width = isSettings ? m.card : stackWidth
+                // In a narrow window the pop-up band reaches over this column:
+                // a window it would cover starts below it (no window covers
+                // another; Settings over the gear is the one case).
+                var top = y
+                if !isSettings, let popup = result.frames[.popup], popup.height > 0,
+                    popup.maxX > bounds.maxX - width, popup.maxY + m.g > y
+                {
+                    top = popup.maxY + m.g
+                }
+                let room = max(bottom - top - reserve, 0)
+                let h = isSettings ? room : min(height(slot), room)
                 let floor = slot == .vehicleLimits ? 60 : minHeight(for: slot)
-                if h >= floor, isSettings || slot == .vehicleLimits || stackWidth >= 200 {
-                    let rect = CGRect(x: bounds.maxX - width, y: y, width: width, height: h)
+                // Half a point of slack: the window above leaves exactly this
+                // minimum, and the sums can land a hair under it.
+                if h >= floor - 0.5, isSettings || slot == .vehicleLimits || stackWidth >= 200 {
+                    let rect = CGRect(x: bounds.maxX - width, y: top, width: width, height: h)
                     result.frames[slot] = rect
                     windowLeft = min(windowLeft, rect.minX)
-                    y += h + m.g
+                    y = top + h + m.g
                     continue
                 }
                 result.collapsed.append(slot)

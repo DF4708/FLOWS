@@ -9,31 +9,44 @@
 import MapKit
 import SwiftUI
 
-/// Where the tank runs low (P9): a short line across the road at each point,
-/// yellow or red, with a fuel pump to the right of it. The pump is edged in
-/// white at night and black by day. The layer lives in the map's layers, so
-/// it stays up while driving.
+/// Where the tank runs low (P9): a line across the road at each point, yellow
+/// or red, with a fuel pump to the right of it. Line and pump are edged in
+/// white at night and black by day. The line's length follows the zoom, so it
+/// reads the same from a whole-trip view as from a street view. The layer
+/// lives in the map's layers, so it stays up while driving.
 struct FuelLinesLayer: MapContent {
     let points: [FuelPoint]
+    /// How far the camera is from the ground, in meters (0 when not known).
+    var cameraDistance: Double = 0
 
     /// Half the line's length, and how far the pump sits from the road.
-    private static let halfMeters = 220.0
-    private static let pumpMeters = 420.0
+    static func halfMeters(cameraDistance: Double) -> Double {
+        max(220, cameraDistance * 0.012)
+    }
+    static func pumpMeters(cameraDistance: Double) -> Double {
+        max(420, cameraDistance * 0.03)
+    }
 
     var body: some MapContent {
+        let half = Self.halfMeters(cameraDistance: cameraDistance)
+        let pump = Self.pumpMeters(cameraDistance: cameraDistance)
         ForEach(Array(points.enumerated()), id: \.offset) { _, point in
             let colour: Color = point.colour == .red ? .red : .yellow
-            MapPolyline(coordinates: Self.crossLine(point))
+            let night = DaylightClock.isNight(at: point.coordinate)
+            let edge: Color = night ? .white : .black
+            let line = [Self.offset(point, meters: -half), Self.offset(point, meters: half)]
+            MapPolyline(coordinates: line)
+                .stroke(edge, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+            MapPolyline(coordinates: line)
                 .stroke(colour, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            Annotation("", coordinate: Self.offset(point, meters: Self.pumpMeters)) {
-                let night = DaylightClock.isNight(at: point.coordinate)
+            Annotation("", coordinate: Self.offset(point, meters: pump)) {
                 Image(systemName: "fuelpump.fill")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(point.colour == .red ? Color.white : Color.black)
                     .frame(width: 28, height: 28)
                     .background(colour)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(night ? Color.white : Color.black, lineWidth: 2))
+                    .overlay(Circle().stroke(edge, lineWidth: 2))
                     .accessibilityLabel(
                         point.colour == .red ? "Fuel is very low here" : "Fuel is getting low here")
             }
@@ -41,8 +54,9 @@ struct FuelLinesLayer: MapContent {
     }
 
     /// The line across the road: the road's bearing turned a quarter turn.
-    static func crossLine(_ point: FuelPoint) -> [CLLocationCoordinate2D] {
-        [offset(point, meters: -halfMeters), offset(point, meters: halfMeters)]
+    static func crossLine(_ point: FuelPoint, cameraDistance: Double = 0) -> [CLLocationCoordinate2D] {
+        let half = halfMeters(cameraDistance: cameraDistance)
+        return [offset(point, meters: -half), offset(point, meters: half)]
     }
 
     /// A point `meters` to the right of the road at `point` (left when negative).

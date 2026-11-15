@@ -136,11 +136,12 @@ struct TouristStopCard: View {
             addedNote = nil
             summary = nil
             let c = stop.item.placemark.coordinate
+            let name = stop.item.name ?? ""
+            // Both are asked for at once: slow ratings never hold the words back.
+            async let words = WikipediaSummary.get(name)
             info = await RatingsProvider.info(
-                name: stop.item.name ?? "",
-                latitude: c.latitude,
-                longitude: c.longitude)
-            summary = await WikipediaSummary.get(stop.item.name ?? "")
+                name: name, latitude: c.latitude, longitude: c.longitude)
+            summary = await words
         }
     }
 

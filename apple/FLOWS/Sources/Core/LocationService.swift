@@ -29,6 +29,17 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     private let manager = CLLocationManager()
 
+    #if FLOWS_SWEEP
+        /// The demo trip (UI/Sweep/DemoTripDriver.swift) feeds its own fixes;
+        /// the real ones are held back while it runs. Debug builds only.
+        private(set) var scripted = false
+
+        func script(_ fix: CLLocation?) {
+            scripted = fix != nil
+            if let fix { latest = fix }
+        }
+    #endif
+
     // No permission request at init: the welcome card explains ALL of
     // FLOWS's permissions in one message first, and AppModel triggers the
     // location prompt when the driver taps Get started (immediately on
@@ -106,7 +117,12 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
-        Task { @MainActor in self.latest = loc }
+        Task { @MainActor in
+            #if FLOWS_SWEEP
+                if self.scripted { return }
+            #endif
+            self.latest = loc
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

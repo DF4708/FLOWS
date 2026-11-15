@@ -74,12 +74,24 @@ final class PlannerStageModel: ObservableObject {
     @Published var stopNotice: String?
     /// Where each meal falls on the chosen road (drawn as ovals).
     @Published var ovals: [MealOval] = []
+    /// Settings, "Keep Plan Trip the way I left it": off unless the driver asks.
+    static let stickyKey = "flows.planTripSticky"
+    private static var sticky: Bool { UserDefaults.standard.bool(forKey: stickyKey) }
+
+    /// Plan Trip starts at No for every trip (owner). Only with the sticky
+    /// setting on does it come back the way it was left.
     @Published var planTrip: Bool {
         didSet { UserDefaults.standard.set(planTrip, forKey: Self.planTripKey) }
     }
 
     init() {
-        planTrip = UserDefaults.standard.bool(forKey: Self.planTripKey)
+        planTrip = Self.sticky && UserDefaults.standard.bool(forKey: Self.planTripKey)
+    }
+
+    /// The trip is over or dropped: the next one starts at No again.
+    func tripEnded() {
+        backToRoutes()
+        if !Self.sticky, planTrip { planTrip = false }
     }
 
     /// Go on a road with Plan Trip Yes: its options open in place.
@@ -92,7 +104,8 @@ final class PlannerStageModel: ObservableObject {
     }
 
     func refreshOvals(route: PlannedRoute?, timed: Bool) {
-        guard stage == .tripOptions, timed, let route else {
+        // The ovals belong to the Food button: they show only with it open.
+        guard stage == .tripOptions, option == .food, timed, let route else {
             ovals = []
             return
         }
@@ -209,7 +222,7 @@ struct TravelAndPlanTripRows: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Travel by")
             HStack(spacing: 4) {
-                Text("Plan trip")
+                Text("Plan Trip")
                     .scaledFont(.caption2, weight: .bold)
                     .lineLimit(1)
                     .fixedSize()
@@ -218,7 +231,7 @@ struct TravelAndPlanTripRows: View {
                 ) { stage.planTrip = ($0 == 0) }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Plan trip")
+            .accessibilityLabel("Plan Trip")
         }
     }
 }
@@ -360,6 +373,12 @@ struct TripOptionsGrid: View {
                     // meal lists wait for a cuisine or a name.
                     FoodSearchBlock(route: route, mealTimed: model.mealTimingOn)
                 } else {
+                    // No vehicle, no fuel lines: say why instead of showing nothing.
+                    if kind == .fuel, model.vehicle.profile == nil {
+                        Text("Pick your vehicle in Settings to see where your tank runs low.")
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     PlaceListView(kind: kind, route: route)
                 }
             }

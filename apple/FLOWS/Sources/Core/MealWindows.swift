@@ -40,9 +40,11 @@ struct MealOval: Equatable, Sendable {
         a.meal == b.meal && a.fromMile == b.fromMile && a.toMile == b.toMile
     }
 
-    /// "11:30", "1:30": the local clock as a 12-hour time with no am or pm.
+    /// "11:30", "1:30": the local clock as a 12-hour time with no am or pm,
+    /// to the nearest five minutes. The road is sampled about a mile apart,
+    /// so a stretch ends a few seconds short of the meal's end ("7:29").
     static func clockText(_ seconds: Double) -> String {
-        let minutes = Int((seconds / 60).rounded()) % 1440
+        let minutes = (Int((seconds / 300).rounded()) * 5) % 1440
         let hour = (minutes / 60) % 12 == 0 ? 12 : (minutes / 60) % 12
         let minute = minutes % 60
         return "\(hour):\(minute < 10 ? "0" : "")\(minute)"

@@ -408,6 +408,10 @@ enum PlacesAlongRoute {
         var answered = false
         var missed = 0
         for (n, center) in centers.enumerated() {
+            // A list the driver has left stops asking: its waits end at once
+            // when it is cancelled, and the asks that follow would use up the
+            // searches the list now showing needs.
+            if Task.isCancelled { return nil }
             let lat = center.latitude
             let lon = center.longitude
             var found: [Hit]?

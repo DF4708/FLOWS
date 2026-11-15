@@ -55,6 +55,15 @@ struct FuelPlan: Equatable, Sendable {
 }
 
 enum FuelPoints {
+    /// Miles from the end of the trip to the nearest fuel station, from the
+    /// stations found along the road (`along` miles from the start, `off`
+    /// miles from the road). No stations gives 0: nothing is guessed.
+    static func milesPastEnd(tripMiles: Double, stations: [(along: Double, off: Double)]) -> Double {
+        // The bridge must never see an empty buffer.
+        guard !stations.isEmpty else { return 0 }
+        return stations.flatMap { [$0.along, $0.off] }.lent { flows_fuel_past_end(tripMiles, $0) }
+    }
+
     /// The fuel plan for `route` with this vehicle and these chosen stops.
     /// `learnedFactor` is what the driver's own road history says (1 = as
     /// rated); nil leaves the rating alone. Unknown vehicle data gives
@@ -62,17 +71,17 @@ enum FuelPoints {
     @MainActor
     static func compute(
         route: PlannedRoute, vehicle: VehicleStore, stops: [FuelStop],
-        learnedFactor: Double? = nil
+        learnedFactor: Double? = nil, milesPastEnd: Double = 0
     ) -> FuelPlan {
         guard let profile = vehicle.profile else { return .unknown }
         return compute(
             route: route, profile: profile, level: vehicle.displayedFuelFraction,
-            stops: stops, learnedFactor: learnedFactor)
+            stops: stops, learnedFactor: learnedFactor, milesPastEnd: milesPastEnd)
     }
 
     static func compute(
         route: PlannedRoute, profile: VehicleProfile, level: Double?,
-        stops: [FuelStop], learnedFactor: Double? = nil
+        stops: [FuelStop], learnedFactor: Double? = nil, milesPastEnd: Double = 0
     ) -> FuelPlan {
         let tripMiles = route.distanceMeters / 1609.344
         guard tripMiles.isFinite, tripMiles > 0 else { return .unknown }
@@ -91,11 +100,14 @@ enum FuelPoints {
         let full = inputs(1).lent { flows_fuel_range($0) }
         let current = inputs(level ?? 1).lent { flows_fuel_range($0) }
         let marks = stops.map(\.mile)
+        // The drive from the end of the trip to the nearest station counts
+        // too, so the driver does not arrive on an empty tank.
+        let beyond = milesPastEnd.isFinite ? max(0, milesPastEnd) : 0
         let answer: [Double]
         if marks.isEmpty {
-            answer = Array([0.0].lent { flows_fuel_points(tripMiles, 0, full, current, $0) })
+            answer = Array([0.0].lent { flows_fuel_points(tripMiles, beyond, full, current, $0) })
         } else {
-            answer = Array(marks.lent { flows_fuel_points(tripMiles, 0, full, current, $0) })
+            answer = Array(marks.lent { flows_fuel_points(tripMiles, beyond, full, current, $0) })
         }
         guard answer.count >= 3 else { return .unknown }
         let status: FuelStatus

@@ -173,7 +173,7 @@ fn umbrella(c: &mut Canvas) {
 fn crab(c: &mut Canvas, frame: u32) {
     let (x, y) = (400, 246);
     let shell = Ramp::new(&[0x7A1A12, 0xB02A1A, 0xD84A2A, 0xFF7A4A]);
-    let open = if (frame % 6) < 3 { 1 } else { 0 };
+    let open = if (super::anim::tick(frame) % 6) < 3 { 1 } else { 0 };
     let leg = (unit(frame) * 10.0) as i32 % 2;
     // Legs.
     for s in [-1, 1] {

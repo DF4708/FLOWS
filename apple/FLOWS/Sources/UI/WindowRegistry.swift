@@ -139,18 +139,34 @@ final class WindowRegistry: ObservableObject {
         case .popup:
             setPopupHeight(height > 0.5 ? min(height, screen.height / 2) : nil)
         default:
+            // A window that is closing draws empty for a moment. That zero
+            // must not stay as its height: the next thing opened in the slot
+            // would have "no room" and show only as its icon, where it can
+            // never be measured again.
+            if height <= 0.5, [.cards, .infoCard, .vehicleLimits, .risk].contains(slot) {
+                if contentHeights[slot] != nil {
+                    contentHeights[slot] = nil
+                    relayout()
+                }
+                return
+            }
             if let old = contentHeights[slot], abs(old - height) < 0.5 { return }
             contentHeights[slot] = height
             relayout()
         }
     }
 
-    /// The size each window's X drew at (the screen sweep checks them all
-    /// against the round icons).
+    /// The size each window's X drew at (the screen sweep checks that they
+    /// are one size).
     private(set) var closeButtonSizes: [String: CGSize] = [:]
 
     func recordCloseButton(_ id: String, _ size: CGSize) {
         closeButtonSizes[id] = size
+    }
+
+    /// An X that left the screen has no size to compare.
+    func forgetCloseButton(_ id: String) {
+        closeButtonSizes[id] = nil
     }
 
     private func relayout() {
@@ -303,6 +319,7 @@ struct WindowCloseButton: View {
                 } action: {
                     registry.recordCloseButton(id, $0)
                 }
+                .onDisappear { registry.forgetCloseButton(id) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

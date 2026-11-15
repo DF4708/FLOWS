@@ -58,6 +58,8 @@ struct ContentView: View {
     /// span each fix (span × 111 km × 1.4) compounded a little every time
     /// the map re-centred, so a heading-up follow crept out over a drive.
     @State private var cameraDistance: Double = 0
+    /// Fuel stations was opened in this Trip Options visit: its lines stay up.
+    @State private var fuelLinesOn = false
     /// Where the vehicle marker is DRAWN. Slid toward each new fix rather
     /// than snapped to it — see VehicleTrack.
     @State private var drawnFix: CLLocationCoordinate2D?
@@ -459,17 +461,39 @@ struct ContentView: View {
                 .environmentObject(registry)
                 .environmentObject(stageModel)
                 .onChange(of: model.mode == .choosing) { _, now in
-                    if !now { stageModel.backToRoutes() }
+                    if !now { stageModel.tripEnded() }
                 }
-                .onChange(of: stageModel.stage) { _, _ in refreshOvals() }
+                // Before the stage handler: leaving the Fuel stations list
+                // checks the plan while it is still drawn.
+                .onChange(of: stageModel.option) { old, new in
+                    syncFuelPlan(leftFuel: old == .fuel && new != .fuel)
+                    if old == .food || new == .food { refreshOvals() }
+                }
+                .onChange(of: stageModel.stage) { _, _ in
+                    refreshOvals()
+                    syncFuelPlan()
+                    frameTripSoon()
+                }
+                .onChange(of: model.highlightedRouteID) { _, _ in frameTripSoon() }
                 .onChange(of: model.mealTimingOn) { _, _ in refreshOvals() }
-                .onChange(of: stageModel.routeID) { _, _ in refreshOvals() }
-                // Trip Options is only ever open for a road that is still offered.
+                .onChange(of: stageModel.routeID) { _, _ in
+                    refreshOvals()
+                    syncFuelPlan()
+                }
+                .onChange(of: model.plannedStops.map(\.id)) { _, _ in syncFuelPlan() }
+                // Trip Options is only ever open for a road that is still
+                // offered. A stop added or taken off plans the roads again:
+                // the options stay open on the best of the new roads.
                 .onChange(of: model.routeChoices.map(\.id)) { _, ids in
                     if stageModel.stage == .tripOptions,
                         stageModel.routeID.map({ !ids.contains($0) }) ?? true
                     {
-                        stageModel.backToRoutes()
+                        if !ids.isEmpty, Set(ids) == model.stopReplanRouteIDs {
+                            let best = model.highlightedRouteID
+                            stageModel.routeID = best.flatMap { ids.contains($0) ? $0 : nil } ?? ids[0]
+                        } else {
+                            stageModel.backToRoutes()
+                        }
                     }
                 }
                 .overlay {
@@ -491,6 +515,7 @@ struct ContentView: View {
         #if FLOWS_SWEEP
             .sweepSized()
             .sweepHost(model: model, registry: registry, stage: stageModel)
+            .demoTripHost(model: model, stage: stageModel)
         #endif
     }
 
@@ -637,6 +662,7 @@ struct ContentView: View {
             // cannot overlap its own rows.
             chromeLayer
         }
+        .coordinateSpace(.named("chrome"))
         .overlayPreferenceValue(ChromeFramesKey.self) { anchors in
             GeometryReader { proxy in
                 ChromeOverlapReporter(
@@ -764,11 +790,8 @@ struct ContentView: View {
         .onChange(of: model.poi.touristDetail?.id) { old, new in
             // The tourist card closed on the route screen: the map goes back
             // to the whole route (D-K).
-            guard old != nil, new == nil, model.mode == .choosing,
-                let rect = model.lastRouteRect.flatMap(CameraZoom.usableRect)
-            else { return }
-            moveCamera(
-                .rect(rect.insetBy(dx: -rect.width * 0.2, dy: -rect.height * 0.2)))
+            guard old != nil, new == nil, model.mode == .choosing else { return }
+            frameTrip()
         }
         .onChange(of: model.poi.selected?.id) { _, _ in
             // POI quick action: zoom OUT to show both the vehicle and the
@@ -1625,6 +1648,46 @@ struct ContentView: View {
         .filter { $0.id != model.highlightedRouteID }
     }
 
+    /// The part of the window no window covers while a road is being chosen:
+    /// right of the left menu, left of the right column's windows and icons.
+    private var freeMapArea: CGRect {
+        let size = golden.size
+        var left: CGFloat = 0
+        var right = size.width
+        let menu = registry.result.menuRender
+        if menu.width > 0, menu.midX < size.width / 2 { left = max(left, menu.maxX) }
+        let rightSide: Set<WindowSlot> = [.vehicleLimits, .risk, .tripPill, .infoCard, .iconColumn, .settings]
+        for (slot, rect) in registry.result.frames
+        where rightSide.contains(slot) && rect.width > 0 && rect.height > 0 && rect.midX > size.width / 2 {
+            right = min(right, rect.minX)
+        }
+        for rect in registry.result.entryIcons.values where rect.width > 0 && rect.midX > size.width / 2 {
+            right = min(right, rect.minX)
+        }
+        return CGRect(x: left, y: 0, width: max(right - left, 0), height: size.height)
+    }
+
+    /// Show the whole chosen road in the part of the map no window covers.
+    /// Wide windows only: a phone keeps the framing its panel asks for.
+    private func frameTrip() {
+        guard model.mode == .choosing, registry.windowClass != .phone,
+            model.transitItinerary == nil,
+            let route = model.routeChoices.first(where: { $0.id == model.highlightedRouteID }),
+            let rect = CameraZoom.usableRect(route.fullPolyline.boundingMapRect)
+        else { return }
+        moveCamera(.rect(CameraZoom.rectShowing(rect, inside: freeMapArea, of: golden.size)))
+    }
+
+    /// The windows take their new places first; then the trip is framed
+    /// between them.
+    private func frameTripSoon() {
+        guard model.mode == .choosing else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            frameTrip()
+        }
+    }
+
     /// Camera moves WE initiate, stamped so gesture detection can ignore them.
     private func moveCamera(_ position: MapCameraPosition) {
         programmaticCameraMove = Date()
@@ -1672,6 +1735,21 @@ struct ContentView: View {
 
     @Namespace private var mapScope
 
+    /// The fuel lines of the road picked in Trip Options: up from the moment
+    /// Fuel stations is opened until the options close, redrawn as stations
+    /// are added. Leaving the list with too few stations says so (P9).
+    private func syncFuelPlan(leftFuel: Bool = false) {
+        guard model.mode == .choosing else { return }
+        if leftFuel { model.warnShortFuelPlan() }
+        if stageModel.stage != .tripOptions {
+            fuelLinesOn = false
+        } else if stageModel.option == .fuel {
+            fuelLinesOn = true
+        }
+        model.fuelPlanRouteID = fuelLinesOn ? stageModel.routeID : nil
+        model.recomputeFuelPlan()
+    }
+
     private func refreshOvals() {
         stageModel.refreshOvals(
             route: model.routeChoices.first { $0.id == stageModel.routeID },
@@ -1685,7 +1763,7 @@ struct ContentView: View {
             MealOvalsLayer(ovals: stageModel.ovals)
         }
         if let plan = model.fuelPlan, !plan.points.isEmpty {
-            FuelLinesLayer(points: plan.points)
+            FuelLinesLayer(points: plan.points, cameraDistance: cameraDistance)
         }
         // OFFLINE LIFELINE: the recorded breadcrumb trail — the way you
         // came, drawable with zero network. Orange dashes, newest at the
@@ -1905,17 +1983,25 @@ struct ContentView: View {
             if model.transitItinerary == nil {
                 // T2: grey roads first, the chosen one last, in the order the
                 // engine gives, so a new choice always lands on top.
+                // In Trip Options the road is already picked: it is drawn
+                // alone, with no grey road beside or over it (owner).
                 let drawn =
-                    grayAlternates
+                    (stageModel.stage == .tripOptions ? [] : grayAlternates)
                     + (model.routeChoices.first { $0.id == model.highlightedRouteID }.map { [$0] } ?? [])
                 // Every grey road first, then the selected one, always last.
+                // A grey road is drawn only where it leaves the chosen one:
+                // the chosen road is see-through, and grey under it dulled it.
+                let picked = drawn.first { $0.id == model.highlightedRouteID }
                 ForEach(drawn.filter { $0.id != model.highlightedRouteID }) { route in
-                    MapPolyline(route.route.polyline)
-                        .stroke(Color.gray.opacity(0.35), lineWidth: 5)
-                        .mapOverlayLevel(level: .aboveRoads)
+                    let runs = GreyRuns.of(route, picked: picked)
+                    ForEach(runs.indices, id: \.self) { i in
+                        MapPolyline(points: runs[i])
+                            .stroke(Color.gray.opacity(0.35), lineWidth: 5)
+                            .mapOverlayLevel(level: .aboveRoads)
+                    }
                 }
                 ForEach(drawn.filter { $0.id == model.highlightedRouteID }) { route in
-                    riskStrokedRoute(route, level: .aboveLabels)
+                    riskStrokedRoute(route, level: .aboveLabels, opacity: Self.choosingRouteOpacity)
                     if model.show3DMap { steepGradeMarkers(route) }
                 }
             }
@@ -1994,18 +2080,38 @@ struct ContentView: View {
 
         ForEach(foodStars.places) { place in
             Annotation(place.name, coordinate: place.coordinate) {
-                // The same marker a Tourist stop wears (poiPin).
-                Image(systemName: POIService.Kind.tourist.symbol)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 28, height: 28)
-                    .background(Self.pinColor(.tourist))
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                    .shadow(radius: 2)
-                    .accessibilityLabel("Food: \(place.name)")
+                listMark(place, kind: foodStars.kind)
             }
         }
+    }
+
+    /// One mark for a place in the open Trip Options list. Tourist stops and
+    /// Food wear the green star (poiPin's look); the other lists wear their
+    /// own picture on the same green disc. A tourist star opens its card.
+    private func listMark(_ place: AlongPlace, kind: PlaceKind) -> some View {
+        let star = kind == .tourist || kind == .food
+        let symbol =
+            star
+            ? POIService.Kind.tourist.symbol
+            : (place.isPublicToilet ? "toilet.fill" : PlaceListView.symbol(place.icon))
+        return Button {
+            guard kind == .tourist else { return }
+            let ranked = place.ranked
+            model.poi.choose(ranked)
+            model.poi.touristDetail = ranked
+            hazardInfo = nil  // shares the bottom-center slot
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Color.white)
+                .frame(width: 28, height: 28)
+                .background(Self.pinColor(.tourist))
+                .clipShape(Circle())
+                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                .shadow(radius: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(PlaceListView.markWord(kind)): \(place.name)")
     }
 
     private var mapContent: some View {
@@ -2834,18 +2940,35 @@ struct ContentView: View {
     /// The drawn route is see-through enough for Apple's traffic colours to show
     /// through it, and still reads in its risk colour.
     private static let routeOpacity = 0.65
+    /// While a road is being chosen the map shows a whole state: the chosen
+    /// road is drawn nearly solid so its risk colour reads on green land.
+    private static let choosingRouteOpacity = 0.92
 
     /// A route drawn as risk-band-colored corridor segments once its weather
     /// has hydrated; a single band-colored stroke before that.
     @MapContentBuilder
     private func riskStrokedRoute(
-        _ route: PlannedRoute, level: MKOverlayLevel = .aboveRoads
+        _ route: PlannedRoute, level: MKOverlayLevel = .aboveRoads,
+        opacity: Double = ContentView.routeOpacity
     ) -> some MapContent {
         // No full-length white casing underlay: MapKit does not guarantee
         // stable z-order between sibling polylines across content updates,
         // and the casing intermittently re-stacked ON TOP of the colored
         // segments — the "route flashes to white" bug. Round line caps give
         // the segments enough contrast on their own.
+        // While choosing, the road sits above the labels, so a dark edge one
+        // level down (above the roads) can never surface over it. Without the
+        // edge a Clear road is pale green on green land and cannot be seen.
+        if level == .aboveLabels {
+            ForEach(Array(route.drawPolylines.enumerated()), id: \.offset) { _, line in
+                MapPolyline(line)
+                    .stroke(
+                        Color(red: 0.08, green: 0.26, blue: 0.17).opacity(0.6),
+                        style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
+                    )
+                    .mapOverlayLevel(level: .aboveRoads)
+            }
+        }
         if route.weatherScored && !route.riskSegments.isEmpty {
             // The segments alone, each in its own band. A full-length
             // understroke in the calmest band once hid seams between them,
@@ -2856,7 +2979,7 @@ struct ContentView: View {
             ForEach(route.riskSegments) { seg in
                 MapPolyline(coordinates: seg.coordinates)
                     .stroke(
-                        FlowsCore.riskBand(score: seg.risk).color.opacity(Self.routeOpacity),
+                        FlowsCore.riskBand(score: seg.risk).color.opacity(opacity),
                         style: StrokeStyle(lineWidth: 7, lineCap: .round)
                     )
                     .mapOverlayLevel(level: level)
@@ -2865,10 +2988,10 @@ struct ContentView: View {
             // Not checked yet (or the check failed) is dark slate, darker than the
             // pale grey alternates so it stands out, and never the pale green of a
             // route that was checked and found clear.
-            MapPolyline(route.route.polyline)
+            MapPolyline(route.fullPolyline)
                 .stroke(
                     (route.weatherScored ? route.riskBand.color : Color(white: 0.28))
-                        .opacity(Self.routeOpacity),
+                        .opacity(opacity),
                     lineWidth: 7
                 )
                 .mapOverlayLevel(level: level)
@@ -2915,6 +3038,30 @@ struct ContentView: View {
 /// BOTH layouts — a nag card has no business covering the road ahead, and
 /// letting the planner's own stack place it beats guessing a bottom padding
 /// that lands mid-map on a tablet.
+/// The stretches of a grey road that are not on the chosen road, worked out
+/// once for each pair of roads.
+@MainActor
+private enum GreyRuns {
+    private static var kept: [String: [[MKMapPoint]]] = [:]
+
+    static func of(_ route: PlannedRoute, picked: PlannedRoute?) -> [[MKMapPoint]] {
+        let line = points(route.fullPolyline)
+        guard let picked else { return line.count >= 2 ? [line] : [] }
+        let key = "\(route.id.uuidString)|\(picked.id.uuidString)"
+        if let runs = kept[key] { return runs }
+        // 40 meters: two roads on the same pavement, either side of a divider.
+        let apart = 40 * MKMapPointsPerMeterAtLatitude(line.first?.coordinate.latitude ?? 0)
+        let runs = CameraZoom.runsApart(line, from: points(picked.fullPolyline), apart: apart)
+        if kept.count > 40 { kept.removeAll() }
+        kept[key] = runs
+        return runs
+    }
+
+    private static func points(_ line: MKPolyline) -> [MKMapPoint] {
+        (0..<line.pointCount).compactMap { line.coordinate(at: $0).map { MKMapPoint($0) } }
+    }
+}
+
 private struct VehicleOnboardingCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.golden) private var golden
@@ -3106,7 +3253,9 @@ private struct PlanningChrome: View {
     private var wanted: [WindowSlot] {
         var slots: [WindowSlot] = []
         if !tucked(choosing ? "routes" : "planner") { slots.append(.leftMenu) }
-        if choosing {
+        // Settings open (Mac): every other right-side window and icon hides
+        // until it closes (owner).
+        if choosing, !settingsOpen {
             if showsLegend { slots.append(.risk) }
             if limitsApply, !tucked("sliders") { slots.append(.vehicleLimits) }
             if !tucked("summary") { slots.append(.tripPill) }
@@ -3133,6 +3282,7 @@ private struct PlanningChrome: View {
     /// tucked windows). An open window stands where its icon would be.
     private var entries: [(icon: StripIcon, slot: WindowSlot?)] {
         let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+        if settingsOpen { return [(.gear, .settings)] }
         let open = Set(wanted)
         func badge(_ id: String) -> CollapsedPanelTray.PanelBadge? { badges.first { $0.id == id } }
         var out: [(icon: StripIcon, slot: WindowSlot?)] = [(.gear, .settings)]
@@ -3905,6 +4055,9 @@ struct WelcomeCard: View {
 }
 
 struct SettingsSheet: View {
+    /// "Sticky" trip planning: Plan Trip comes back the way it was left.
+    @AppStorage(PlannerStageModel.stickyKey) private var planTripSticky = false
+
     /// Kept out of the long Settings body so the type checker reads it as
     /// plain strings.
     private static let musicHelp: String =
@@ -4676,6 +4829,18 @@ struct SettingsSheet: View {
             .foregroundStyle(.secondary)
 
             Divider()
+            Toggle(isOn: $planTripSticky) {
+                Label("Keep Plan Trip the way I left it", systemImage: "pin.fill")
+                    .scaledFont(size: 14, weight: .semibold)
+            }
+            Text(
+                "Plan Trip starts at No for each new trip. Turn this on and it "
+                    + "stays on Yes or No, the way you left it last time."
+            )
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+
+            Divider()
             Text("Trip needs")
                 .scaledFont(size: 14, weight: .semibold)
             Toggle(isOn: $model.tripNeedsEnabled) {
@@ -4962,8 +5127,8 @@ struct SettingsSheet: View {
                 .help("Close settings")
             }
             .padding(.leading, 20)
-            .padding(.trailing, 8)
-            .padding(.vertical, 4)
+            .padding(.trailing, 20)
+            .padding(.vertical, 12)
             Divider()
             ScrollView {
                 // Lazy on purpose: the page is some 170 rows, and a plain VStack

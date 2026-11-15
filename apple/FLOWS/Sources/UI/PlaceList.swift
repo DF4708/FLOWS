@@ -12,12 +12,27 @@ import SwiftUI
 /// The places along the chosen road for one Trip Options button (P7, P12,
 /// W12). It asks once for each (kind, road, refresh) and keeps the answer,
 /// so moving the map never reloads it. Nothing here reads the camera.
-/// The places a Food search found, kept for the map to draw as green stars
-/// (D-Q). Cleared when the list goes away.
+/// The places the open Trip Options list shows, kept for the map to draw as
+/// marks (D-Q): green stars for Tourist stops and Food, the kind's own picture
+/// for the rest. Cleared when the list goes away.
 @MainActor
 final class FoodSearchStars: ObservableObject {
     static let shared = FoodSearchStars()
+    /// The most marks the map draws for one list.
+    static let most = 80
     @Published var places: [AlongPlace] = []
+    /// Which list the marks belong to.
+    @Published var kind: PlaceKind = .food
+
+    func show(_ found: [AlongPlace], kind: PlaceKind) {
+        self.kind = kind
+        places = Array(found.prefix(Self.most))
+    }
+
+    /// Clear the marks, but only the ones `kind`'s list put up.
+    func clear(_ kind: PlaceKind) {
+        if self.kind == kind, !places.isEmpty { places = [] }
+    }
 }
 
 struct PlaceListView: View {
@@ -56,20 +71,38 @@ struct PlaceListView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: Key(kind: kind, routeID: route.id, refresh: refresh, search: search)) {
             list = nil
+            // An answer for a button the driver has left must not land: it
+            // would put that button's places under this one's heading.
+            let found: PlaceList
             if search.isEmpty {
-                list = await PlacesAlongRoute.list(
+                found = await PlacesAlongRoute.list(
                     kind, route: route, refresh: refresh > 0,
                     stillLooking: kind == .truckParking
-                        ? { notice = PlacesAlongRoute.stillLookingText } : nil)
+                        ? { if !Task.isCancelled { notice = PlacesAlongRoute.stillLookingText } }
+                        : nil)
+                if Task.isCancelled { return }
                 if notice == PlacesAlongRoute.stillLookingText { notice = nil }
             } else {
-                FoodSearchStars.shared.places = []
-                let found = await PlacesAlongRoute.search(search, route: route)
-                list = found
-                if case .ready(let places) = found { FoodSearchStars.shared.places = places }
+                FoodSearchStars.shared.clear(kind)
+                found = await PlacesAlongRoute.search(search, route: route)
+                if Task.isCancelled { return }
+            }
+            list = found
+            if case .ready(let places)? = list {
+                if kind == .fuel, search.isEmpty {
+                    model.fuelMilesPastEnd = (
+                        route.id,
+                        FuelPoints.milesPastEnd(
+                            tripMiles: route.distanceMeters / 1609.344,
+                            stations: places.map { ($0.milesAlong, $0.milesFromRoute) }))
+                    model.recomputeFuelPlan()
+                }
+                FoodSearchStars.shared.show(shown(places), kind: kind)
+            } else {
+                FoodSearchStars.shared.clear(kind)
             }
         }
-        .onDisappear { if !search.isEmpty { FoodSearchStars.shared.places = [] } }
+        .onDisappear { FoodSearchStars.shared.clear(kind) }
     }
 
     @ViewBuilder private var content: some View {
@@ -149,13 +182,11 @@ struct PlaceListView: View {
 
     private func add(_ place: AlongPlace) {
         let item = place.mapItem
-        Task { notice = await model.addToTrip(item) }
+        Task { notice = await model.addToTrip(item, fuel: kind == .fuel) }
     }
 
     private func showDetail(_ place: AlongPlace) {
-        let ranked = POIService.RankedPOI(
-            item: place.mapItem, aheadMeters: place.milesAlong * 1609.344,
-            detourMeters: place.milesFromRoute * 1609.344, pricePerUnit: nil)
+        let ranked = place.ranked
         model.poi.choose(ranked)
         model.poi.touristDetail = ranked
     }
@@ -188,7 +219,7 @@ struct PlaceListView: View {
         }
     }
 
-    private static func symbol(_ icon: PlaceIcon) -> String {
+    static func symbol(_ icon: PlaceIcon) -> String {
         switch icon {
         case .restroom: "toilet.fill"
         case .truck: "box.truck.fill"
@@ -199,6 +230,31 @@ struct PlaceListView: View {
         case .scale: "scalemass.fill"
         case .shower: "shower.fill"
         case .sight: "star.fill"
+        }
+    }
+}
+
+extension AlongPlace {
+    /// The place as a ranked stop, the form the tourist card reads.
+    var ranked: POIService.RankedPOI {
+        POIService.RankedPOI(
+            item: mapItem, aheadMeters: milesAlong * 1609.344,
+            detourMeters: milesFromRoute * 1609.344, pricePerUnit: nil)
+    }
+}
+
+extension PlaceListView {
+    /// The word a map mark is read out with ("Fuel: Kwik Trip").
+    static func markWord(_ kind: PlaceKind) -> String {
+        switch kind {
+        case .tourist: "Tourist stop"
+        case .fuel: "Fuel"
+        case .food: "Food"
+        case .showers: "Showers"
+        case .weighStations: "Weigh station"
+        case .hotels: "Hotel"
+        case .rest: "Rest stop"
+        case .truckParking: "Truck parking"
         }
     }
 }

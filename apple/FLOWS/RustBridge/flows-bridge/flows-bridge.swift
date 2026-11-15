@@ -1811,6 +1811,10 @@ extension FlowsLegGeometryRef {
         RustVec(ptr: __swift_bridge__$FlowsLegGeometry$match_fix(ptr, last, lat, lon))
     }
 
+    public func off_road(_ index: Int64, _ lat: Double, _ lon: Double) -> Double {
+        __swift_bridge__$FlowsLegGeometry$off_road(ptr, index, lat, lon)
+    }
+
     public func progress(_ nearest: Int64, _ step: Int64) -> RustVec<Double> {
         RustVec(ptr: __swift_bridge__$FlowsLegGeometry$progress(ptr, nearest, step))
     }
@@ -3640,6 +3644,9 @@ public func flows_fuel_points(_ trip_miles: Double, _ dest_to_station_miles: Dou
 }
 public func flows_fuel_crossed(_ prev_mile: Double, _ cur_mile: Double, _ marks: UnsafeBufferPointer<Double>, _ handled: UnsafeBufferPointer<Double>) -> Int64 {
     __swift_bridge__$flows_fuel_crossed(prev_mile, cur_mile, marks.toFfiSlice(), handled.toFfiSlice())
+}
+public func flows_fuel_past_end(_ trip_miles: Double, _ stations: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_fuel_past_end(trip_miles, stations.toFfiSlice())
 }
 public func flows_charge_should_ask(_ is_ev: Bool, _ readable: Bool, _ home_dwell_s: Double, _ asked: Bool) -> Bool {
     __swift_bridge__$flows_charge_should_ask(is_ev, readable, home_dwell_s, asked)

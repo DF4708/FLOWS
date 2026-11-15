@@ -89,13 +89,32 @@ extension AppModel {
     /// The plan for the route being driven or looked at. Called on a route
     /// change and on every station pick or removal; the screens only read it.
     func recomputeFuelPlan() {
-        guard let route = navigation.route ?? routeChoices.first else {
-            fuelPlan = nil
-            if shortFuelPrompt != nil { shortFuelPrompt = nil }
+        // Before the drive the plan is for the road picked in Trip Options,
+        // with the fuel stations added there. It only draws: the pop-up waits
+        // until the driver leaves the Fuel stations list (warnShortFuelPlan).
+        if navigation.route == nil {
+            guard mode == .choosing, let id = fuelPlanRouteID,
+                let route = routeChoices.first(where: { $0.id == id })
+            else {
+                if fuelPlan != nil { fuelPlan = nil }
+                // The planning pop-up closes on its own; a trip that ended takes it down.
+                if mode != .choosing, shortFuelPrompt != nil { shortFuelPrompt = nil }
+                return
+            }
+            let stops = plannedStops.filter(\.isFuel).compactMap { stop -> FuelStop? in
+                let at = stop.item.placemark.coordinate
+                guard let mile = PlacesAlongRoute.milesAlong(of: at, route: route) else { return nil }
+                return FuelStop(mile: mile, coordinate: at)
+            }
+            let plan = FuelPoints.compute(
+                route: route, vehicle: vehicle, stops: stops, milesPastEnd: milesPastEnd(route))
+            if plan != fuelPlan { fuelPlan = plan }
             return
         }
+        guard let route = navigation.route else { return }
         let before = fuelPlan?.status
-        let plan = FuelPoints.compute(route: route, vehicle: vehicle, stops: fuelStops)
+        let plan = FuelPoints.compute(
+            route: route, vehicle: vehicle, stops: fuelStops, milesPastEnd: milesPastEnd(route))
         if plan != fuelPlan { fuelPlan = plan }
         if plan.status == .short {
             if before != .short, shortFuelPrompt == nil {
@@ -105,6 +124,21 @@ extension AppModel {
         } else if shortFuelPrompt != nil {
             shortFuelPrompt = nil
         }
+    }
+
+    /// The drive from the end of `route` to its nearest station, when the
+    /// Fuel stations list has found it; else 0.
+    private func milesPastEnd(_ route: PlannedRoute) -> Double {
+        guard let known = fuelMilesPastEnd, known.routeID == route.id else { return 0 }
+        return known.miles
+    }
+
+    /// The driver left the Fuel stations list while planning: say so, once,
+    /// when the stations picked do not cover the trip (P9).
+    func warnShortFuelPlan() {
+        guard navigation.route == nil, let plan = fuelPlan, plan.status == .short else { return }
+        shortFuelPrompt = ShortFuelPrompt(
+            text: FuelWarning.shortFuelText, shortfallMiles: plan.shortfallMiles)
     }
 
     // MARK: - Voice

@@ -71,7 +71,7 @@ struct WalkthroughWelcomePage: View {
             WalkthroughAppIcon()
             Text("FLOWS").walkthroughTitleFont()
             Text("Forecasted Live Operational Weather System")
-                .scaledFont(.caption, weight: .semibold)
+                .walkthroughOptionFont()
                 .multilineTextAlignment(.center)
             Text(
                 "FLOWS plans your trip, watches the weather and the road "
