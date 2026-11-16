@@ -1006,3 +1006,4 @@ not yet looked at on an iPad.
 - **Settings notes at one size.** Some grey notes in Settings (parking brake note, voice notes, text size note and 20 more) were a step smaller than the others. All notes and small buttons in Settings are caption size now, like the rows (`SettingsSheet`, `SettingsSwitchList`). Seen on the iPad from Fuel type to Connected vehicle: no cut words, even sizes.
 - N3 (less space between border and content) seen on the iPad in Settings and the drive bar.
 - After the change: Swift format clean; FLOWSTests 1014 run, 0 failed, 1 skipped; iOS and Mac builds succeeded.
+- Rust: full `cargo +1.93.0 test` rerun on the code with the truck parking change: 0 failures.
