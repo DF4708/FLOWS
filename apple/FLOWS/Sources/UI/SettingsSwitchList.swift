@@ -77,7 +77,7 @@ struct VehicleSizeRows: View {
             }
             if let stands = BoxSizeWords.stands(feet: model.boxTruckLengthFeet) {
                 Text(stands)
-                    .scaledFont(.caption2)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -88,7 +88,7 @@ struct VehicleSizeRows: View {
             Slider(value: $model.trailerHeightFeet, in: 0...14, step: 0.25)
         }
         Text("While towing, low bridges are checked against the taller of the two.")
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
     }
 }

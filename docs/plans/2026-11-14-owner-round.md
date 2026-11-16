@@ -428,7 +428,7 @@ The owner's words are at the end of the saved feedback file. The items, numbered
 |---|---|---|
 | N1 | Risk legend bottom right; trip bar above it | Seen on the Mac |
 | N2 | Does "No high winds" count gusts and steady wind for a loaded truck? | Rule in `rust/flows-core/src/wind_stability.rs`: a gust of 46 mph or a steady 28 mph fails it. Answer with sources goes to the owner. |
-| N3 | Less space between a menu's border and its content | Done in code; walk owed on phone and iPad |
+| N3 | Less space between a menu's border and its content | Done; seen on phone and iPad |
 | N4 | Routes X the same size as the icons | Seen on the Mac |
 | N5 | "Routes" and "Plan Trip" words the same size | Seen on the Mac |
 | N6 | "Vehicle limits" title at least as big as its text | Seen on the Mac |
@@ -998,3 +998,11 @@ not yet looked at on an iPad.
 - Weigh station list and Trucker radio seen upright: rows even, no cut words.
 - Rust: full `cargo +1.93.0 test` had 0 failures before the truck parking change; the places tests (26) pass after it; `cargo fmt --check` clean.
 - Swift: format clean; FLOWSTests 1014 run, 0 failed, 1 skipped; iOS build succeeded.
+
+### 2026-11-16, later: iPad walk while driving
+
+- Drive screen on the iPad (A16): directions centred at the top, Rest strip centred under them, gauge X above the "F" and clear of the arc (N16 seen), drive bar rows even.
+- Settings while driving on the iPad: opens under the gear on the right, at the Rest strip height, in place of the gauge; the directions and drive bar stay clear; the foot fades.
+- **Settings notes at one size.** Some grey notes in Settings (parking brake note, voice notes, text size note and 20 more) were a step smaller than the others. All notes and small buttons in Settings are caption size now, like the rows (`SettingsSheet`, `SettingsSwitchList`). Seen on the iPad from Fuel type to Connected vehicle: no cut words, even sizes.
+- N3 (less space between border and content) seen on the iPad in Settings and the drive bar.
+- After the change: Swift format clean; FLOWSTests 1014 run, 0 failed, 1 skipped; iOS and Mac builds succeeded.

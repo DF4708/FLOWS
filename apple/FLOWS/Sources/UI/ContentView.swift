@@ -4672,7 +4672,7 @@ struct SettingsSheet: View {
         Text(
             "The \"Are you OK?\" question after a crash keeps the plain voice, so it always starts right away."
         )
-        .scaledFont(.caption2)
+        .scaledFont(.caption)
         .foregroundStyle(.secondary)
         #if os(iOS)
             if model.personalVoiceAnnouncements {
@@ -4680,7 +4680,7 @@ struct SettingsSheet: View {
                     "Personal Voice is on (under Accessibility, below). When the "
                         + "phone has yours ready, FLOWS speaks with it, not this pick."
                 )
-                .scaledFont(.caption2)
+                .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             }
         #endif
@@ -4717,7 +4717,7 @@ struct SettingsSheet: View {
 
     /// The name above one key field under "Keys for extra info".
     private func keyLabel(_ text: String) -> some View {
-        Text(text).scaledFont(.caption2, weight: .semibold)
+        Text(text).scaledFont(.caption, weight: .semibold)
     }
 
     /// A key field with its "Get one" steps beside it: the web addresses
@@ -4797,7 +4797,7 @@ struct SettingsSheet: View {
                     + "on a small budget, $$$$$ = the priciest). Without one, "
                     + "only big chains show $."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
             keyLabel("Spotify token (optional) — play, pause and skip Spotify in FLOWS")
             keyField(
@@ -4817,7 +4817,7 @@ struct SettingsSheet: View {
                     + "an hour). It is kept in the device's locked Keychain. "
                     + "Without one, FLOWS opens the Spotify app instead."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
         }
         .goldenPadding(.top, 4)
@@ -4839,11 +4839,11 @@ struct SettingsSheet: View {
                 // Connect needs both halves; say so rather than just
                 // leave the link out.
                 Text("Add the Client ID and Secret under Set up to connect.")
-                    .scaledFont(.caption2)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Text(model.smartcar.status).scaledFont(.caption2).foregroundStyle(.secondary)
+            Text(model.smartcar.status).scaledFont(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -4881,7 +4881,7 @@ struct SettingsSheet: View {
                     + "and Secret here, then tap Connect. Your car's real fuel "
                     + "level and tire pressures then replace FLOWS's own guess."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
         }
         .goldenPadding(.top, 4)
@@ -4925,7 +4925,7 @@ struct SettingsSheet: View {
                 [model.openDispatch.status, model.scanner.status].compactMap { $0 },
                 id: \.self
             ) { status in
-                Text(status).scaledFont(.caption2).foregroundStyle(.secondary)
+                Text(status).scaledFont(.caption).foregroundStyle(.secondary)
             }
 
             Divider()
@@ -4985,13 +4985,13 @@ struct SettingsSheet: View {
                         + "want the parking brake. Towing or a heavy rig lowers it. "
                         + "Move the slider to pick your own."
                 )
-                .scaledFont(.caption2)
+                .scaledFont(.caption)
                 .foregroundStyle(.secondary)
                 Button("Use my vehicle's number") {
                     model.applyVehicleMaxGradeDefault(force: true)
                 }
                 .buttonStyle(.plain)
-                .scaledFont(.caption2, weight: .bold)
+                .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(.blue)
                 .fixedSize()
             }
@@ -5029,7 +5029,7 @@ struct SettingsSheet: View {
                     + "It still takes a faster road on its own when it is just "
                     + "as safe."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
             Divider()
@@ -5069,7 +5069,7 @@ struct SettingsSheet: View {
                     + "the edge. Until you move the slider, FLOWS follows the "
                     + "phone's own text-size setting."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
             Divider()
@@ -5086,13 +5086,13 @@ struct SettingsSheet: View {
                     + "phone. Needs Apple Intelligence; off or unsupported, FLOWS "
                     + "just asks again."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
             // Whether it works HERE, and a way to see it work: it only ever
             // acts inside a spoken question, so there was nothing to check.
             HStack(spacing: GoldenLive.gap(8)) {
                 Text(IntentClarifier.statusText)
-                    .scaledFont(.caption2, weight: .semibold)
+                    .scaledFont(.caption, weight: .semibold)
                 Spacer(minLength: 4)
                 Button(wordFindingTrying ? "Trying…" : "Try it") {
                     wordFindingTrying = true
@@ -5115,7 +5115,7 @@ struct SettingsSheet: View {
             }
             if let wordFindingResult {
                 Text(wordFindingResult)
-                    .scaledFont(.caption2)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
             #if os(iOS)
@@ -5130,7 +5130,7 @@ struct SettingsSheet: View {
                         + "alerts and directions with it. The phone asks once for "
                         + "permission."
                 )
-                .scaledFont(.caption2)
+                .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             #endif
             Toggle(isOn: $model.hapticAlerts) {
@@ -5141,7 +5141,7 @@ struct SettingsSheet: View {
                     + "for drivers who can't hear the voice, the tap IS the "
                     + "announcement, and the banner carries the words."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
             Text(
                 "More help from the phone itself: Vocal Shortcuts (phone "
@@ -5151,7 +5151,7 @@ struct SettingsSheet: View {
                     + "Live Speech can speak a typed reply out loud when FLOWS "
                     + "asks a question."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
             Button {
                 showDemoGallery = true
@@ -5262,7 +5262,7 @@ struct SettingsSheet: View {
                                 "\(v.tankCapacityUnits.fixed(0)) \(v.fuelType == .electric ? "kWh" : "gal") tank · \(v.ratedMilesPerUnit.fixed(0)) mi/\(v.fuelType == .electric ? "kWh" : "gal") · about \((model.vehicle.expectedRangeMiles ?? v.ratedRangeMiles).fixed(0)) mi left now"
                             )
                         )
-                        .scaledFont(.caption2)
+                        .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                     }
                 } else {
@@ -5326,7 +5326,7 @@ struct SettingsSheet: View {
                     + "can see them. Signs mark the steepest stretches of the "
                     + "route you pick or drive with their slope."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
             Divider()
@@ -5338,7 +5338,7 @@ struct SettingsSheet: View {
                 "Plan Trip starts at No for each new trip. Turn this on and it "
                     + "stays on Yes or No, the way you left it last time."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
             Divider()
@@ -5387,7 +5387,7 @@ struct SettingsSheet: View {
                 if model.tripFuelMilesOverride != nil, model.vehicle.profile != nil {
                     Button("Use my vehicle's number") { model.tripFuelMilesOverride = nil }
                         .buttonStyle(.plain)
-                        .scaledFont(.caption2, weight: .bold)
+                        .scaledFont(.caption, weight: .bold)
                         .foregroundStyle(.blue)
                 }
             }
@@ -5488,7 +5488,7 @@ struct SettingsSheet: View {
             ) {
                 Text("Listen for tire sensors and car plug-ins").scaledFont(.caption)
             }
-            Text(model.vehicleLink.status).scaledFont(.caption2).foregroundStyle(.secondary)
+            Text(model.vehicleLink.status).scaledFont(.caption).foregroundStyle(.secondary)
             if !model.vehicleLink.tirePressuresPsi.isEmpty {
                 Text(
                     model.vehicleLink.tirePressuresPsi
@@ -5503,7 +5503,7 @@ struct SettingsSheet: View {
                     + "Bluetooth reader plugged in under the dashboard (such as "
                     + "OBDLink or Veepeak) sends the real fuel level."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
 
             Divider()
