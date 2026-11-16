@@ -21,6 +21,7 @@
 //! | [`kind_policy`], [`rank_along`], [`merge_everyday_first`], [`attribute_id`] | `POIService`'s per-kind rules and `rank`, `merged`, `EverydayPlace.attributeID` |
 //! | [`first_nearest`], [`center_picks`], [`route_decimation_step`], [`dedup_rows`], [`pinned_rows`], [`shower_brand`] | the corridor start, the search centres, the route thinning, the result dedup, the habit pins and the shower brand pick inside `search` and `beginCorridorSearch` |
 //! | [`truck_parking_admissible`] | new: which truck-parking hits a truck can use (not a port) |
+//! | [`shower_stop_admissible`] | new: which showers hits are truck stops (not a port) |
 //!
 //! # Fidelity
 //!
@@ -804,11 +805,19 @@ pub fn shower_brand(name: &str) -> u8 {
 /// or plaza, a rest area, a service plaza or area, a welcome center or a
 /// weigh station. Not a port: a search for "truck parking" also finds every
 /// car park and campus garage nearby — low-clearance ramps no truck fits,
-/// which FLOWS used to list as "Truck parking ahead".
+/// which FLOWS used to list as "Truck parking ahead". Not a truck business
+/// either (a rental desk, a dealer, a repair shop): a "truck stop" search
+/// finds those by the word "truck", and none of them is a place to park.
 #[must_use]
 pub fn truck_parking_admissible(name: &str) -> bool {
     let lower = st::lowercased(name);
     let has = |w: &str| st::contains(&lower, w);
+    if ["u-haul", "dealer", "rental", "repair", "sales"]
+        .iter()
+        .any(|w| has(w))
+    {
+        return false;
+    }
     shower_brand(name) != 0
         || [
             "truck",
@@ -820,6 +829,33 @@ pub fn truck_parking_admissible(name: &str) -> bool {
             "service area",
             "welcome center",
             "weigh station",
+        ]
+        .iter()
+        .any(|w| has(w))
+}
+
+/// Whether a showers search hit is somewhere a driver can shower: a truck
+/// stop brand ([`shower_brand`]) or a name that says truck stop, truck plaza,
+/// travel center, travel plaza or travel stop. A search for "travel center"
+/// also finds every travel agent nearby ("Rothberger Travel"), which FLOWS
+/// used to list as "Showers ahead". Not a rental desk inside a truck stop
+/// ("U-Haul Neighborhood Dealer @ Truckers Inn"): the stop has its own row.
+#[must_use]
+pub fn shower_stop_admissible(name: &str) -> bool {
+    let lower = st::lowercased(name);
+    let has = |w: &str| st::contains(&lower, w);
+    if has("u-haul") || has("dealer") {
+        return false;
+    }
+    shower_brand(name) != 0
+        || [
+            "truck stop",
+            "truckstop",
+            "truck plaza",
+            "travel center",
+            "travel centre",
+            "travel plaza",
+            "travel stop",
         ]
         .iter()
         .any(|w| has(w))
@@ -1465,6 +1501,34 @@ mod tests {
     }
 
     #[test]
+    fn showers_are_at_truck_stops_not_travel_agents() {
+        // What a "travel center" search found in downtown Madison.
+        for agent in [
+            "Ananya Holidays",
+            "In Splendid Company",
+            "Rothberger Travel",
+            "Loveland Travel",
+            "U-Haul Neighborhood Dealer @ Truckers Inn Travel Plaza",
+            "",
+        ] {
+            assert!(!shower_stop_admissible(agent), "{agent}");
+        }
+        for stop in [
+            "Love's Travel Stop",
+            "Pilot Travel Center",
+            "Flying J",
+            "TA Travel Center",
+            "Petro Stopping Center",
+            "ONE9 Travel Center",
+            "Truckers Inn Travel Plaza",
+            "Iowa 80 Truckstop",
+            "Kwik Trip Truck Stop",
+        ] {
+            assert!(shower_stop_admissible(stop), "{stop}");
+        }
+    }
+
+    #[test]
     fn truck_parking_is_somewhere_a_truck_fits() {
         // What a "truck parking" search found beside a Madison campus drive.
         for garage in [
@@ -1475,6 +1539,22 @@ mod tests {
             "Loveland Parking",
         ] {
             assert!(!truck_parking_admissible(garage), "{garage}");
+        }
+        // What a "truck stop" search finds by the word "truck" alone.
+        for business in [
+            "U-Haul Neighborhood Dealer @ Truckers Inn Travel Plaza",
+            "Penske Truck Rental",
+            "Badger Truck Repair",
+            "Lakeside Truck Sales",
+        ] {
+            assert!(!truck_parking_admissible(business), "{business}");
+        }
+        for stop in [
+            "Truckers Inn Travel Plaza",
+            "TA Travel Center",
+            "Lake Mills Truck Stop",
+        ] {
+            assert!(truck_parking_admissible(stop), "{stop}");
         }
         for stop in [
             "Love's Travel Stop",

@@ -231,6 +231,7 @@ mod ffi {
         ) -> Vec<i64>;
         fn flows_places_shower_brand(name: &str) -> u8;
         fn flows_places_truck_parking_admissible(name: &str) -> bool;
+        fn flows_places_shower_stop_admissible(name: &str) -> bool;
 
         // ---- the FPS1 shard ----
         type FlowsPlacesIndex;
@@ -753,6 +754,12 @@ pub fn flows_places_shower_brand(name: &str) -> u8 {
 /// containment (a car park is not offered to a truck).
 pub fn flows_places_truck_parking_admissible(name: &str) -> bool {
     contain(false, || pl::truck_parking_admissible(name))
+}
+
+/// Whether a showers hit is a truck stop or travel center; false on
+/// containment (a travel agent is not offered as a shower).
+pub fn flows_places_shower_stop_admissible(name: &str) -> bool {
+    contain(false, || pl::shower_stop_admissible(name))
 }
 
 pub fn flows_places_index_parse(data: &[u8]) -> Option<FlowsPlacesIndex> {

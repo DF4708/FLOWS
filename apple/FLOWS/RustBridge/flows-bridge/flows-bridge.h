@@ -554,6 +554,7 @@ void* __swift_bridge__$flows_places_pinned(struct RustStr keys_joined, struct __
 void* __swift_bridge__$flows_places_merge(struct RustStr keys_joined, struct __private__FfiSlice key_lens, int64_t everyday_count, int64_t network_count);
 uint8_t __swift_bridge__$flows_places_shower_brand(struct RustStr name);
 bool __swift_bridge__$flows_places_truck_parking_admissible(struct RustStr name);
+bool __swift_bridge__$flows_places_shower_stop_admissible(struct RustStr name);
 void* __swift_bridge__$flows_places_index_parse(struct __private__FfiSlice data);
 struct __swift_bridge__$FlowsPlacesCellKey __swift_bridge__$flows_places_cell_key(int64_t lat5, int64_t lon5);
 int64_t __swift_bridge__$FlowsPlacesIndex$count(void* self);

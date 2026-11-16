@@ -343,7 +343,7 @@ hazards, speed limits and route attributes (LiveHazardFeeds.swift 1144,
 | Weigh stations | MK, no filter; "weigh station", "truck scales CAT scale"; location-only dedup | no shard group; not a habit kind |
 | Hotels | MK `.hotel`, "hotel", "motel" | group 3; price from `hotelInfoProvider` |
 | Rest stops | MK, no filter; "rest area", "welcome center", "service plaza" (line 338) | group 7; has `empty_fallback` |
-| Truck parking | MK, no filter; "truck parking", "rest area truck parking"; then `truck_parking_admissible` keeps names with truck / travel center / rest area / service plaza / weigh station or a truck-stop brand (rust places.rs 809) | group 7 |
+| Truck parking | MK, no filter; "truck parking", "rest area truck parking", "truck stop", "rest area"; then `truck_parking_admissible` keeps names with truck / travel center / rest area / service plaza / weigh station or a truck-stop brand, and drops rental, dealer, repair and sales names (rust places.rs) | group 7 |
 
 ### Why Rest shows Amtrak stations and paid parking (found by reading)
 1. Rest has no name or category filter at all (`poiFilter` returns nil for

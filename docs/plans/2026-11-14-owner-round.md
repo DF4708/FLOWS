@@ -987,3 +987,14 @@ not yet looked at on an iPad.
 - **Shower words at the row size.** On a stop row the shower label and its "no showers?" link were a step smaller than the miles beside them; both are caption size now. Not yet seen live (needs Trucker mode and a stop with showers).
 
 - Sweep seed 5300 (driving, four sizes) failed at 874x402: the drive bar and its window overlapped. Cause: the view asked the size class whether the window is short (never true on the Mac) while the layout used the window shape. Fix: `cardInShortWindow` now reads the planned frames (the bar steps aside exactly when the layout puts its window into the bar row). Seed 5400 (driving, 402x874, 874x402, 1024x768) passes, worst open 306 ms; the one slow Radio open (590 ms) did not repeat. FLOWSTests 1014 run, 0 failed, 1 skipped; format clean. Seen again on the sideways iPhone 17: Radio and the Rest list.
+
+- Showers list (found while checking the shower words live, Trucker mode on by launch flag for one run): "Showers ahead" listed travel agents (Ananya Holidays, Rothberger Travel) because the "travel center" search term matches them, and a U-Haul desk inside a truck stop as a second row. New Rust rule `shower_stop_admissible` (truck stop brand, or a name that says truck stop, truck plaza, travel center, travel plaza or travel stop; never a rental desk), bridged and used in `POIService` for the search hits and the remembered rows. Seen on the sideways iPhone 17: TA Travel Center with "Showers" and "no showers?" at row size, Truckers Inn, Lake Mills Truck Stop; no travel agents.
+- Seen and left (data, not named by the owner): in Trucker mode the Rest list near downtown Madison shows visitor centers and a university building with "in 0 mi" and a 22 minute detour.
+
+### 2026-11-16, later: truck parking and showers lists
+
+- Showers: a rental desk inside a truck stop ("U-Haul Neighborhood Dealer @ Truckers Inn Travel Plaza") is left out; the stop has its own row. Rows remembered from an earlier search go through the same rule. Seen on the iPhone 17: TA Travel Center, Truckers Inn Travel Plaza, Lake Mills Truck Stop, Edgerton Travel Plaza; no rental desk.
+- Truck parking: between Madison and Milwaukee the list said "No truck parking found ahead on this route." while two truck stops stood on the way. The search asked only for "truck parking". It now also asks for "truck stop" and "rest area", and the rule leaves out truck businesses that are not parking (rental, dealer, repair, sales). Seen on the iPhone 17: TA Travel Center, Truckers Inn Travel Plaza, Lake Mills Truck Stop.
+- Weigh station list and Trucker radio seen upright: rows even, no cut words.
+- Rust: full `cargo +1.93.0 test` had 0 failures before the truck parking change; the places tests (26) pass after it; `cargo fmt --check` clean.
+- Swift: format clean; FLOWSTests 1014 run, 0 failed, 1 skipped; iOS build succeeded.

@@ -2466,6 +2466,11 @@ public func flows_places_truck_parking_admissible<GenericToRustStr: ToRustStr>(_
         __swift_bridge__$flows_places_truck_parking_admissible(nameAsRustStr)
     })
 }
+public func flows_places_shower_stop_admissible<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr) -> Bool {
+    return name.toRustStr({ nameAsRustStr in
+        __swift_bridge__$flows_places_shower_stop_admissible(nameAsRustStr)
+    })
+}
 public func flows_places_index_parse(_ data: UnsafeBufferPointer<UInt8>) -> Optional<FlowsPlacesIndex> {
     { let val = __swift_bridge__$flows_places_index_parse(data.toFfiSlice()); if val != nil { return FlowsPlacesIndex(ptr: val!) } else { return nil } }()
 }

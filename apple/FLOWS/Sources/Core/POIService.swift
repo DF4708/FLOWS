@@ -402,7 +402,10 @@ final class POIService: ObservableObject {
         case .truckParking:
             // Legal overnight parking: truck stops, official rest areas, and
             // the signed ramp/weigh-station lots states allow.
-            return (["truck parking", "rest area truck parking"], nil)
+            // "truck parking" alone found nothing between Madison and
+            // Milwaukee (2026-11-16) while two truck stops stood on the way:
+            // the stops and rest areas are asked for by name as well.
+            return (["truck parking", "rest area truck parking", "truck stop", "rest area"], nil)
         case .parking:
             return (["parking", "free parking"], nil)
         case .weighStation:
@@ -721,6 +724,7 @@ final class POIService: ObservableObject {
             category.map { cat in
                 EverydayPlaces.shared.instantResults(in: cat, near: position)
                     .filter { kind != .truckParking || Self.truckCanPark(named: $0.name) }
+                    .filter { kind != .shower || Self.showerStop(named: $0.name) }
                     .prefix(SearchLimits.instantRows).map { Self.instantRow(for: $0, from: position) }
             } ?? []
         if !everyday.isEmpty {
@@ -913,6 +917,11 @@ final class POIService: ObservableObject {
         // and campus garage nearby — low-clearance ramps no truck fits.
         if kind == .truckParking {
             unique = unique.filter { Self.truckCanPark(named: $0.name ?? "") }
+        }
+        // Showers: a "travel center" search also finds every travel agent
+        // nearby, and a driver sent there finds no shower.
+        if kind == .shower {
+            unique = unique.filter { Self.showerStop(named: $0.name ?? "") }
         }
 
         // Prices/ratings come from main-actor state; the O(items × vertices)
@@ -1434,6 +1443,12 @@ final class POIService: ObservableObject {
     /// `truck_parking_admissible`).
     nonisolated static func truckCanPark(named name: String) -> Bool {
         !name.isEmpty && flows_places_truck_parking_admissible(name)
+    }
+
+    /// Somewhere a driver can shower: a truck stop or travel center, never a
+    /// travel agent (rust/flows-core places.rs `shower_stop_admissible`).
+    nonisolated static func showerStop(named name: String) -> Bool {
+        !name.isEmpty && flows_places_shower_stop_admissible(name)
     }
 
     func clearResults() {
