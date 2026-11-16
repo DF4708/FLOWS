@@ -449,7 +449,7 @@ struct TowingCard: View {
         .onGeometryChange(for: CGFloat.self) {
             $0.size.width
         } action: {
-            cardWidth = $0
+            if abs(cardWidth - $0) > 0.5 { cardWidth = $0 }
         }
         .floatingCard()
         .frame(maxWidth: golden.cardMax)

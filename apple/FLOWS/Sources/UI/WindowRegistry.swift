@@ -388,7 +388,7 @@ struct WindowBox<Content: View>: View {
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
                         } action: {
-                            natural = $0
+                            if abs(natural - $0) > 0.5 { natural = $0 }
                             if !probe { registry.setContentHeight(slot, $0) }
                         }
                 }

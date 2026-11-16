@@ -2287,7 +2287,7 @@ struct RouteChoicesView: View {
                     .onGeometryChange(
                         for: CGFloat.self,
                         of: { $0.size.height },
-                        action: { stopRowHeight = $0 })
+                        action: { if abs(stopRowHeight - $0) > 0.5 { stopRowHeight = $0 } })
             }
             if stage.stage == .tripOptions {
                 // The window hugs its rows: a ScrollView takes every point it is
@@ -2303,7 +2303,7 @@ struct RouteChoicesView: View {
                     .onGeometryChange(
                         for: CGFloat.self,
                         of: { $0.size.height },
-                        action: { tripGridHeight = $0 })
+                        action: { if abs(tripGridHeight - $0) > 0.5 { tripGridHeight = $0 } })
                 }
                 .frame(
                     height: min(
@@ -2446,7 +2446,7 @@ struct RouteChoicesView: View {
                     .onGeometryChange(
                         for: CGFloat.self,
                         of: { $0.size.height },
-                        action: { routeListHeight = $0 })
+                        action: { if abs(routeListHeight - $0) > 0.5 { routeListHeight = $0 } })
                 }
                 .scrollTargetBehavior(.viewAligned)
                 // A ScrollView takes every point it is offered: one short
@@ -2455,7 +2455,7 @@ struct RouteChoicesView: View {
                 .onGeometryChange(
                     for: CGFloat.self,
                     of: { $0.size.height },
-                    action: { routeListRoom = $0 }
+                    action: { if abs(routeListRoom - $0) > 0.5 { routeListRoom = $0 } }
                 )
                 .footFade(routeListHeight > routeListRoom + 0.5)
             }

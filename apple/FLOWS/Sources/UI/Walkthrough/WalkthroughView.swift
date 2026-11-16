@@ -91,7 +91,7 @@ struct WalkthroughView: View {
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
                         } action: {
-                            cardHeight = $0
+                            if abs(cardHeight - $0) > 0.5 { cardHeight = $0 }
                         }
                     }
                 }

@@ -441,7 +441,8 @@ struct ScrollWhenTight<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
-                    contentHeight = growsOnly ? max(contentHeight, height) : height
+                    let next = growsOnly ? max(contentHeight, height) : height
+                    if abs(next - contentHeight) > 0.5 { contentHeight = next }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)

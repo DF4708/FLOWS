@@ -113,7 +113,9 @@ struct TutorialView: View {
         .onGeometryChange(for: CGSize.self) {
             $0.size
         } action: {
-            wordsSize = $0
+            if abs(wordsSize.width - $0.width) > 0.5 || abs(wordsSize.height - $0.height) > 0.5 {
+                wordsSize = $0
+            }
         }
     }
 

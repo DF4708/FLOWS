@@ -863,3 +863,23 @@ order and preloading; the safe effect for F13; no fade at the left edge of
 the scrolled stop-button row; the legend is narrower than Routes on a phone;
 dashes in two titles and in some Settings help lines; Settings while driving
 not yet looked at on an iPad.
+
+### Eighth pass (2026-11-16, iPhone simulator)
+
+- **Freeze when a phone is turned back upright while driving: fixed.** The
+  app stayed drawn at the sideways size with the lower half black. It was
+  not a sizing fault: the main thread never left the turn's layout pass.
+  The debugger showed the instruments window storing its measured height
+  as 225.50399999999996, then 225.50400000000002, over and over; each new
+  number redrew the screen, which measured again. The height is now stored
+  only when it moves by half a point (`NavigationHUD.instrumentColumn`).
+  Seen in the simulator: drive, turn left, turn right, twice in a row, the
+  drive screen comes back whole each time.
+- The same half-point guard now sits on every other stored measurement
+  (`WindowBox.natural`, the scroll card's content height, the alert card
+  width, the stop list height, the route list heights, the walkthrough
+  card, the tutorial words), so none of them can loop the same way.
+- Settled, no change needed: sideways, the fuel gauge window sits at its
+  own icon's height (closing it puts the icon where the X was).
+- Checks: swift format CLEAN; iOS build and Mac build SUCCEEDED;
+  FLOWSTests 1014 tests, 1 skipped, 0 failures.

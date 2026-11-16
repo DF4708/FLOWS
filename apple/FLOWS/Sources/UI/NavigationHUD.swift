@@ -734,9 +734,15 @@ struct NavigationHUD: View {
         } action: {
             // Measured only while the bar is up, so the answer to "does the
             // bar fit" does not change because the bar left.
+            // Stored only when it moved by half a point: the height came back
+            // a hair different each pass (225.50399999999996, then
+            // 225.50400000000002), every new number redrew the screen, and a
+            // phone turned back upright while driving never finished the
+            // turn.
             if !showsSpeedSign || speedBarFits {
-                instrumentRest = max($0 - speedBarHeight, 0)
-            } else if averageFits {
+                let rest = max($0 - speedBarHeight, 0)
+                if abs(rest - instrumentRest) > 0.5 { instrumentRest = rest }
+            } else if averageFits, abs($0 - instrumentSlim) > 0.5 {
                 instrumentSlim = $0
             }
         }
@@ -1295,7 +1301,7 @@ struct NavigationHUD: View {
                     .onGeometryChange(
                         for: CGFloat.self,
                         of: { $0.size.height },
-                        action: { poiListHeight = $0 })
+                        action: { if abs(poiListHeight - $0) > 0.5 { poiListHeight = $0 } })
                 }
                 .frame(maxHeight: golden.listMaxHeight)
                 .footFade(poiListHeight > golden.listMaxHeight + 0.5)
