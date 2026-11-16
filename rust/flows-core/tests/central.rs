@@ -3292,3 +3292,181 @@ fn seeded_rest_miles_are_the_nearer_of_time_and_miles() {
         assert!((miles_shown(secs, -5.0, trip_m, trip_s) - by_time).abs() < 1e-9);
     }
 }
+
+// Rest stops: a garage, a ramp or a station is not one (owner 2026-11-13,
+// "No Amtrak, no paid parking"), and a real rest stop is never dropped.
+#[test]
+fn seeded_rest_stop_names_drop_garages_and_stations() {
+    use flows_core::places_text::{is_rest_noise, REST_KEEP, REST_NOISE};
+    let plain = [
+        "Ovation", "Lake", "Mills", "Downtown", "State", "Street", "North", "I-94", "13", "Center",
+    ];
+    let mut seed = Seed(0x0E57_2026_1116_0002);
+    for _ in 0..4_000 {
+        let mut name: Vec<&str> = (0..1 + seed.pick(3))
+            .map(|_| plain[seed.pick(plain.len())])
+            .collect();
+        // Plain words alone say nothing against a place.
+        assert!(!is_rest_noise(&name.join(" ")), "{name:?}");
+        // One noise word anywhere marks it, in any letter case.
+        let noise = REST_NOISE[seed.pick(REST_NOISE.len())];
+        let at = seed.pick(name.len() + 1);
+        name.insert(at, noise);
+        let noisy = name.join(" ");
+        assert!(is_rest_noise(&noisy), "{noisy}");
+        assert!(is_rest_noise(&noisy.to_uppercase()), "{noisy}");
+        // Only as a whole word: glued to another word it is a different word.
+        assert!(
+            !is_rest_noise(&noisy.replace(noise, &format!("{noise}x"))),
+            "{noisy}"
+        );
+        // A rest-stop word keeps the place whatever else the name says.
+        let keep = REST_KEEP[seed.pick(REST_KEEP.len())];
+        let at = seed.pick(name.len() + 1);
+        name.insert(at, keep);
+        assert!(!is_rest_noise(&name.join(" ")), "{name:?}");
+    }
+    assert!(is_rest_noise("Ovation Parking"));
+    assert!(is_rest_noise("Destination Madison"));
+    assert!(is_rest_noise("Wisconsin Department of Tourism"));
+    assert!(is_rest_noise("Anna Vilas Hall"));
+    assert!(!is_rest_noise("Marshall Rest Area"));
+    assert!(!is_rest_noise("Downtown Visitor Center"));
+    assert!(!is_rest_noise("Travel Wisconsin Welcome Center"));
+    assert!(is_rest_noise("Amtrak - Milwaukee Intermodal Station"));
+    assert!(!is_rest_noise("Rest Area 13 Truck Parking"));
+    assert!(!is_rest_noise("Love's Travel Stop"));
+    assert!(!is_rest_noise("Buc-ee's"));
+    assert!(!is_rest_noise(""));
+}
+
+// Rest stops, the positive side: the searches are broad, so a listing stays
+// only when its name says rest stop or the map files it as a stopping
+// place, and a garage or an office never stays.
+#[test]
+fn seeded_rest_stops_need_a_rest_name_or_a_stop_category() {
+    use flows_core::places_text::{
+        is_rest_noise, is_rest_stop, REST_NAMES, REST_NOISE, TRAVEL_STOPS,
+    };
+    let plain = [
+        "Anna", "Vilas", "Veterans", "Post", "8483", "Lake", "Mills", "Downtown", "North", "I-94",
+    ];
+    let mut seed = Seed(0x0E57_2026_1116_0003);
+    for _ in 0..4_000 {
+        let mut name: Vec<&str> = (0..1 + seed.pick(3))
+            .map(|_| plain[seed.pick(plain.len())])
+            .collect();
+        // A plain name is a stop only by its map category.
+        assert!(!is_rest_stop(&name.join(" "), false), "{name:?}");
+        assert!(is_rest_stop(&name.join(" "), true), "{name:?}");
+        // "travel" alone is not a rest name; with a travel-stop word it is.
+        let mut travel = name.clone();
+        travel.insert(seed.pick(travel.len() + 1), "Travel");
+        assert!(!is_rest_stop(&travel.join(" "), false), "{travel:?}");
+        travel.push(TRAVEL_STOPS[seed.pick(TRAVEL_STOPS.len())]);
+        assert!(is_rest_stop(&travel.join(" "), false), "{travel:?}");
+        // One rest word anywhere makes it a stop, in any letter case.
+        let word = REST_NAMES[seed.pick(REST_NAMES.len())];
+        let mut named = name.clone();
+        named.insert(seed.pick(named.len() + 1), word);
+        let rest = named.join(" ");
+        assert!(is_rest_stop(&rest, false), "{rest}");
+        assert!(is_rest_stop(&rest.to_uppercase(), false), "{rest}");
+        // Only as a whole word.
+        assert!(
+            !is_rest_stop(&rest.replace(word, &format!("{word}x")), false),
+            "{rest}"
+        );
+        // A noise word beats the map category, and the answer is the veto's.
+        let noise = REST_NOISE[seed.pick(REST_NOISE.len())];
+        name.insert(seed.pick(name.len() + 1), noise);
+        let noisy = name.join(" ");
+        assert!(is_rest_noise(&noisy), "{noisy}");
+        assert!(!is_rest_stop(&noisy, true), "{noisy}");
+    }
+    for (name, category, stays) in [
+        ("Downtown Visitor Center", false, true),
+        ("Travel Wisconsin Welcome Center", false, true),
+        ("Rest Area 13 Truck Parking", false, true),
+        ("Love's Travel Stop", false, true),
+        ("Buc-ee's", false, true),
+        ("Lake Mills Service Plaza", false, true),
+        ("Kwik Trip", true, true),
+        ("University of Wisconsin-Madison Arboretum", true, true),
+        ("Travel Wisconsin", false, false),
+        ("Anna Vilas Hall", false, false),
+        (
+            "Veterans of Foreign Wars Truax-Longmire Post 8483",
+            false,
+            false,
+        ),
+        ("Ovation Parking", true, false),
+        ("Amtrak - Milwaukee Intermodal Station", true, false),
+        ("", false, false),
+    ] {
+        assert_eq!(is_rest_stop(name, category), stays, "{name}");
+    }
+}
+
+// Shelter labels: a hazard word in the name wins, then one in the search;
+// with neither, the search says what the place is. A cafe found by the
+// ordinary-building search is "Indoors", never an "Emergency shelter".
+#[test]
+fn seeded_shelter_labels_follow_the_search_that_found_them() {
+    use flows_core::places_text::{shelter_type, SHELTER_TYPE_NAMES};
+    let plain = [
+        "Steenbock's",
+        "Orchard",
+        "Open",
+        "Book",
+        "Cafe",
+        "Fresh",
+        "Madison",
+        "Market",
+        "Civic",
+        "Lincoln",
+    ];
+    let hazards = [
+        ("Tornado", 0u8),
+        ("Storm", 0),
+        ("Flood", 1),
+        ("Tsunami", 1),
+        ("Cooling", 2),
+        ("Warming", 3),
+    ];
+    let searches = [
+        ("restaurant", 5u8),
+        ("public library", 5),
+        ("rest area", 6),
+        ("emergency shelter", 4),
+        ("", 4),
+    ];
+    let mut seed = Seed(0x0E57_2026_1116_0004);
+    for _ in 0..4_000 {
+        let mut name: Vec<&str> = (0..1 + seed.pick(3))
+            .map(|_| plain[seed.pick(plain.len())])
+            .collect();
+        let (query, code) = searches[seed.pick(searches.len())];
+        // A plain name takes the label of the search that found it.
+        assert_eq!(
+            shelter_type(&name.join(" "), query),
+            code,
+            "{name:?} {query}"
+        );
+        // A hazard word in the name beats every search, in any letter case.
+        let (hazard, kind) = hazards[seed.pick(hazards.len())];
+        name.insert(seed.pick(name.len() + 1), hazard);
+        let named = name.join(" ");
+        assert_eq!(shelter_type(&named, query), kind, "{named} {query}");
+        assert_eq!(shelter_type(&named.to_lowercase(), query), kind, "{named}");
+    }
+    // A hazard word in the search beats what the search is for.
+    assert_eq!(
+        shelter_type("Community Center", "tornado shelter storm shelter"),
+        0
+    );
+    assert_eq!(shelter_type("Open Book Cafe", "restaurant"), 5);
+    assert_eq!(shelter_type("Lincoln High School Gymnasium", ""), 4);
+    assert_eq!(SHELTER_TYPE_NAMES[5], "Indoors");
+    assert_eq!(SHELTER_TYPE_NAMES[6], "Place to park");
+}

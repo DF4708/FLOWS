@@ -176,7 +176,7 @@ struct NavigationHUD: View {
                 }
             }
             WindowBox(slot: .bottomBar, measured: false, alignment: .bottom, tagsRegion: false) {
-                if !searchingInShortWindow {
+                if !searchingInShortWindow, !typingInSettings {
                     bottomBar
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -207,9 +207,7 @@ struct NavigationHUD: View {
                     // through another.
                     .environment(\.halfClearCards, true)
             }
-            #if os(macOS)
-                WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
-            #endif
+            WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
             ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
                 if registry.iconFrames.indices.contains(index) {
                     let frame = registry.iconFrames[index]
@@ -332,6 +330,13 @@ struct NavigationHUD: View {
         (isCompact || isShort)
             && ((model.imminentWarning != nil && !model.imminentWarningTucked)
                 || model.crash.state != .idle)
+    }
+
+    /// A Settings text field has the keyboard on a small screen, or the
+    /// phone is on its side: the drive bar steps aside so Settings keeps the
+    /// room under the directions.
+    private var typingInSettings: Bool {
+        model.showSettings && golden.small && (registry.screenShrunk || isShort)
     }
 
     /// The station search has the keyboard in a short window.
@@ -610,6 +615,9 @@ struct NavigationHUD: View {
     /// The round icons of the strip: the gear, then the tucked windows.
     private var driveIcons: [StripIcon] {
         guard showsCornerRow else { return [] }
+        // A small screen gives Settings the whole room under the directions,
+        // and its own close button stands where the gear was.
+        if model.showSettings, golden.small { return [] }
         var icons: [StripIcon] = [.gear]
         for badge in CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack) {
             icons.append(.tucked(badge))
@@ -629,9 +637,7 @@ struct NavigationHUD: View {
         if cardsShown { open.append(.cards) }
         if detailCards != nil { open.append(.infoCard) }
         if instrumentsFit { open.append(.instruments) }
-        #if os(macOS)
-            if model.showSettings { open.append(.settings) }
-        #endif
+        if model.showSettings { open.append(.settings) }
         return PlanningSync(state: .driving, open: open, icons: driveIcons.count)
     }
 
@@ -1331,19 +1337,17 @@ struct NavigationHUD: View {
             if isCompact {
                 // A phone's row can be too narrow for the words and the
                 // button side by side (a name and a phone number were cut):
-                // the button then goes under the words.
+                // the button then sits on the name's line, and the name
+                // takes a second line. It used to go under all the words,
+                // which left a hotel row a third taller with a blank band.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: GoldenLive.gap(8)) {
                         poiLead(ranked, local: local)
                         Spacer(minLength: 8)
                         poiAddButton(ranked)
                     }
-                    VStack(alignment: .trailing, spacing: GoldenLive.gap(4)) {
-                        HStack(spacing: GoldenLive.gap(8)) {
-                            poiLead(ranked, local: local)
-                            Spacer(minLength: 0)
-                        }
-                        poiAddButton(ranked)
+                    HStack(spacing: GoldenLive.gap(8)) {
+                        poiLead(ranked, local: local, buttonOnNameLine: true)
                     }
                 }
             } else {
@@ -1365,7 +1369,9 @@ struct NavigationHUD: View {
     }
 
     /// The tile and the words of one stop row.
-    private func poiLead(_ ranked: POIService.RankedPOI, local: LocalMarks.Mark) -> some View {
+    private func poiLead(
+        _ ranked: POIService.RankedPOI, local: LocalMarks.Mark, buttonOnNameLine: Bool = false
+    ) -> some View {
         Group {
             // The tile left of the name: a major chain's official logo, else
             // its initials in its own colours, else the local business's own
@@ -1373,58 +1379,64 @@ struct NavigationHUD: View {
             brandTile(ranked, local: local)
             VStack(alignment: .leading, spacing: 1) {
                 // The brand as it writes itself: the map says "bp".
-                Text(BrandMark.displayName(ranked.item.name ?? "Stop"))
-                    .scaledFont(size: 14, weight: .semibold)
-                    .lineLimit(1)
-                    .goldenFrame(maxWidth: 240, alignment: .leading)
-                HStack(spacing: GoldenLive.gap(6)) {
-                    // Only a stop ranked along the route has miles AHEAD and a
-                    // detour; the rest are a straight line from the vehicle.
-                    let miles = max(ranked.aheadMeters, 0) / 1609.344
-                    switch ranked.placement {
-                    case .onRoute:
-                        // One text, so a narrow card wraps it between words
-                        // instead of stacking "in 2" over "mi".
-                        Text(
-                            String(
-                                "in \(miles.fixed(0)) mi · +\((2 * ranked.detourMeters / POIRanking.detourSpeedMps / 60).fixed(0)) min detour"
-                            ))
-                    case .straightLine:
-                        Text(String("\(miles.fixed(0)) mi away"))
-                    case .offRoute:
-                        Text(String("\(miles.fixed(0)) mi away · not on your route"))
-                    }
-                    if ranked.showers == .standard || ranked.showers == .likely {
-                        Label(ranked.showers.rawValue, systemImage: "shower.fill")
-                            .scaledFont(.caption2, weight: .semibold)
-                            .foregroundStyle(.blue)
-                        // Driver correction. The shower claim here is a brand
-                        // assumption ("Love's has showers"), and a trucker who
-                        // detours for one and finds none has earned the right
-                        // to say so — `ShowerAvailability.disprove` has been
-                        // implemented and persisted all along with nothing
-                        // able to call it, so the top rung of the resolution
-                        // ladder (.disproven) was unreachable.
-                        Button {
-                            let c = ranked.item.placemark.coordinate
-                            ShowerAvailability.disprove(lat: c.latitude, lon: c.longitude)
-                            model.poi.refreshShowerResolution()
-                        } label: {
-                            Text("· no showers?")
-                                .scaledFont(.caption2)
+                if buttonOnNameLine {
+                    // The miles ride beside the button too: under a
+                    // one-line name the button's height left a blank band
+                    // above them (seen on the shelter list, 2026-11-16).
+                    HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(BrandMark.displayName(ranked.item.name ?? "Stop"))
+                                .scaledFont(size: 14, weight: .semibold)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            poiMilesLine(ranked)
+                                .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
-                                .underline()
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .buttonStyle(.plain)
-                        .help("Report that this stop has no showers — FLOWS will stop claiming it does")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        poiAddButton(ranked)
                     }
-                    if let fee = ranked.parkingFee {
-                        Text(fee ? "· Paid" : "· Free")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(fee ? Color.secondary : Theme.riskGreen)
-                    }
-                    if let type = ranked.shelterType {
-                        Text("· \(type)").fontWeight(.semibold)
+                } else {
+                    Text(BrandMark.displayName(ranked.item.name ?? "Stop"))
+                        .scaledFont(size: 14, weight: .semibold)
+                        .lineLimit(1)
+                        .goldenFrame(maxWidth: 240, alignment: .leading)
+                }
+                // A phone's card has no room for the shower words beside the
+                // miles (the miles wrapped into a narrow stack): they take
+                // the next line there.
+                let line =
+                    isCompact
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+                    : AnyLayout(HStackLayout(spacing: GoldenLive.gap(6)))
+                line {
+                    if !buttonOnNameLine { poiMilesLine(ranked) }
+                    if ranked.showers == .standard || ranked.showers == .likely {
+                        HStack(spacing: GoldenLive.gap(6)) {
+                            Label(ranked.showers.rawValue, systemImage: "shower.fill")
+                                .scaledFont(.caption2, weight: .semibold)
+                                .foregroundStyle(.blue)
+                            // Driver correction. The shower claim here is a brand
+                            // assumption ("Love's has showers"), and a trucker who
+                            // detours for one and finds none has earned the right
+                            // to say so — `ShowerAvailability.disprove` has been
+                            // implemented and persisted all along with nothing
+                            // able to call it, so the top rung of the resolution
+                            // ladder (.disproven) was unreachable.
+                            Button {
+                                let c = ranked.item.placemark.coordinate
+                                ShowerAvailability.disprove(lat: c.latitude, lon: c.longitude)
+                                model.poi.refreshShowerResolution()
+                            } label: {
+                                Text(isCompact ? "no showers?" : "· no showers?")
+                                    .scaledFont(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .underline()
+                            }
+                            .buttonStyle(.plain)
+                            .help("Report that this stop has no showers — FLOWS will stop claiming it does")
+                        }
                     }
                 }
                 .scaledFont(.caption)
@@ -1472,6 +1484,36 @@ struct NavigationHUD: View {
         }
     }
 
+    /// How far a stop is and what it adds, with its fee or shelter kind.
+    private func poiMilesLine(_ ranked: POIService.RankedPOI) -> some View {
+        HStack(spacing: GoldenLive.gap(6)) {
+            // Only a stop ranked along the route has miles AHEAD and a
+            // detour; the rest are a straight line from the vehicle.
+            let miles = max(ranked.aheadMeters, 0) / 1609.344
+            switch ranked.placement {
+            case .onRoute:
+                // One text, so a narrow card wraps it between words
+                // instead of stacking "in 2" over "mi".
+                Text(
+                    String(
+                        "in \(miles.fixed(0)) mi · +\((2 * ranked.detourMeters / POIRanking.detourSpeedMps / 60).fixed(0)) min detour"
+                    ))
+            case .straightLine:
+                Text(String("\(miles.fixed(0)) mi away"))
+            case .offRoute:
+                Text(String("\(miles.fixed(0)) mi away · not on your route"))
+            }
+            if let fee = ranked.parkingFee {
+                Text(fee ? "· Paid" : "· Free")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(fee ? Color.secondary : Theme.riskGreen)
+            }
+            if let type = ranked.shelterType {
+                Text("· \(type)").fontWeight(.semibold)
+            }
+        }
+    }
+
     /// The price column of a wide stop row.
     @ViewBuilder
     private func poiPriceColumn(_ ranked: POIService.RankedPOI) -> some View {
@@ -1496,7 +1538,17 @@ struct NavigationHUD: View {
     }
 
     private func poiAddButton(_ ranked: POIService.RankedPOI) -> some View {
-        Button("Add stop") {
+        // A place already on the trip wears the added-stop colour of its map
+        // pin and its button takes it off again (owner 2026-11-15: "Add"
+        // turns into "Remove"). It cannot be added twice.
+        let name = ranked.item.name ?? "Stop"
+        let at = ranked.item.placemark.coordinate
+        let added = model.isDriveStop(name: name, coordinate: at)
+        return Button(added ? "Remove" : "Add stop") {
+            guard !added else {
+                Task { await model.removeDriveStop(name: name, coordinate: at) }
+                return
+            }
             // A picked chain's logo stays cached (LogoCache's weekly check).
             if !BrandMark.logoClientID.isEmpty,
                 let domain = BrandMark.logoDomain(for: ranked.item.name ?? "")
@@ -1511,9 +1563,13 @@ struct NavigationHUD: View {
         .buttonStyle(.plain)
         .goldenPadding(.horizontal, 12)
         .goldenFrame(minHeight: 32)
-        .background(Theme.cta)
-        .foregroundStyle(Theme.onCTA)
+        .background(added ? AddedStopMark.color : Theme.cta)
+        .foregroundStyle(added ? Color.white : Theme.onCTA)
         .clipShape(Capsule())
+        .accessibilityLabel(
+            added
+                ? "Remove \(BrandMark.displayName(ranked.item.name ?? "Stop")) from the trip"
+                : "Add \(BrandMark.displayName(ranked.item.name ?? "Stop")) as a stop")
     }
 
     /// A stop's price, in words. PRICE: the big slot shows LIVE station
@@ -2360,14 +2416,16 @@ struct NavigationHUD: View {
             VStack(spacing: GoldenLive.gap(8)) {
                 controlsTwoRows
                 ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: golden.small)
+                    poiButtonRow(iconOnly: golden.small).goldenPadding(.trailing, 16)
                 }
+                .sideFade()
             }
             VStack(spacing: GoldenLive.gap(8)) {
                 controlsThreeRows
                 ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: golden.small)
+                    poiButtonRow(iconOnly: golden.small).goldenPadding(.trailing, 16)
                 }
+                .sideFade()
             }
         }
         .floatingCard()
@@ -3673,17 +3731,28 @@ struct NavigationHUD: View {
 
     @ViewBuilder
     private func icon(for kind: POIService.Kind) -> some View {
-        if model.poi.isSearching && model.poi.activeKind == kind {
-            // The spinner only ever appears on the PRESSED button, whose
-            // fill is the CTA — near-black by day and near-white by night.
-            // Untinted, or tinted a fixed light gray, it vanishes into one
-            // of the two.
-            ProgressView().controlSize(.small).tint(Theme.onCTA)
-        } else if kind == .rest {
-            BenchIcon(size: 16)  // the actual park bench
-        } else {
-            Image(systemName: kind.symbol)
-                .scaledFont(size: 15, weight: .semibold)
+        // The spinner is drawn over the hidden picture, so the button keeps
+        // its width: the row's buttons are all as wide as the widest picture,
+        // and swapping that one for a small spinner shrank every button and
+        // slid the row (seen 2026-11-16 on Shelter).
+        let busy = model.poi.isSearching && model.poi.activeKind == kind
+        Group {
+            if kind == .rest {
+                BenchIcon(size: 16)  // the actual park bench
+            } else {
+                Image(systemName: kind.symbol)
+                    .scaledFont(size: 15, weight: .semibold)
+            }
+        }
+        .opacity(busy ? 0 : 1)
+        .overlay {
+            if busy {
+                // The spinner only ever appears on the PRESSED button, whose
+                // fill is the CTA — near-black by day and near-white by
+                // night. Untinted, or tinted a fixed light gray, it vanishes
+                // into one of the two.
+                ProgressView().controlSize(.small).tint(Theme.onCTA)
+            }
         }
     }
 

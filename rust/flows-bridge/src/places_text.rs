@@ -38,6 +38,7 @@ mod ffi {
         fn flows_places_text_parking_fee(name: &str) -> i32;
         fn flows_places_text_shelter_type(name: &str, query: &str) -> u8;
         fn flows_places_text_is_shelter_noise(name: &str) -> bool;
+        fn flows_places_text_is_rest_stop(name: &str, stop_category: bool) -> bool;
         fn flows_places_text_asked_name_matches(asked: &str, name: &str) -> bool;
 
         // ---- RatingsAndCost ----
@@ -150,6 +151,9 @@ pub fn flows_places_text_shelter_type(name: &str, query: &str) -> u8 {
 }
 pub fn flows_places_text_is_shelter_noise(name: &str) -> bool {
     contain(false, || pt::is_shelter_noise(name))
+}
+pub fn flows_places_text_is_rest_stop(name: &str, stop_category: bool) -> bool {
+    contain(false, || pt::is_rest_stop(name, stop_category))
 }
 pub fn flows_places_text_asked_name_matches(asked: &str, name: &str) -> bool {
     contain(false, || pt::asked_name_matches(asked, name))

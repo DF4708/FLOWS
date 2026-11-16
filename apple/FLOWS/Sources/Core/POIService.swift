@@ -785,6 +785,20 @@ final class POIService: ObservableObject {
         if kind == .shelter {
             unique = unique.filter { !BrandKnowledge.isShelterNoise(name: $0.name ?? "") }
         }
+        // Rest stops: the searches are broad. A parking garage led the list
+        // in Madison (2026-11-16), and "public restroom" brought a campus
+        // hall and a veterans post. A row stays when its name says rest
+        // stop or the map files it as a stopping place.
+        if kind == .rest {
+            let stops: [MKPointOfInterestCategory] = [
+                .restroom, .park, .nationalPark, .campground, .gasStation,
+            ]
+            unique = unique.filter { item in
+                BrandKnowledge.isRestStop(
+                    name: item.name ?? "",
+                    stopCategory: item.pointOfInterestCategory.map(stops.contains) ?? false)
+            }
+        }
         // Tourist stops: the searches are broad, so only real attractions
         // stay (a county park or a museum café is not one).
         if kind == .tourist {
@@ -1380,13 +1394,37 @@ private func dedupIndices(_ items: [MKMapItem], locationOnly: Bool) -> [Int] {
     let coords = items.map(\.placemark.coordinate)
     let lats = coords.map(\.latitude)
     let lons = coords.map(\.longitude)
-    return names.with { joined, lens, present in
+    let kept = names.with { joined, lens, present in
         lats.lent { la in
             lons.lent { lo in
                 flows_places_dedup(locationOnly, joined, lens, present, la, lo)
             }
         }
     }.map { Int($0) }
+    // One place the map lists under two names (a station and the brand on
+    // its pumps) answers one phone at one spot: one row stays, where the
+    // first was, under the name every list keeps (`twinNameWins`).
+    var out: [Int] = []
+    var seen: [(digits: String, lat: Double, lon: Double, slot: Int)] = []
+    for i in kept {
+        let digits = (items[i].phoneNumber ?? "").filter(\.isNumber)
+        guard digits.count >= 7 else {
+            out.append(i)
+            continue
+        }
+        let twin = seen.first {
+            $0.digits == digits && abs($0.lat - lats[i]) < 0.003 && abs($0.lon - lons[i]) < 0.003
+        }
+        if let twin {
+            if PlacesAlongRoute.twinNameWins(items[i].name, over: items[out[twin.slot]].name) {
+                out[twin.slot] = i
+            }
+        } else {
+            seen.append((digits, lats[i], lons[i], out.count))
+            out.append(i)
+        }
+    }
+    return out
 }
 
 /// Which POI button a scheduled trip need presses (kept out of

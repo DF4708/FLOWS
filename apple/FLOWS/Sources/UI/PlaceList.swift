@@ -368,10 +368,11 @@ struct AddOrRemoveButton: View {
                 add()
             }
         }
-        .scaledFont(size: 12, weight: .heavy)
+        // One size with the drive lists' "Add stop".
+        .scaledFont(size: 13, weight: .heavy)
         .buttonStyle(.plain)
         .goldenPadding(.horizontal, 12)
-        .goldenFrame(minHeight: 30)
+        .goldenFrame(minHeight: 32)
         .background(added ? AddedStopMark.color : Theme.cta)
         .foregroundStyle(added ? Color.white : Theme.onCTA)
         .clipShape(Capsule())

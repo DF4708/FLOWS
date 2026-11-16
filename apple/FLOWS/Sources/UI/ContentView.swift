@@ -448,22 +448,6 @@ struct ContentView: View {
     @State private var golden = GoldenScale()
     /// Where every floating window goes (WindowLayout does the math).
     @StateObject private var registry = WindowRegistry()
-    /// On a small screen while driving, Settings stops under the live
-    /// directions, so the driver still sees the next turn while a passenger
-    /// changes a setting (owner, 2026-11-15). Nil leaves the full sheet.
-    private var settingsHeightUnderDirections: CGFloat? {
-        guard model.mode == .navigating, golden.small,
-            let directions = registry.frame(for: .directions)
-        else { return nil }
-        // A sheet shorter than the screen floats a little above the foot on
-        // iOS 26 and later, so that lift comes off its height too: without
-        // it the sheet's top lay 3 points over the directions.
-        var lift: CGFloat = 0
-        if #available(iOS 26, *) { lift = 8 }
-        let room =
-            golden.size.height + safeInsets.bottom - directions.maxY - GoldenLive.gap(8) - lift
-        return room >= 200 ? room : nil
-    }
     /// Which left-menu screen is up, and the Plan Trip answer (P1, P3).
     @StateObject private var stageModel = PlannerStageModel()
 
@@ -891,16 +875,21 @@ struct ContentView: View {
                         dy: -rect.height * 0.4 - 3000)))
         }
         #if os(iOS)
-            // iOS keeps the system sheet (it owns swipe-down dismissal); the
-            // macOS panel presentation lives in the ZStack above.
-            .sheet(isPresented: $model.showSettings) {
+            // iOS keeps the system sheet while planning (it owns swipe-down
+            // dismissal). While driving, Settings is a window of the drive
+            // screen, held under the live directions: a dragged system sheet
+            // rode up over them (owner: nothing covers the directions).
+            .sheet(
+                isPresented: Binding(
+                    get: { model.showSettings && model.mode != .navigating },
+                    set: { model.showSettings = $0 })
+            ) {
                 SettingsSheet()
                 .environmentObject(model)
                 // Inside the sheet: it is presented into its own environment
                 // root, and a preferredColorScheme on the PRESENTER never
                 // reaches it — Settings opened bright white in a dark cab.
                 .preferredColorScheme(model.resolvedColorScheme)
-                .sheetUnderDirections(height: settingsHeightUnderDirections)
             }
             // A sheet is presented into its own environment root and does
             // NOT inherit the presenter's appearance — say it again here or
@@ -3452,6 +3441,8 @@ struct StripIconView: View {
     let icon: StripIcon
     /// A window with no room asked for: open it, tucking others away.
     let makeRoom: (WindowSlot) -> Void
+    /// A tucked window was brought back by hand (its panel id).
+    var broughtBack: (String) -> Void = { _ in }
 
     private func noRoomBadge(_ slot: WindowSlot) -> (symbol: String, name: String) {
         switch slot {
@@ -3475,6 +3466,7 @@ struct StripIconView: View {
             let restore = {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     CollapsedPanelTray.restore(badge.id, model: model)
+                    broughtBack(badge.id)
                 }
             }
             if badge.id == "rest" {
@@ -3713,6 +3705,21 @@ private struct PlanningChrome: View {
                     _ = model.collapsedPanels.insert(id)
                 }
             }
+            if slot == .risk || slot == .vehicleLimits { oneMenuAtATime(slot == .risk ? "legend" : "sliders") }
+        }
+    }
+
+    /// A small screen shows one menu at a time (owner, third post): the one
+    /// just brought back stays, and the route list or planner and the map
+    /// key or Vehicle limits make way for each other. The trip bar is one
+    /// line and stays with either.
+    private func oneMenuAtATime(_ id: String) {
+        guard phonePortrait else { return }
+        let side = ["legend", "sliders"]
+        if Self.mainMenuIDs.contains(id) {
+            model.tuckToMakeWay(side)
+        } else if side.contains(id) {
+            model.tuckToMakeWay([choosing ? "routes" : "planner"])
         }
     }
 
@@ -3740,6 +3747,14 @@ private struct PlanningChrome: View {
 
     private var phonePortrait: Bool {
         registry.windowClass == .phone && golden.size.width <= golden.size.height
+    }
+
+    /// Changes each time the planner or the route list comes up on a phone
+    /// held upright; ends in "up" while one of them is on screen.
+    private var mainMenuUpKey: String {
+        let main = choosing ? "routes" : "planner"
+        let up = phonePortrait && model.mode != .navigating && !model.collapsedPanels.contains(main)
+        return "\(main) \(up ? "up" : "down")"
     }
 
     var body: some View {
@@ -3784,7 +3799,7 @@ private struct PlanningChrome: View {
             ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
                 if registry.iconFrames.indices.contains(index) {
                     let frame = registry.iconFrames[index]
-                    StripIconView(icon: icon, makeRoom: makeRoom)
+                    StripIconView(icon: icon, makeRoom: makeRoom, broughtBack: oneMenuAtATime)
                         .chromeRegion("icon." + icon.id)
                         .position(x: frame.midX, y: frame.midY)
                 }
@@ -3804,6 +3819,13 @@ private struct PlanningChrome: View {
         .onChange(of: roadRoomKey, initial: true) { _, _ in watchRoadRoom() }
         .onChange(of: choosing) { _, now in
             if !now { model.restoreAutoTucked() }
+        }
+        // One menu at a time on a phone also when a menu comes up by itself
+        // (launch, the routes arriving, a trip ending): the planner or the
+        // route list is the one, and the map key waits in its icon.
+        .onChange(of: mainMenuUpKey, initial: true) { _, key in
+            guard key.hasSuffix("up") else { return }
+            model.tuckToMakeWay(["legend", "sliders"])
         }
         .onDisappear { roadRoomTask?.cancel() }
         // A click on the map used to hide the limits card until a filter was
@@ -3880,36 +3902,27 @@ struct OfflinePill: View {
     }
 }
 
-#if os(iOS)
-    extension View {
-        /// Holds a sheet to `height` (measured from the screen's foot) and
-        /// leaves what is above it live. Nil changes nothing.
-        @ViewBuilder
-        func sheetUnderDirections(height: CGFloat?) -> some View {
-            if let height {
-                presentationDetents([.height(height)])
-                    .presentationBackgroundInteraction(.enabled(upThrough: .height(height)))
-                    .presentationBackground(Theme.cardBackgroundSolid)
-            } else {
-                self
-            }
-        }
+/// Settings in its registry window (the Mac always; a phone or iPad while
+/// driving): the slot gives the size, the sheet scrolls inside it.
+struct SettingsWindowBody: View {
+    var body: some View {
+        SettingsSheet()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .shadow(color: Theme.cardShadow, radius: 18, y: 6)
     }
-#endif
 
-#if os(macOS)
-    /// Settings in its registry window: the slot gives the size, the sheet
-    /// scrolls inside it.
-    struct SettingsWindowBody: View {
-        var body: some View {
-            SettingsSheet()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                .shadow(color: Theme.cardShadow, radius: 18, y: 6)
-        }
+    /// Solid over the moving map on a phone, so the small words stay easy
+    /// to read.
+    private var background: Color {
+        #if os(macOS)
+            Theme.cardBackground
+        #else
+            Theme.cardBackgroundSolid
+        #endif
     }
-#endif
+}
 
 /// Set on the main actor when the sweep's slow feeds have all come in.
 @MainActor
@@ -4603,6 +4616,9 @@ struct SettingsSheet: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
+        .menuPickerFlush()
+        // One line: the menu label wrapped to two with half the row empty.
+        .fixedSize()
     }
 
     /// The shape picker with the map marker beside it: it re-reads the
@@ -4908,6 +4924,7 @@ struct SettingsSheet: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
+            .menuPickerFlush()
             .tint(Theme.riskGreen)
             Text(Self.musicHelp)
                 .scaledFont(.caption)
@@ -5291,6 +5308,7 @@ struct SettingsSheet: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
+            .menuPickerFlush()
             if model.cameraZoomMode == .manual {
                 HStack {
                     Text(zoomLabel(model.manualZoomMeters))
@@ -5883,6 +5901,9 @@ struct SettingsSheet: View {
             // NOT inherit the presenter's appearance — say it again here or
             // settings opens bright white in a dark cab.
             .presentationColorScheme(model.resolvedColorScheme)
+            // The system switch draws its ring about 2 points past its own
+            // frame, so every switch stood out past the right text edge.
+            .toggleStyle(EdgeSwitchStyle())
         #endif
     }
 }

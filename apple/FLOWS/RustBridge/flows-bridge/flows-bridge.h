@@ -573,6 +573,7 @@ int32_t __swift_bridge__$flows_places_text_gym_has_showers(struct RustStr name);
 int32_t __swift_bridge__$flows_places_text_parking_fee(struct RustStr name);
 uint8_t __swift_bridge__$flows_places_text_shelter_type(struct RustStr name, struct RustStr query);
 bool __swift_bridge__$flows_places_text_is_shelter_noise(struct RustStr name);
+bool __swift_bridge__$flows_places_text_is_rest_stop(struct RustStr name, bool stop_category);
 bool __swift_bridge__$flows_places_text_asked_name_matches(struct RustStr asked, struct RustStr name);
 uint8_t __swift_bridge__$flows_places_text_country_for_coordinate(double latitude, double longitude);
 void* __swift_bridge__$flows_places_text_check_breakpoints(uint8_t country);

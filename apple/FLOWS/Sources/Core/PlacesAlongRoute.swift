@@ -274,12 +274,49 @@ enum PlacesAlongRoute {
                     isPublicToilet: p.isPublicToilet)
             }
         }
+        let single = dropPhoneTwins(named)
         switch kind {
         case .rest?, .truckParking?, .weighStations?:
-            return dropFarSideTwins(named, route: route)
+            return dropFarSideTwins(single, route: route)
         default:
-            return named
+            return single
         }
+    }
+
+    /// One place the map lists twice under two names (a station and the brand
+    /// on its pumps) answers one phone at one spot: rows that share a full
+    /// phone number within about 300 m are one row. It stays where the first
+    /// one was found and carries the name that sorts first, so every list
+    /// shows the same name for it whatever order the map answered in.
+    static func dropPhoneTwins(_ places: [AlongPlace]) -> [AlongPlace] {
+        var out: [AlongPlace] = []
+        var seen: [(digits: String, at: CLLocationCoordinate2D, slot: Int)] = []
+        for p in places {
+            let digits = (p.phone ?? "").filter(\.isNumber)
+            guard digits.count >= 7 else {
+                out.append(p)
+                continue
+            }
+            let twin = seen.first { s in
+                s.digits == digits && abs(s.at.latitude - p.coordinate.latitude) < 0.003
+                    && abs(s.at.longitude - p.coordinate.longitude) < 0.003
+            }
+            if let twin {
+                if twinNameWins(p.name, over: out[twin.slot].name) { out[twin.slot] = p }
+            } else {
+                seen.append((digits, p.coordinate, out.count))
+                out.append(p)
+            }
+        }
+        return out
+    }
+
+    /// Of two names for one place, the one every list keeps: the one that
+    /// sorts first without case. No name loses to any name.
+    nonisolated static func twinNameWins(_ name: String?, over kept: String?) -> Bool {
+        guard let name, !name.isEmpty else { return false }
+        guard let kept, !kept.isEmpty else { return true }
+        return name.lowercased() < kept.lowercased()
     }
 
     /// A pair of rows within 2 miles along the road and a third of a mile of

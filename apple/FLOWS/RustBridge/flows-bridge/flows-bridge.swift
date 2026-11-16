@@ -2896,6 +2896,11 @@ public func flows_places_text_is_shelter_noise<GenericToRustStr: ToRustStr>(_ na
         __swift_bridge__$flows_places_text_is_shelter_noise(nameAsRustStr)
     })
 }
+public func flows_places_text_is_rest_stop<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr, _ stop_category: Bool) -> Bool {
+    return name.toRustStr({ nameAsRustStr in
+        __swift_bridge__$flows_places_text_is_rest_stop(nameAsRustStr, stop_category)
+    })
+}
 public func flows_places_text_asked_name_matches<GenericToRustStr: ToRustStr>(_ asked: GenericToRustStr, _ name: GenericToRustStr) -> Bool {
     return name.toRustStr({ nameAsRustStr in
         return asked.toRustStr({ askedAsRustStr in

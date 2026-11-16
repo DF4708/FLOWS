@@ -715,3 +715,151 @@ drive list; the gap above GO in Trip Options is wider than the chip gaps; the
 Meal timing switch sits flush at the right edge; the map place box sits left
 of centre to clear the icon column; pointer hover on the Mac; load order and
 preloading; the safe effect for F13.
+
+### Fourth pass (2026-11-16, iPhone simulator, after checkpoint 53c4e42)
+
+Saved first, as the owner asked: local commit 53c4e42 on the work branch (not
+pushed), a bundle of the work and the owner pictures in
+`FLOWS_backups/checkpoint-2026-11-16`. The old main stays as the compressed
+bundle in `FLOWS_backups/pre-waterfall-2026-11-12`; it is not to be deleted.
+
+Fixed and seen on the phone:
+
+- "Add stop" in a drive list now says "<name> added. The route now stops
+  there first." under the directions (`addStop`).
+- The gap above GO in Trip Options matched no other gap (an empty preload row
+  added a second one). The preload hangs on the stack itself now.
+- One menu at a time on a phone (third post): opening the map key or Vehicle
+  limits by hand tucks Routes or the planner, and bringing those back tucks
+  the side menu (`oneMenuAtATime`, `tuckToMakeWay`). The trip bar and the
+  info card are left alone; the pure layout did not change.
+- Drive bar, one card at a time: Food then Towing leaves Food dark and Towing
+  lit; a stop list then Radio tucks the list and its lit button brings it back.
+
+Fixed, to be seen after the next build:
+
+- One station listed twice under two names with one phone number (BP and
+  CITGO, Lake Mills Truck Stop and Mobil). Rows that share a full phone
+  number within about 300 m are one row, in the Trip Options lists
+  (`dropPhoneTwins`) and the drive lists (`dedupIndices`).
+- A drive-list row for a place already on the trip said "Add stop". It reads
+  "Added" in the added-stop colour and cannot be added twice (`isDriveStop`).
+- On a phone the shower words sat beside the miles and squeezed them into a
+  narrow stack. They take the next line there.
+- "Add" in Trip Options and "Add stop" in the drive lists are one size.
+
+Still open: the Meal timing switch at the right edge; the map place box left
+of centre; pointer hover on the Mac; load order and preloading; the safe
+effect for F13; taking an added stop off again while driving.
+
+### Fifth pass (2026-11-16, iPhone simulator)
+
+Seen on the phone:
+
+- The four "to be seen" items of the fourth pass. One row per station, the
+  "Added" state, the shower words on their own line, one Add size.
+- Taking an added stop off while driving (second post: "Add" becomes
+  "Remove"). The row of a place on the trip reads "Remove". Pressing it shows
+  "BP removed. The route no longer stops there." under the directions, the
+  bar goes back to "Total remaining to destination", and the row reads
+  "Add stop" again (`removeDriveStop`). A stop that is only queued leaves the
+  queue with no new route. If no other road is found the stop stays and the
+  note says so.
+- The stop-button row on the drive bar fades at its right edge when more
+  buttons wait there (`sideFade`); the last button clears the fade.
+- Rest stops listed a parking garage. Rule in Rust (`is_rest_noise`), with a
+  seeded case in the central test: garages, ramps, stations and offices are
+  not rest stops unless the name says rest, welcome, travel or plaza.
+
+Fixed, to be seen after the next build:
+
+- Rest stops still listed "Destination Madison" and "Wisconsin Department of
+  Tourism". Office words joined the rule.
+- Hotel rows on a phone put "Add stop" under all the words and cut the name.
+  The button sits on the name's line and the name takes two lines.
+
+Seen, left as is: the gas button's spinner turns until hours and prices land.
+
+Still open: the Meal timing switch at the right edge; the map place box left
+of centre; pointer hover on the Mac; load order and preloading; the safe
+effect for F13; no fade at the left edge of the scrolled stop-button row;
+Trip Options says "CITGO" where the drive list says "BP" for one station;
+the map can sit under Routes after a tuck and restore; the legend is narrower
+than Routes on a phone.
+
+### Sixth pass (2026-11-16, iPhone simulator)
+
+Seen on the phone:
+
+- Rest stops. The word list kept letting junk through (tourism offices, a
+  campus hall, a veterans post). The rule is now the other way round
+  (`is_rest_stop`): a place stays when its name says rest stop or the map
+  files it as a stopping place, and a garage or an office never stays. The
+  list showed visitor centers, travel centers, a travel plaza and a State
+  rest area. Seeded case in the central test.
+- Hotel rows: "Add stop" on the name's line, the name on two lines, nothing
+  cut.
+- One station under two names keeps its place in the list under the name
+  that sorts first (`twinNameWins`), so Trip Options and the drive list agree.
+- A phone held upright shows one main menu at a time: Plan or Routes up
+  sends the legend and the sliders to their icons (`mainMenuUpKey`).
+- Parking, gyms and medical lists: rows even, nothing cut, phone numbers
+  blue.
+- Shelter list. A cafe and a market read "Emergency shelter". They come
+  from the ordinary-building search, which is on purpose (`ShelterPolicy`),
+  but the label was wrong. They now read "Indoors"; a pull-off found for
+  weather that is a driving problem reads "Place to park"; "Emergency
+  shelter" stays for the official search. Rule in Rust (`shelter_type`),
+  seeded case in the central test.
+- A one-line name in the narrow row left a blank band over the miles. The
+  miles now sit beside the button with the name.
+- The stop buttons shrank while the widest picture was swapped for the
+  spinner, and the row slid. The spinner is drawn over the hidden picture.
+
+Checks before the shelter work: format clean, Mac build, 1014 Swift tests
+(1 skipped, 0 failed), both typechecks, all Rust tests.
+
+Still open: the Meal timing switch at the right edge; the map place box left
+of centre; pointer hover on the Mac; load order and preloading; the safe
+effect for F13; no fade at the left edge of the scrolled stop-button row;
+the legend is narrower than Routes on a phone; dashes in two titles
+("Shortest — 80 mi", "Gas ahead — best price + detour first").
+
+### Seventh pass (2026-11-16, iPhone simulator)
+
+Fixed and seen on the screen:
+
+- Shelter labels: a place found by an indoor search now says "Indoors", and
+  one found by a parking search says "Place to park". Three records in the
+  frozen Swift check changed on purpose; the check allows exactly those three.
+- Settings while driving on a phone was a system sheet that slid up over the
+  live directions. It is now a drive-screen window: under the directions,
+  above the drive bar. The gear and the other right-side icons hide while it
+  is open on a small screen, so nothing sits on its X.
+- Typing in Settings: the drive bar steps aside and Settings runs down to the
+  keys. The directions stay in view.
+- After the keys went away the drive bar never came back. A hidden bar
+  measured as no height, a window with no height was not drawn, so it could
+  never be measured again. The directions and the bar now keep a place to
+  draw in (WindowBox.drawRect). The older station-search case had the same
+  trap and is covered by the same fix.
+- The Voice name wrapped to two lines beside spare room. It has first call
+  on the row now. The vehicle shape picker also stays on one line.
+- The Music, Voice, shape and map zoom pickers stood 12 points right of
+  their own titles (the system sets a menu label in). They start on the
+  left text edge now (`menuPickerFlush`).
+- Every switch in Settings reached about 2 points past the right text edge
+  (the system draws its ring past its own frame). They end on the edge now
+  (`EdgeSwitchStyle`, iPhone and iPad only).
+- A phone on its side showed two lines of Settings between the directions
+  and the drive bar. There Settings takes the whole room under the
+  directions and the bar steps aside; closing Settings brings the bar back.
+
+Checks: format clean, Mac build, iPhone build, 1014 Swift tests (1 skipped,
+0 failed), both typechecks, all Rust tests.
+
+Still open: the map place box left of centre; pointer hover on the Mac; load
+order and preloading; the safe effect for F13; no fade at the left edge of
+the scrolled stop-button row; the legend is narrower than Routes on a phone;
+dashes in two titles and in some Settings help lines; Settings while driving
+not yet looked at on an iPad.

@@ -35,7 +35,10 @@ struct VoicePickerBlock: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
+                .menuPickerFlush()
                 .tint(Theme.riskGreen)
+                // First call on the row: the name wrapped beside spare room.
+                .layoutPriority(1)
                 Spacer(minLength: 4)
                 Button {
                     model.sayVoiceSample()

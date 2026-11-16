@@ -468,6 +468,30 @@ extension View {
             }
         }
     }
+
+    /// The same fade for a row that scrolls sideways: its right edge fades,
+    /// so a button cut there reads as "more this way". The row keeps a gap
+    /// that wide after its last button, so the end of the row is never dim.
+    func sideFade() -> some View {
+        mask(alignment: .trailing) {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .goldenFrame(width: 16)
+            }
+        }
+    }
+
+    /// A pop-up menu picker that starts on the same left edge as the words
+    /// around it. On iOS the system sets the menu label in by 12 points, so
+    /// the Music and Voice pickers stood right of their own titles.
+    func menuPickerFlush() -> some View {
+        #if os(iOS)
+            padding(.leading, -12)
+        #else
+            self
+        #endif
+    }
 }
 
 /// A menu's later parts, built one frame after its first (W13): the tap only
@@ -840,6 +864,19 @@ struct BalancedRowsLayout: Layout {
                     SweepState.shared.drawnOwner[id] = nil
                     SweepState.shared.frameStamp &+= 1
                 }
+        }
+    }
+#endif
+
+#if os(iOS)
+    /// The system switch, pulled in by the 2 points its ring is drawn past
+    /// its own frame, so a column of switches ends on the same right edge as
+    /// the words and rules around it.
+    struct EdgeSwitchStyle: ToggleStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Toggle(configuration)
+                .toggleStyle(.switch)
+                .padding(.trailing, 2)
         }
     }
 #endif

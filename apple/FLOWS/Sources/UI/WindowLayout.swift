@@ -919,8 +919,15 @@ enum WindowLayout {
         if cls == .phone, input.state != .driving { return safe }
         if input.state == .driving {
             let top = max((result.frames[.directions]?.maxY ?? columnTop) + m.g, columnTop)
-            let bottom = (result.frames[.bottomBar]?.minY ?? bounds.maxY) - m.g
+            var bottom = (result.frames[.bottomBar]?.minY ?? bounds.maxY) - m.g
             if cls == .phone {
+                // Typing in Settings: the keyboard took the lower screen, so
+                // the drive bar steps aside and Settings keeps the room. A
+                // phone on its side has the same squeeze all the time: two
+                // lines of Settings showed between the directions and the
+                // bar. There Settings takes the whole room under the
+                // directions, one window at a time.
+                if input.goldenSize != nil || bounds.width > bounds.height { bottom = bounds.maxY }
                 return CGRect(
                     x: bounds.minX, y: top, width: bounds.width, height: max(bottom - top, 0))
             }

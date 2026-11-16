@@ -34,6 +34,10 @@ final class WindowRegistry: ObservableObject {
     /// the screen, and the sizes (and the class) must not change with it.
     private var tallest: CGSize = .zero
 
+    /// The screen is shorter than it has been at this width: on a phone, the
+    /// keyboard is up.
+    var screenShrunk: Bool { goldenSize != nil }
+
     /// Where a window goes, or nil when it is closed or shown as its icon.
     func frame(for slot: WindowSlot) -> CGRect? {
         guard let rect = result.frames[slot], rect.width > 0, rect.height > 0 else {
@@ -356,7 +360,19 @@ struct WindowBox<Content: View>: View {
     /// Where the window draws: its frame, or for the left menu the render
     /// area (see `WindowLayoutResult.menuRender`).
     private var drawRect: CGRect? {
-        guard let frame = registry.frame(for: slot) else { return nil }
+        guard let frame = registry.frame(for: slot) else {
+            // The directions and the drive bar step aside for a keyboard by
+            // drawing nothing, which measures as no height. They still need
+            // a place to draw in, or they could never be measured again when
+            // they come back (the drive bar stayed gone after typing in
+            // Settings).
+            if slot == .directions || slot == .bottomBar,
+                let empty = registry.result.frames[slot], empty.width > 0
+            {
+                return empty
+            }
+            return nil
+        }
         guard slot == .leftMenu, !measured else { return frame }
         let render = registry.menuRender
         return render.width > 0 && render.height > 0 ? render : frame

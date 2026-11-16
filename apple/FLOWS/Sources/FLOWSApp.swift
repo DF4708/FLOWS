@@ -999,6 +999,17 @@ final class AppModel: ObservableObject {
         collapsedPanels.insert(id)
     }
 
+    /// A small screen shows one menu at a time: these make way for the one
+    /// just opened. Not the driver's choice, so it is not remembered, and
+    /// one of them opened by hand earlier still steps aside.
+    func tuckToMakeWay(_ ids: [String]) {
+        for id in ids where !collapsedPanels.contains(id) {
+            handOpenedPanels.remove(id)
+            autoTuckedPanels.insert(id)
+            collapsedPanels.insert(id)
+        }
+    }
+
     /// Brings back every window FLOWS tucked by itself.
     func restoreAutoTucked() {
         handOpenedPanels = []
@@ -2035,15 +2046,20 @@ final class AppModel: ObservableObject {
     /// the pump when it is a fuel stop.
     @Published private(set) var drivePins: [PlannedStop] = []
 
-    private func pinOnDrive(
-        name: String, coordinate: CLLocationCoordinate2D, item: MKMapItem?, fuel: Bool
-    ) {
-        let known = drivePins.contains { pin in
+    /// Whether a place is already a stop of the trip being driven: the same
+    /// name within about 60 yards.
+    func isDriveStop(name: String, coordinate: CLLocationCoordinate2D) -> Bool {
+        drivePins.contains { pin in
             let c = pin.item.placemark.coordinate
             return pin.name == name && abs(c.latitude - coordinate.latitude) < 0.0005
                 && abs(c.longitude - coordinate.longitude) < 0.0005
         }
-        guard !known else { return }
+    }
+
+    private func pinOnDrive(
+        name: String, coordinate: CLLocationCoordinate2D, item: MKMapItem?, fuel: Bool
+    ) {
+        guard !isDriveStop(name: name, coordinate: coordinate) else { return }
         let pinned: MKMapItem
         if let item {
             pinned = item
@@ -7961,6 +7977,90 @@ final class AppModel: ObservableObject {
     /// says so and changes nothing.
     func addStop(_ pick: PlannerPick) async -> AddStopResult {
         await addStopCore(name: pick.name, coordinate: pick.coordinate, item: nil)
+    }
+
+    /// Take a stop off the trip being driven (the "Remove" on its list row:
+    /// owner 2026-11-15, Add turns into Remove and a second press takes the
+    /// place off the route again).
+    ///
+    /// The stop being driven to: the road is planned again from here to the
+    /// next stop still queued, else to the destination, and only then does
+    /// the stop go. A plan that fails leaves the trip as it was and says so.
+    /// A stop further on leaves the queue and the road on is planned again.
+    /// A stop already visited only loses its pin.
+    @discardableResult
+    func removeDriveStop(name: String, coordinate: CLLocationCoordinate2D) async -> Bool {
+        guard mode == .navigating, !addingStop,
+            let pin = drivePins.first(where: { pin in
+                let c = pin.item.placemark.coordinate
+                return pin.name == name && abs(c.latitude - coordinate.latitude) < 0.0005
+                    && abs(c.longitude - coordinate.longitude) < 0.0005
+            })
+        else { return false }
+        let shown = BrandMark.displayName(name)
+        let at = pin.item.placemark.coordinate
+        func forget() {
+            drivePins.removeAll { $0.id == pin.id }
+            let before = fuelStops.count
+            fuelStops.removeAll { stop in
+                guard let c = stop.coordinate else { return false }
+                return abs(c.latitude - at.latitude) < 0.0005
+                    && abs(c.longitude - at.longitude) < 0.0005
+            }
+            if fuelStops.count != before { recomputeFuelPlan() }
+        }
+        // A stop further on: out of the queue. When it was the next one, the
+        // road on from the stop being driven to is planned again.
+        if let queued = stopQueue.firstIndex(where: {
+            $0.name == name && abs($0.coordinate.latitude - at.latitude) < 0.0005
+                && abs($0.coordinate.longitude - at.longitude) < 0.0005
+        }) {
+            stopQueue.remove(at: queued)
+            forget()
+            if queued == 0, let current = pendingStopName, let leg = navigation.route,
+                let from = drivePins.first(where: { $0.name == current })?.item.placemark.coordinate
+            {
+                upcomingLeg = nil
+                planContinuation(from: from, name: current, like: leg)
+            }
+            showPlaceNote("\(shown) removed from the trip.")
+            return true
+        }
+        // Not the stop being driven to: it was visited already.
+        guard pendingStopName == name else {
+            forget()
+            return true
+        }
+        guard let fix = effectivePosition, let dest = finalDestination, let leg = navigation.route
+        else { return false }
+        addingStop = true
+        defer { addingStop = false }
+        let gen = tripGeneration
+        let next = stopQueue.first
+        let onward = await withAttributesIfFiltered(
+            await routes(
+                like: leg, from: fix, fromName: "Current location",
+                to: next?.coordinate ?? dest.coordinate, toName: next?.name ?? dest.name))
+        guard mode == .navigating, gen == tripGeneration, pendingStopName == name else { return false }
+        guard
+            var way = FasterRoutePolicy.swapPick(
+                onward, leg: leg, filters: routeFilters, limits: filterLimits, calmest: false)
+        else {
+            noteStopNotAdded("\(shown) is still on the trip. No other road was found. Try again.")
+            return false
+        }
+        way.planKind = leg.planKind
+        pendingStopName = nil
+        pendingStopKind = nil
+        upcomingLeg = nil
+        forget()
+        startLeg(way)
+        // Started unchecked so the driver is not kept waiting; its weather is
+        // checked on the move, and it scores the rest of the trip.
+        scoreLiveLeg(way, generation: gen, adoptTripFeeds: next == nil)
+        if next != nil { beginQueuedStop(leg: way) }
+        showPlaceNote("\(shown) removed. The route no longer stops there.")
+        return true
     }
 
     private func addStopCore(
