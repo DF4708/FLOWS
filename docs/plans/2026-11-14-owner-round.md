@@ -883,3 +883,79 @@ not yet looked at on an iPad.
   own icon's height (closing it puts the icon where the X was).
 - Checks: swift format CLEAN; iOS build and Mac build SUCCEEDED;
   FLOWSTests 1014 tests, 1 skipped, 0 failures.
+
+### Ninth pass (2026-11-16, iPhone simulator and Mac sweep)
+
+- **Music and radio menu slow to open: fixed.** It took 1.1 to 1.7 s; it
+  now takes about 0.2 s (sweep: 200 ms on 402x874, 196 ms on 1460x812,
+  175 ms on 1024x768, against the 500 ms budget). Three causes: the
+  list had no height cap when the directions window had no size yet, so
+  all four radio types were built at once (`cardRoom`); a "build the
+  rest later" helper built it before the first frame anyway and laid the
+  card out twice (removed); and the weather-radio rows sorted and copied
+  the whole transmitter table on every draw (`WeatherTransmitters.near`).
+- The radio list fades at its foot when more is below.
+- Rows that roll sideways (stop buttons, radio and streaming chips, the
+  favourite chips) fade at the right edge, and at the left edge once
+  rolled (`SideFadeRow`), so a button cut at an edge reads as "more".
+- **Two cards for the same road: fixed.** Madison to Milwaukee showed
+  "88 min, 80 mi via I-94 E" twice, both marked Shortest. A detour whose
+  point lay on a road already offered came back as that road. A detour
+  as long (within a quarter mile) and as slow (within two minutes) as a
+  road already listed is dropped (`RouteService.sameRoad`). Seen after:
+  I-94, I-43 and US-18, three different roads.
+- The tapped-place box is centred on a phone; the Rest strip stops
+  breathing when the vehicle stands still.
+- **Loading ahead on the drive bar (N8).** Stop-button presses are
+  counted in the choice log (erased by the erase button). When one
+  button passes the confidence rule (`preload.rs`), its nearest searches
+  are asked when the drive starts, when a list closes, and every four
+  minutes, and kept five minutes for the press (`POIService
+  .loadLikelyAhead`). Not in Low Data; never more than three searches;
+  a list the driver opens cancels it. Food, Stores and first-time Fuel
+  ask first, so they load nothing ahead.
+- **F13, safe effect.** The painted radio swells twice a second while the
+  station is really playing (`WalkthroughRadio.isPlaying`), and stands
+  still when muted, loading or with Reduce Motion. It is a steady thump,
+  not the song beat: reading the beat of a streamed station needs an
+  unsafe audio tap, which the standard rules out.
+
+### Tenth pass (2026-11-16, iPhone simulator and Mac sweep)
+
+- **Risk legend reaches the bottom right corner on a phone.** Upright, the
+  open legend now spans the full width once it sits below the icon strip;
+  on its side it reaches the right edge at the bottom (`layoutPhoneCards`).
+  It stays left of the icons only when it would touch them. Seen both ways.
+- **Road framing on a phone on its side.** The road was not fitted when the
+  phone lay sideways. The free map area there is now the space between the
+  left menu and the icon strip (`WindowRegistry.freeMapArea`), and
+  `ContentView.frameTrip` no longer skips a sideways phone. Seen: the whole
+  road shows between menu and icons, and in the band again after turning
+  upright.
+- **A third kind of twin card: fixed.** Madison to Milwaukee showed
+  "Toll-free, 1 h 31 min, 80 mi via I-94 E" under "1 h 30 min, 79 mi via
+  I-94 E". The toll-free and local-road answers were compared by buckets
+  (400 m, 45 s), so a pair across a bucket edge slipped through. An answer
+  with the same road name, within a mile and two minutes of one already
+  kept, is now dropped (`RouteService.hasTwin`). A toll-free answer is only
+  dropped against a road that has no tolls, so a short dodge around a toll
+  booth keeps its card. Seen after: I-94 and I-43.
+- Sweep note: the sweep has a rotate step, so its result line names the
+  size it ended on. All four states passed at phone and iPad sizes before
+  these edits (worst drive menu 230 ms); the rerun after them is recorded
+  below when it ends.
+- **Settings pickers, fields and the vehicle editor: one size.** The menu
+  pickers (Shape, Music, Voice, Map zoom) and the vehicle editor pickers
+  (Make, Model, and Year, Make, Model for the full list) are drawn by one
+  label (`SettingsMenuPicker`) at the section title size, flush with the
+  left text edge. The text fields in Settings and the editor use the same
+  size. Cancel in the editor is no longer bigger than "Edit vehicle".
+  Settings has the foot fade like the other long lists. Seen on the iPad:
+  Shape, Voice and Make menus open and keep the pick, the full-list row
+  shows Year, Make, Model in line; nothing was saved. Seen on the sideways
+  phone: Settings fills the screen, Music picker at title size.
+- **Rerun sweep after the tenth-pass edits: all pass.** Seed 4800, twelve
+  runs: planning, routes, trip options and driving at 402x874, 874x402 and
+  1024x768. Worst drive menu 290 ms (budget 500 ms). Format check clean,
+  typecheck clean for macOS and iOS, FLOWSTests 1014 run, 0 failed, 1
+  skipped.

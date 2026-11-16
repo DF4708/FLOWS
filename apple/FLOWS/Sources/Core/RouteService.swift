@@ -741,14 +741,20 @@ final class RouteService: ObservableObject {
         // Merge the other profiles, dropping geometric near-duplicates of a
         // standard alternate (same length and ETA to within a bucket).
         var seen = Set(planned.map { Self.dedupeKey($0.route) })
-        for shared in (await tollFreeResp) ?? [] where seen.insert(Self.dedupeKey(shared.route)).inserted {
+        for shared in (await tollFreeResp) ?? []
+        where seen.insert(Self.dedupeKey(shared.route)).inserted
+            && !Self.hasTwin(shared.route, in: planned, tollFreeOnly: true)
+        {
             let r = shared.route
             planned.append(
                 PlannedRoute(
                     route: r, sourceName: fromName,
                     destinationName: toName, planKind: .tollFree))
         }
-        for shared in (await localResp) ?? [] where seen.insert(Self.dedupeKey(shared.route)).inserted {
+        for shared in (await localResp) ?? []
+        where seen.insert(Self.dedupeKey(shared.route)).inserted
+            && !Self.hasTwin(shared.route, in: planned, tollFreeOnly: false)
+        {
             let r = shared.route
             planned.append(
                 PlannedRoute(
@@ -795,6 +801,31 @@ final class RouteService: ObservableObject {
                 return .failure(error)
             }
         }
+    }
+
+    /// The same named road within two minutes and a mile of one already kept
+    /// is the same choice to a driver: the buckets below miss a pair that
+    /// straddles an edge, and a second "I-94 E" one minute slower showed as
+    /// its own card. A toll-free answer is only a twin of a road that has no
+    /// tolls itself, so a short dodge around a toll booth keeps its card.
+    nonisolated static func hasTwin(
+        _ route: MKRoute, in kept: [PlannedRoute], tollFreeOnly: Bool
+    ) -> Bool {
+        kept.contains {
+            (!tollFreeOnly || !$0.route.hasTolls)
+                && sameChoice(
+                    name: route.name, meters: route.distance, seconds: route.expectedTravelTime,
+                    asName: $0.route.name, meters: $0.route.distance,
+                    seconds: $0.route.expectedTravelTime)
+        }
+    }
+
+    nonisolated static func sameChoice(
+        name: String, meters: Double, seconds: TimeInterval,
+        asName other: String, meters otherMeters: Double, seconds otherSeconds: TimeInterval
+    ) -> Bool {
+        !name.isEmpty && name == other && abs(meters - otherMeters) <= 1_609.344
+            && abs(seconds - otherSeconds) <= 120
     }
 
     /// Routes within ~400 m and ~45 s of each other are the same road choice.

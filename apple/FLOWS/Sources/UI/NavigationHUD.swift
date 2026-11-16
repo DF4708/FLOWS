@@ -644,9 +644,13 @@ struct NavigationHUD: View {
     /// The height between the directions window and the drive bar, which
     /// is the most a menu card can take.
     private var cardRoom: CGFloat? {
-        guard let top = registry.frame(for: .directions)?.maxY,
-            let bottom = registry.frame(for: .bottomBar)?.minY
-        else { return nil }
+        guard let bottom = registry.frame(for: .bottomBar)?.minY else { return nil }
+        // With no directions up yet (the trip is still loading) the room
+        // starts where they would stand. Without this the radio list had no
+        // cap at all, and every row of every radio type was built at once.
+        let top =
+            registry.frame(for: .directions)?.maxY
+            ?? registry.result.frames[.directions]?.minY ?? golden.pad
         return max(bottom - top - 2 * golden.pad, 0)
     }
 
@@ -2421,17 +2425,11 @@ struct NavigationHUD: View {
             // third row.
             VStack(spacing: GoldenLive.gap(8)) {
                 controlsTwoRows
-                ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: golden.small).goldenPadding(.trailing, 16)
-                }
-                .sideFade()
+                SideFadeRow { poiButtonRow(iconOnly: golden.small) }
             }
             VStack(spacing: GoldenLive.gap(8)) {
                 controlsThreeRows
-                ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: golden.small).goldenPadding(.trailing, 16)
-                }
-                .sideFade()
+                SideFadeRow { poiButtonRow(iconOnly: golden.small) }
             }
         }
         .floatingCard()
@@ -2640,6 +2638,7 @@ struct NavigationHUD: View {
                         if model.poi.activeKind == kind {
                             model.poi.clearResults()
                         } else {
+                            model.poi.noteButtonPress(kind)
                             await model.poi.request(kind, aheadOf: model.effectivePosition)
                         }
                     }
@@ -2675,6 +2674,16 @@ struct NavigationHUD: View {
                     .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
                 }
                 .buttonStyle(.plain)
+            }
+        }
+        // The list this driver opens most starts loading before its button
+        // is pressed (owner, 2026-11-15): when the drive starts, each time a
+        // list closes, and every four minutes while none is open, so the
+        // answer kept is for where the vehicle is now.
+        .task(id: model.poi.activeKind == nil) {
+            while model.poi.activeKind == nil, !Task.isCancelled {
+                model.poi.loadLikelyAhead(of: model.effectivePosition)
+                try? await Task.sleep(for: .seconds(240))
             }
         }
     }
@@ -2888,18 +2897,19 @@ struct NavigationHUD: View {
             // the directions window and the drive bar allows.
             ScrollWhenTight(
                 maxHeight: cardRoom.map { max($0 - 96, 120) } ?? .infinity,
-                showsBar: true
+                showsBar: true,
+                // A row cut at the foot fades out, like every other list.
+                fadesFoot: true
             ) {
-                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                // The card opens on its first type. A radio type further down
+                // is built when the list is rolled to it (W13): building all
+                // four at the tap held the card back for more than a second.
+                LazyVStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
                     radioBandSection(bands[0])
-                    // The card opens on its first type; the other three build
-                    // one frame later, in a shell of their final height (W13).
-                    DeferredContent(height: 320) {
+                    ForEach(bands.dropFirst()) { band in
                         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-                            ForEach(bands.dropFirst()) { band in
-                                radioBandRule
-                                radioBandSection(band)
-                            }
+                            radioBandRule
+                            radioBandSection(band)
                         }
                     }
                 }
@@ -3097,7 +3107,7 @@ struct NavigationHUD: View {
             // so choosing one tunes its nearest station straight away and
             // loads the rest as the queue. The player arrows then walk that
             // list, wrapping from the last back to the first.
-            ScrollView(.horizontal, showsIndicators: false) {
+            SideFadeRow {
                 HStack(spacing: GoldenLive.gap(6)) {
                     // A to Z, then the kind picked most on the left (owner,
                     // 2026-11-14).
@@ -3187,7 +3197,7 @@ struct NavigationHUD: View {
     private var streamingSection: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             radioSectionTitle("Streaming — \(streamingTarget.displayName)")
-            ScrollView(.horizontal, showsIndicators: false) {
+            SideFadeRow {
                 HStack(spacing: GoldenLive.gap(6)) {
                     // Always first (owner, 2026-11-14): opens the streaming
                     // app; the playlist started there comes back as a button.

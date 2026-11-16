@@ -204,6 +204,14 @@ extension RouteService {
             if let joined = await detour(
                 from: from, via: via, to: to, fromName: fromName, toName: toName),
                 joined.eta <= fastest * 1.6,
+                // A detour whose point lies on a road already on offer comes
+                // back as that same road: the list showed "88 min, 80 mi via
+                // I-94 E" twice, both marked Shortest.
+                !all.contains(where: {
+                    Self.sameRoad(
+                        meters: joined.distanceMeters, seconds: joined.eta,
+                        asMeters: $0.distanceMeters, seconds: $0.eta)
+                }),
                 seen.insert(Self.dedupeKey(joined.route) + "|1").inserted
             {
                 all.append(joined)
@@ -217,6 +225,16 @@ extension RouteService {
         FlowsDiag.log(.info, "plan", "detours: \(all.count - pool.count) added, \(extra) asked")
         let notice = RouteVariety.reason(shown: all.count, step: step)
         return (all.sorted { $0.eta < $1.eta }, notice)
+    }
+
+    /// Two roads as long as each other (within a quarter mile) and as slow
+    /// (within two minutes) are one road to the driver: the cards for them
+    /// read the same.
+    nonisolated static func sameRoad(
+        meters a: Double, seconds etaA: TimeInterval,
+        asMeters b: Double, seconds etaB: TimeInterval
+    ) -> Bool {
+        abs(a - b) <= 400 && abs(etaA - etaB) <= 120
     }
 
     /// Two requests, start to the point and the point to the end, run

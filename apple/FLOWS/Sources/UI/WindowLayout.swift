@@ -588,11 +588,20 @@ enum WindowLayout {
                 let h = min(height(keep), max(bounds.maxY - columnTop, 0))
                 if h < floorHeight(keep, natural: height(keep), unit: m.unit), keep != .vehicleLimits {
                     result.collapsed.append(keep)
-                } else {
-                    // The map key hugs the bottom right corner.
+                } else if keep == .infoCard, !menuOpen {
+                    // A tapped place's box is a pop-up: top centre, the same
+                    // margin on both sides (owner, 2026-11-16).
+                    let side = bounds.maxX - rightEdge
+                    let centred = min(m.card, max(bounds.width - 2 * side, 0))
                     result.frames[keep] = CGRect(
-                        x: rightEdge - w, y: keep == .risk ? bounds.maxY - h : columnTop, width: w,
-                        height: h)
+                        x: bounds.midX - centred / 2, y: columnTop, width: centred, height: h)
+                } else {
+                    // The map key hugs the bottom right corner: the screen's
+                    // own corner when it sits below the icons.
+                    let top = keep == .risk ? bounds.maxY - h : columnTop
+                    let stripBottom = result.frames[.iconColumn]?.maxY ?? columnTop
+                    let right = keep == .risk && top >= stripBottom + m.g ? bounds.maxX : rightEdge
+                    result.frames[keep] = CGRect(x: right - w, y: top, width: w, height: h)
                 }
             }
             return
@@ -623,19 +632,30 @@ enum WindowLayout {
                 // The map key hugs the bottom right of its room (owner,
                 // 2026-11-15), and the trip bar goes right above it when it
                 // is open too and fits.
-                let width = max(rightEdge - bounds.minX, 0)
                 let top = columnTop + max(room, 0) - h
-                result.frames[.risk] = CGRect(x: bounds.minX, y: top, width: width, height: h)
                 let pillH = height(.tripPill)
-                if openCards.contains(.tripPill), top - m.g - pillH >= columnTop {
+                let pillFits = openCards.contains(.tripPill) && top - m.g - pillH >= columnTop
+                // Below the icon strip the pair takes the whole width, as
+                // the menus do, so the key reaches the right edge; beside
+                // the strip it stops short of the icons.
+                let highest = pillFits ? top - m.g - pillH : top
+                let stripBottom = result.frames[.iconColumn]?.maxY ?? columnTop
+                let width =
+                    highest >= stripBottom + m.g ? bounds.width : max(rightEdge - bounds.minX, 0)
+                result.frames[.risk] = CGRect(x: bounds.minX, y: top, width: width, height: h)
+                if pillFits {
                     result.frames[.tripPill] = CGRect(
                         x: bounds.minX, y: top - m.g - pillH, width: width, height: pillH)
                     result.collapsed.removeAll { $0 == .tripPill }
                 }
             } else {
+                // A tapped place's box is a pop-up: it gives up the icon
+                // column's width on the left too, so it stays centred
+                // (owner, 2026-11-16: every pop-up is centred at the top).
+                let side = keep == .infoCard ? bounds.maxX - rightEdge : 0
                 result.frames[keep] = CGRect(
-                    x: bounds.minX, y: columnTop, width: max(rightEdge - bounds.minX, 0),
-                    height: h)
+                    x: bounds.minX + side, y: columnTop,
+                    width: max(rightEdge - bounds.minX - side, 0), height: h)
             }
         }
     }

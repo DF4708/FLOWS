@@ -41,13 +41,16 @@ enum WeatherTransmitters {
     static func near(
         _ here: CLLocationCoordinate2D, count: Int = 2
     ) -> [(transmitter: Transmitter, meters: Double)] {
-        let ranked =
-            all
-            .map { (transmitter: $0, meters: POIRanking.meters($0.coordinate, here)) }
-            .filter { $0.meters.isFinite }
-            .sorted { $0.meters < $1.meters }
-        let inReach = ranked.prefix { $0.meters <= usualReachMeters }.prefix(count)
-        return inReach.isEmpty ? Array(ranked.prefix(1)) : Array(inReach)
+        // Ranked by row number, so the table rows themselves are copied only
+        // for the few that are shown: the radio card asks on every draw.
+        let table = all
+        let meters = table.map { POIRanking.meters($0.coordinate, here) }
+        let order = meters.indices
+            .filter { meters[$0].isFinite }
+            .sorted { meters[$0] != meters[$1] ? meters[$0] < meters[$1] : $0 < $1 }
+        let inReach = order.prefix { meters[$0] <= usualReachMeters }.prefix(count)
+        let shown = inReach.isEmpty ? Array(order.prefix(1)) : Array(inReach)
+        return shown.map { (transmitter: table[$0], meters: meters[$0]) }
     }
 
     /// One table row, or nil when it cannot be tuned or placed. A bad row is

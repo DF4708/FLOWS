@@ -138,7 +138,7 @@ struct PlannerPanel: View {
             // Starred addresses: one press plans a route there from the GPS
             // fix — no typing.
             if !model.favorites.favorites.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
+                SideFadeRow {
                     HStack(spacing: GoldenLive.gap(6)) {
                         ForEach(model.favorites.favorites) { fav in
                             favoriteChip(fav)

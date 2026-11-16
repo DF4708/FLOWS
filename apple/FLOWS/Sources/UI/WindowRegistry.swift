@@ -243,6 +243,30 @@ final class WindowRegistry: ObservableObject {
     /// counted as the highest window, which left no band at all and the
     /// road under the route list.)
     func freeMapArea(_ size: CGSize) -> CGRect {
+        // A phone on its side: the menu is at the left and the icons at the
+        // right, and the one card beside the menu (the trip bar at the top,
+        // the map key at the bottom) cuts the height, not the width.
+        if windowClass == .phone, size.width > size.height {
+            var left: CGFloat = 0
+            var right = size.width
+            var top: CGFloat = 0
+            var floor = size.height
+            for (slot, frame) in result.frames where frame.width > 0 && frame.height > 0 {
+                switch slot {
+                case .leftMenu: left = max(left, frame.maxX)
+                case .iconColumn: right = min(right, frame.minX)
+                case .tripPill, .risk, .infoCard, .vehicleLimits:
+                    if frame.midY < size.height / 2 {
+                        top = max(top, frame.maxY)
+                    } else {
+                        floor = min(floor, frame.minY)
+                    }
+                default: break
+                }
+            }
+            return CGRect(x: left, y: top, width: max(right - left, 0), height: max(floor - top, 0))
+        }
+        // An upright phone stacks its windows: the free part is a band.
         if windowClass == .phone {
             var top: CGFloat = 0
             var floor = size.height

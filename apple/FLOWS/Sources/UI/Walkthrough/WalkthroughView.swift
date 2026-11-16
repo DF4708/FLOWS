@@ -70,7 +70,8 @@ struct WalkthroughView: View {
                                     : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
                                         + 1,
                                 light: WalkthroughArt.Light(screenLight: state.draft.screenLight),
-                                muted: radio.isMuted, clearBottom: clear, clearMiddle: cardWidth(in: geo.size.width),
+                                muted: radio.isMuted, playing: radio.isPlaying, clearBottom: clear,
+                                clearMiddle: cardWidth(in: geo.size.width),
                                 garage: garageShow,
                                 clock: Self.hands(at: context.date))
                         } else {

@@ -21,8 +21,10 @@ enum RestPresence {
     }
 
     /// The edge breathes from the warning on; a far-off rest stays calm.
-    static func breathes(_ state: RestState, tooLongPopup: Bool) -> Bool {
-        state.phase != .ok || state.tooLong != .none || tooLongPopup
+    static func breathes(_ state: RestState, tooLongPopup: Bool, standingStill: Bool) -> Bool {
+        // The breathing stops when the driver stops (D4).
+        if standingStill { return false }
+        return state.phase != .ok || state.tooLong != .none || tooLongPopup
     }
 
     /// The words in the window.
@@ -122,7 +124,9 @@ struct RestWindow: View {
         .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(16), style: .continuous))
         .restBreathing(
             red: red,
-            on: RestPresence.breathes(model.restState, tooLongPopup: model.tooLongPrompt != nil)
+            on: RestPresence.breathes(
+                model.restState, tooLongPopup: model.tooLongPrompt != nil,
+                standingStill: model.standingStill)
         )
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         .accessibilityElement(children: .combine)
@@ -153,7 +157,8 @@ struct RestBedIcon: View {
             .restBreathing(
                 red: red,
                 on: RestPresence.breathes(
-                    model.restState, tooLongPopup: model.tooLongPrompt != nil),
+                    model.restState, tooLongPopup: model.tooLongPrompt != nil,
+                    standingStill: model.standingStill),
                 circle: true
             )
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)

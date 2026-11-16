@@ -473,9 +473,15 @@ extension View {
     /// The same fade for a row that scrolls sideways: its right edge fades,
     /// so a button cut there reads as "more this way". The row keeps a gap
     /// that wide after its last button, so the end of the row is never dim.
-    func sideFade() -> some View {
+    /// Once the row has been rolled, its left edge fades the same way: the
+    /// button cut there reads as "more back that way".
+    func sideFade(leading: Bool = false) -> some View {
         mask(alignment: .trailing) {
             HStack(spacing: 0) {
+                if leading {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .goldenFrame(width: 16)
+                }
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
                     .goldenFrame(width: 16)
@@ -483,38 +489,72 @@ extension View {
         }
     }
 
-    /// A pop-up menu picker that starts on the same left edge as the words
-    /// around it. On iOS the system sets the menu label in by 12 points, so
-    /// the Music and Voice pickers stood right of their own titles.
-    func menuPickerFlush() -> some View {
+}
+
+/// A pop-up picker on a Settings page. On iOS the system draws a menu
+/// picker's label at its own size (larger than the bold title above it, and
+/// set in by 12 points), so there the label is ours: the chosen words at the
+/// title's size, on the same left edge as the words around it. A title is
+/// never smaller than the words under it (owner, 2026-11-15). The Mac keeps
+/// its own pop-up button.
+struct SettingsMenuPicker<PickerView: View>: View {
+    /// What the picker chooses ("Music app"), for VoiceOver.
+    let name: String
+    /// The chosen option's words.
+    let chosen: String
+    var symbol: String?
+    @ViewBuilder var picker: PickerView
+
+    var body: some View {
         #if os(iOS)
-            padding(.leading, -12)
+            Menu {
+                picker
+            } label: {
+                HStack(spacing: GoldenLive.gap(4)) {
+                    if let symbol {
+                        Image(systemName: symbol)
+                    }
+                    Text(chosen)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .scaledFont(size: 10, weight: .semibold)
+                }
+                .scaledFont(size: 14)
+                .goldenPadding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(name), \(chosen)")
         #else
-            self
+            picker
+                .pickerStyle(.menu)
+                .labelsHidden()
         #endif
     }
 }
 
-/// A menu's later parts, built one frame after its first (W13): the tap only
-/// flips a flag, the shell draws at once, and the content fills the placeholder
-/// of its final height.
-struct DeferredContent<Content: View>: View {
-    let height: CGFloat
+/// A row of buttons that rolls sideways when it is wider than its room. Its
+/// right edge always fades; its left edge fades once the row has been rolled,
+/// so a button cut at either edge reads as "more that way".
+struct SideFadeRow<Content: View>: View {
     @ViewBuilder var content: Content
-    @State private var ready = false
+    @State private var rolled = false
 
     var body: some View {
-        Group {
-            if ready {
-                content
-            } else {
-                Color.clear.frame(height: height)
-            }
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+                .goldenPadding(.trailing, 16)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.onChange(
+                            of: proxy.frame(in: .named("sideFadeRow")).minX < -1, initial: true
+                        ) { _, now in
+                            rolled = now
+                        }
+                    }
+                }
         }
-        .task {
-            await Task.yield()
-            ready = true
-        }
+        .coordinateSpace(.named("sideFadeRow"))
+        .sideFade(leading: rolled)
     }
 }
 

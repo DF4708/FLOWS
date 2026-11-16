@@ -295,6 +295,8 @@ final class POIService: ObservableObject {
     func reset() {
         corridor = []
         routePath = nil
+        aheadTask?.cancel()
+        warm = []
         clearResults()
     }
 
@@ -321,6 +323,8 @@ final class POIService: ObservableObject {
         selected = nil
         touristDetail = nil
         emptyResultMessage = nil
+        // A list the driver opened never waits behind one started on a guess.
+        aheadTask?.cancel()
         switch kind {
         case .food:
             activeKind = kind
@@ -328,17 +332,29 @@ final class POIService: ObservableObject {
         case .stores:
             activeKind = kind
             pendingStoreChoice = true
-        case .tourist:
-            // Notable stops along the way: parks, monuments, museums —
-            // Mammoth Cave shows up on the Louisville→Nashville corridor.
-            await search(kind, queries: Self.touristQueries, aheadOf: position)
-        case .gas:
+        default:
             activeKind = kind
-            if let fuel = fuelType {
-                await search(kind, queries: fuelQueries(fuel), fuel: fuel, aheadOf: position)
+            if let words = searchWords(for: kind) {
+                await search(kind, queries: words.queries, fuel: words.fuel, aheadOf: position)
             } else {
                 pendingFuelChoice = true  // first run only; persisted after
             }
+        }
+    }
+
+    /// The words one kind is searched by, and its fuel. nil for a kind that
+    /// asks the driver first: Food and Stores open their pickers, and Fuel
+    /// asks once which fuel.
+    private func searchWords(for kind: Kind) -> (queries: [String], fuel: FuelType?)? {
+        switch kind {
+        case .food, .stores:
+            return nil
+        case .tourist:
+            // Notable stops along the way: parks, monuments, museums —
+            // Mammoth Cave shows up on the Louisville→Nashville corridor.
+            return (Self.touristQueries, nil)
+        case .gas:
+            return fuelType.map { (fuelQueries($0), $0) }
         case .rest:
             // State/county rest areas AND commercial stops: MKLocalSearch
             // names official areas "rest area" / "welcome center" / "service
@@ -350,55 +366,131 @@ final class POIService: ObservableObject {
             // family can stop and stretch (restrooms and/or overnight
             // parking); Buc-ee's and Love's are examples. No Amtrak, no
             // paid parking.
-            await search(
-                kind,
-                queries: [
+            return (
+                [
                     "rest area", "welcome center", "service plaza", "public restroom",
                     "Buc-ee's", "Love's Travel Stop",
-                ],
-                aheadOf: position)
+                ], nil
+            )
         case .hotel:
             // Plain lodging queries — the category filter guarantees hotels;
             // truck-friendliness comes from ranking bias, not the query (the
             // old "motel truck parking" phrasing conflicted with the
             // hotel-only filter and returned NOTHING).
-            await search(kind, queries: ["hotel", "motel"], aheadOf: position)
+            return (["hotel", "motel"], nil)
         case .medical:
             // Emergencies don't care about direction of travel: the list
             // leads with the ABSOLUTE nearest ER, wide radius.
-            await search(
-                kind, queries: ["emergency room hospital", "urgent care"],
-                aheadOf: position)
+            return (["emergency room hospital", "urgent care"], nil)
         case .shelter:
             // Government-recognized public refuge only: the alert-specific
             // Whatever the hazard actually calls for (ShelterPolicy), each
             // term its own search — MKLocalSearch matches a query as a
             // PHRASE, so a string of them finds nothing. Private noise
             // (animal shelters, service offices) is name-filtered after.
-            await search(kind, queries: shelterQueries(), aheadOf: position)
+            return (shelterQueries(), nil)
         case .gyms:
-            await search(kind, queries: ["gym", "fitness center"], aheadOf: position)
+            return (["gym", "fitness center"], nil)
         case .shower:
-            await search(
-                kind,
-                queries: [
+            return (
+                [
                     "truck stop", "travel center",
                     "Love's Travel Stop", "Pilot Travel Center",
                     "Flying J", "TA Travel Center", "Petro",
-                ],
-                aheadOf: position)
+                ], nil
+            )
         case .truckParking:
             // Legal overnight parking: truck stops, official rest areas, and
             // the signed ramp/weigh-station lots states allow.
-            await search(
-                kind, queries: ["truck parking", "rest area truck parking"],
-                aheadOf: position)
+            return (["truck parking", "rest area truck parking"], nil)
         case .parking:
-            await search(kind, queries: ["parking", "free parking"], aheadOf: position)
+            return (["parking", "free parking"], nil)
         case .weighStation:
-            await search(
-                kind, queries: ["weigh station", "truck scales CAT scale"],
-                aheadOf: position)
+            return (["weigh station", "truck scales CAT scale"], nil)
+        }
+    }
+
+    // MARK: - Loading ahead
+
+    /// The kind the stop-button presses are kept under in the choice log (one
+    /// of the stores the erase button empties).
+    static let buttonPickKind = "driveStop"
+
+    /// A stop button was pressed by the driver (not by Siri or by the app
+    /// itself): counted, so the button pressed most can be loaded ahead.
+    func noteButtonPress(_ kind: Kind) {
+        guard let rank = Kind.allCases.firstIndex(of: kind) else { return }
+        ChoiceLogStore.shared.record(
+            kind: Self.buttonPickKind, options: [.init(shownRank: rank, chosen: true)])
+    }
+
+    /// One answer kept from a search started ahead.
+    private struct Warm {
+        var query: String
+        var kind: Kind
+        var fuel: FuelType?
+        var center: CLLocationCoordinate2D
+        var at: Date
+        var items: [MKMapItem]
+    }
+
+    private var warm: [Warm] = []
+    private var aheadTask: Task<Void, Never>?
+    /// An answer started ahead is used for this long and this near. The
+    /// search box is tens of miles wide, so a mile or two off changes
+    /// nothing the driver would see.
+    private static let warmSeconds = 300.0
+    private static let warmMeters = 3_000.0
+    /// At most this many searches are spent on a guess: the map allows only
+    /// so many a minute, and the list the driver does open needs them.
+    private static let aheadQueries = 3
+
+    private func warmHits(
+        _ query: String, kind: Kind, fuel: FuelType?, center: CLLocationCoordinate2D
+    ) -> [MKMapItem]? {
+        let now = Date()
+        warm.removeAll { now.timeIntervalSince($0.at) > Self.warmSeconds }
+        return warm.first {
+            $0.query == query && $0.kind == kind && $0.fuel == fuel
+                && POIRanking.meters($0.center, center) <= Self.warmMeters
+        }?.items
+    }
+
+    /// The stop list this driver opens most starts loading before its button
+    /// is pressed (owner, 2026-11-15): the searches nearest the vehicle are
+    /// asked now and kept for a few minutes, so the first rows are there at
+    /// the press. Nothing starts unless one button passes the confidence
+    /// rule (rust/flows-core/src/preload.rs), a drive is on, no list is
+    /// open, and Low Data is off. A kind that asks first has nothing to load.
+    func loadLikelyAhead(of position: CLLocationCoordinate2D?) {
+        guard routePath != nil, activeKind == nil, !NetworkPath.shared.isLowData,
+            let center = position ?? corridor.first,
+            let rank = ChoiceLogStore.shared.log.likelyRank(
+                kind: Self.buttonPickKind, of: Kind.allCases.count),
+            let words = searchWords(for: Kind.allCases[rank])
+        else { return }
+        let kind = Kind.allCases[rank]
+        let regionMeters = kind.policy.region_meters
+        aheadTask?.cancel()
+        aheadTask = Task(priority: .utility) { [weak self] in
+            for query in words.queries.prefix(Self.aheadQueries) {
+                guard let self, !Task.isCancelled else { return }
+                if self.warmHits(query, kind: kind, fuel: words.fuel, center: center) != nil { continue }
+                let request = MKLocalSearch.Request()
+                request.naturalLanguageQuery = query
+                request.resultTypes = .pointOfInterest
+                request.pointOfInterestFilter = Self.poiFilter(for: kind, fuel: words.fuel)
+                request.region = MKCoordinateRegion(
+                    center: center,
+                    latitudinalMeters: regionMeters, longitudinalMeters: regionMeters)
+                guard let hits = await Self.pacedLocalSearchResult(request), !Task.isCancelled else {
+                    return
+                }
+                self.warm.append(
+                    Warm(
+                        query: query, kind: kind, fuel: words.fuel, center: center, at: Date(),
+                        items: hits))
+            }
         }
     }
 
@@ -685,7 +777,11 @@ final class POIService: ObservableObject {
                     latitudinalMeters: regionMeters, longitudinalMeters: regionMeters)
                 // nil is a search that could not be done, not an empty one.
                 asked += 1
-                if let hits = await Self.pacedLocalSearchResult(request) {
+                // An answer started ahead for this spot is used as it is.
+                let kept = warmHits(query, kind: kind, fuel: fuel, center: center)
+                let answer: [MKMapItem]?
+                if let kept { answer = kept } else { answer = await Self.pacedLocalSearchResult(request) }
+                if let hits = answer {
                     found.append(contentsOf: hits)
                 } else {
                     unanswered += 1

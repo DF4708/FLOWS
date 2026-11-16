@@ -19,23 +19,25 @@ struct VoicePickerBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack(spacing: GoldenLive.gap(8)) {
-                Picker(
-                    "Voice",
-                    selection: Binding(
-                        get: { model.voiceSlot },
-                        set: { slot in
-                            model.voiceSlot = slot
-                            let missing = voices.entries.first { $0.slot == slot }?.installed == false
-                            helpSlot = missing ? slot : nil
-                        })
+                SettingsMenuPicker(
+                    name: "Voice",
+                    chosen: voices.entries.first { $0.slot == model.voiceSlot }.map(Self.label) ?? "Voice"
                 ) {
-                    ForEach(voices.entries) { entry in
-                        Text(Self.label(entry)).tag(entry.slot)
+                    Picker(
+                        "Voice",
+                        selection: Binding(
+                            get: { model.voiceSlot },
+                            set: { slot in
+                                model.voiceSlot = slot
+                                let missing = voices.entries.first { $0.slot == slot }?.installed == false
+                                helpSlot = missing ? slot : nil
+                            })
+                    ) {
+                        ForEach(voices.entries) { entry in
+                            Text(Self.label(entry)).tag(entry.slot)
+                        }
                     }
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .menuPickerFlush()
                 .tint(Theme.riskGreen)
                 // First call on the row: the name wrapped beside spare room.
                 .layoutPriority(1)

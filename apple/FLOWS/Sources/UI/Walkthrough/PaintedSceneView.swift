@@ -35,6 +35,8 @@ struct PaintedSceneView: View {
     let time: Double
     let light: WalkthroughArt.Light
     let muted: Bool
+    /// Sound is really coming out of the station: the radio thumps.
+    var playing = false
     /// The height of what covers the bottom of the window, in points.
     var clearBottom: CGFloat = 0
     /// The width of the card in the middle of the window's foot, in points
@@ -226,6 +228,16 @@ struct PaintedSceneView: View {
                 style: StrokeStyle(lineWidth: span * 0.24, lineCap: .round, lineJoin: .round))
             g.stroke(wings, with: .color(.white), style: line)
         }
+    }
+
+    /// How much taller the radio stands right now: a quick swell that dies
+    /// away, twice a second, only while sound is really playing. It is a
+    /// steady thump, not the song's own beat: reading the beat out of a
+    /// streamed station needs an audio tap with unsafe callbacks.
+    private var thump: CGFloat {
+        guard playing, !muted, time != 0 else { return 1 }
+        let part = (time * 2).truncatingRemainder(dividingBy: 1)
+        return 1 + 0.04 * CGFloat(exp(-6 * part))
     }
 
     /// Music notes rising from a spot (only while the radio plays aloud).
@@ -508,7 +520,7 @@ struct PaintedSceneView: View {
                 ], reach: 5)
         }
         if !muted {
-            stand(&g, "wt_radio", feet: CGPoint(x: radioAt, y: 626), tall: 112)
+            stand(&g, "wt_radio", feet: CGPoint(x: radioAt, y: 626), tall: 112 * thump)
             notes(&g, from: CGPoint(x: radioAt, y: 505), size: 40)
         }
         if light != .day { beachTint(&g) }
@@ -562,7 +574,7 @@ struct PaintedSceneView: View {
 
         // The radio stands on the bench, and plays only while it is not muted.
         if !muted {
-            stand(&g, "wt_radio", feet: CGPoint(x: 268, y: 412), tall: 84)
+            stand(&g, "wt_radio", feet: CGPoint(x: 268, y: 412), tall: 84 * thump)
             notes(&g, from: CGPoint(x: 268, y: 318), size: 34)
         }
 

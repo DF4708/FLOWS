@@ -3789,7 +3789,15 @@ final class AppModel: ObservableObject {
     /// must not ask again).
     private var refuelAskedAt: CLLocation?
     private var lastClockFix: Date?
-    private var stoppedSince: Date?
+    private var stoppedSince: Date? {
+        didSet {
+            let standing = stoppedSince != nil
+            if standing != standingStill { standingStill = standing }
+        }
+    }
+    /// The car stands still at a place. The rest window stops breathing
+    /// then (D4): the driver has done what it asked.
+    @Published private(set) var standingStill = false
     /// Where that stop began. A stop is a place: a clock that only ended
     /// above 3 m/s ran on through half an hour of crawling in a jam (and
     /// through fixes with no speed at all), and that read as a rest break.

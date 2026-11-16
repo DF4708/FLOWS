@@ -1718,23 +1718,23 @@ struct ContentView: View {
     private var freeMapArea: CGRect { registry.freeMapArea(golden.size) }
 
     /// Show the whole chosen road in the part of the map no window covers.
-    /// A phone on its side keeps the framing its panel asks for.
     private func frameTrip() {
         guard model.mode == .choosing, model.transitItinerary == nil,
             let route = model.routeChoices.first(where: { $0.id == model.highlightedRouteID }),
             let rect = CameraZoom.usableRect(framedBounds(route))
         else { return }
         if registry.windowClass == .phone {
-            guard golden.size.height > golden.size.width else { return }
             // Upright phone: the free part is the band between the trip
             // strip at the top and the windows stacked up from the bottom.
+            // On its side: the part right of the menu and left of the icons
+            // (with no framing there, a turn left the road behind the menu).
             // The map runs under the safe edges, so its own size is the safe
             // size plus them. (The shifted framing left the trip's start
             // under the island.)
             let band = freeMapArea
-            guard band.height > GoldenLive.gap(48) else { return }
+            guard band.height > GoldenLive.gap(48), band.width > GoldenLive.gap(48) else { return }
             let free = CGRect(
-                x: safeInsets.leading, y: safeInsets.top + band.minY, width: band.width,
+                x: safeInsets.leading + band.minX, y: safeInsets.top + band.minY, width: band.width,
                 height: band.height)
             let whole = CGSize(
                 width: golden.size.width + safeInsets.leading + safeInsets.trailing,
@@ -4603,20 +4603,21 @@ struct SettingsSheet: View {
     /// Body shape for the map marker — "Match my vehicle" reads it from the
     /// make, model and weight already on file.
     private var vehicleShapePicker: some View {
-        Picker(
-            "Shape",
-            selection: Binding(
-                get: { model.vehicleShapeOverride },
-                set: { model.vehicleShapeOverride = $0 })
+        SettingsMenuPicker(
+            name: "Shape", chosen: model.vehicleShapeOverride?.title ?? "Match my vehicle"
         ) {
-            Text("Match my vehicle").tag(VehicleShape?.none)
-            ForEach(VehicleShape.allCases) { shape in
-                Text(shape.title).tag(VehicleShape?.some(shape))
+            Picker(
+                "Shape",
+                selection: Binding(
+                    get: { model.vehicleShapeOverride },
+                    set: { model.vehicleShapeOverride = $0 })
+            ) {
+                Text("Match my vehicle").tag(VehicleShape?.none)
+                ForEach(VehicleShape.allCases) { shape in
+                    Text(shape.title).tag(VehicleShape?.some(shape))
+                }
             }
         }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .menuPickerFlush()
         // One line: the menu label wrapped to two with half the row empty.
         .fixedSize()
     }
@@ -4870,6 +4871,7 @@ struct SettingsSheet: View {
                         set: { model.smartcar.clientID = $0 })
                 )
                 .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
                 .autocorrectionDisabled()
                 #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -4881,6 +4883,7 @@ struct SettingsSheet: View {
                         set: { model.smartcar.clientSecret = $0 })
                 )
                 .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
             }
             Text(
                 "Set up once at dashboard.smartcar.com: make an app, set its "
@@ -4916,15 +4919,17 @@ struct SettingsSheet: View {
             Divider()
             Text("Music")
                 .scaledFont(size: 14, weight: .bold)
-            Picker("Music app", selection: $model.musicProvider) {
-                ForEach(MusicProvider.allCases) { provider in
-                    Label(provider.displayName, systemImage: provider.symbol)
-                        .tag(provider)
+            SettingsMenuPicker(
+                name: "Music app", chosen: model.musicProvider.displayName,
+                symbol: model.musicProvider.symbol
+            ) {
+                Picker("Music app", selection: $model.musicProvider) {
+                    ForEach(MusicProvider.allCases) { provider in
+                        Label(provider.displayName, systemImage: provider.symbol)
+                            .tag(provider)
+                    }
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .menuPickerFlush()
             .tint(Theme.riskGreen)
             Text(Self.musicHelp)
                 .scaledFont(.caption)
@@ -5198,6 +5203,7 @@ struct SettingsSheet: View {
                 // would have sent the crash text to the wrong name.
                 TextField("Contact name", text: $model.emergencyContactName)
                     .textFieldStyle(.roundedBorder)
+                    .scaledFont(size: 14)
                     .autocorrectionDisabled()
                     #if os(iOS)
                         .textContentType(.name)
@@ -5205,6 +5211,7 @@ struct SettingsSheet: View {
                     #endif
                 TextField("Contact phone", text: $model.emergencyContactPhone)
                     .textFieldStyle(.roundedBorder)
+                    .scaledFont(size: 14)
                     .autocorrectionDisabled()
                     #if os(iOS)
                         .textContentType(.telephoneNumber)
@@ -5224,6 +5231,7 @@ struct SettingsSheet: View {
             }
             TextField("Contact address", text: $model.emergencyContactAddress)
                 .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
                 .autocorrectionDisabled()
                 #if os(iOS)
                     .textContentType(.fullStreetAddress)
@@ -5235,6 +5243,7 @@ struct SettingsSheet: View {
                 text: $model.medicalNotes
             )
             .textFieldStyle(.roundedBorder)
+            .scaledFont(size: 14)
             Text(
                 "After a crash FLOWS asks out loud if you need help, and "
                     + "keeps asking until you answer or close it. If you say "
@@ -5301,14 +5310,13 @@ struct SettingsSheet: View {
             Divider()
             Text("Map zoom while driving")
                 .scaledFont(size: 14, weight: .bold)
-            Picker("Map zoom", selection: $model.cameraZoomMode) {
-                ForEach(AppModel.CameraZoomMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+            SettingsMenuPicker(name: "Map zoom", chosen: model.cameraZoomMode.rawValue) {
+                Picker("Map zoom", selection: $model.cameraZoomMode) {
+                    ForEach(AppModel.CameraZoomMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .menuPickerFlush()
             if model.cameraZoomMode == .manual {
                 HStack {
                     Text(zoomLabel(model.manualZoomMeters))
@@ -5869,6 +5877,11 @@ struct SettingsSheet: View {
                 }
                 .goldenPadding(20)
             }
+            // The page is always longer than its room, so its foot fades like
+            // every other scrolling list: a row cut at the edge reads as "more
+            // below". The page's own foot padding is wider than the fade, so
+            // the last row is never dim.
+            .footFade(true)
         }
         // The width floor is for the macOS panel — on an iPhone sheet a
         // 480 pt floor pushed the scroll area past a landscape window's
@@ -6305,6 +6318,7 @@ struct VehicleEditorSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.plain)
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(.blue)
             }
             // Year → make → model IS the whole ask: those three answers
@@ -6328,9 +6342,13 @@ struct VehicleEditorSheet: View {
             } else {
                 // Make → model, filtered from the curated table.
                 HStack(spacing: GoldenLive.gap(8)) {
-                    Picker("Make", selection: $make) {
-                        ForEach(VehicleSpecs.makes, id: \.self) { Text($0).tag($0) }
-                        Text(Self.customMake).tag(Self.customMake)
+                    // The same drawn label as Settings: a system menu button
+                    // came out larger than the sheet's own title.
+                    SettingsMenuPicker(name: "Make", chosen: make) {
+                        Picker("Make", selection: $make) {
+                            ForEach(VehicleSpecs.makes, id: \.self) { Text($0).tag($0) }
+                            Text(Self.customMake).tag(Self.customMake)
+                        }
                     }
                     .labelsHidden()
                     .onChange(of: make) { _, newMake in
@@ -6345,12 +6363,15 @@ struct VehicleEditorSheet: View {
                     if make == Self.customMake {
                         TextField("Year (e.g. 2022)", text: $vehicleYear)
                             .textFieldStyle(.roundedBorder)
+                            .scaledFont(size: 14)
                             .goldenFrame(width: 110)
                     }
                     if make != Self.customMake {
-                        Picker("Model", selection: $specModel) {
-                            ForEach(VehicleSpecs.models(make: make)) { spec in
-                                Text(spec.model).tag(spec.model)
+                        SettingsMenuPicker(name: "Model", chosen: specModel.isEmpty ? "Model" : specModel) {
+                            Picker("Model", selection: $specModel) {
+                                ForEach(VehicleSpecs.models(make: make)) { spec in
+                                    Text(spec.model).tag(spec.model)
+                                }
                             }
                         }
                         .labelsHidden()
@@ -6601,8 +6622,10 @@ struct VehicleEditorSheet: View {
     @ViewBuilder
     private var epaPickers: some View {
         HStack(spacing: GoldenLive.gap(8)) {
-            Picker("Year", selection: $epaYear) {
-                ForEach(epaYears, id: \.self) { Text($0).tag($0) }
+            SettingsMenuPicker(name: "Year", chosen: epaYear.isEmpty ? "Year" : epaYear) {
+                Picker("Year", selection: $epaYear) {
+                    ForEach(epaYears, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaYear) { _, y in
@@ -6633,8 +6656,10 @@ struct VehicleEditorSheet: View {
                     }
                 }
             }
-            Picker("Make", selection: $epaMake) {
-                ForEach(epaMakes, id: \.self) { Text($0).tag($0) }
+            SettingsMenuPicker(name: "Make", chosen: epaMake.isEmpty ? "Make" : epaMake) {
+                Picker("Make", selection: $epaMake) {
+                    ForEach(epaMakes, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaMake) { _, m in
@@ -6655,16 +6680,18 @@ struct VehicleEditorSheet: View {
             }
             // Only the driver's own pick passes through this setter; the
             // list's automatic first entries set the state directly.
-            Picker(
-                "Model",
-                selection: Binding(
-                    get: { epaModel },
-                    set: { picked in
-                        chosenEPAKey = "\(epaYear)|\(epaMake)|\(picked)"
-                        epaModel = picked
-                    })
-            ) {
-                ForEach(epaModels, id: \.self) { Text($0).tag($0) }
+            SettingsMenuPicker(name: "Model", chosen: epaModel.isEmpty ? "Model" : epaModel) {
+                Picker(
+                    "Model",
+                    selection: Binding(
+                        get: { epaModel },
+                        set: { picked in
+                            chosenEPAKey = "\(epaYear)|\(epaMake)|\(picked)"
+                            epaModel = picked
+                        })
+                ) {
+                    ForEach(epaModels, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaModel) { _, mo in
