@@ -45,7 +45,13 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     let wood = Ramp::new(&[0x0C0808, 0x1A100C, 0x2C1E14, 0x443020, 0x5E4630]);
     c.fill(0, 150, W, FLOOR - 150, |x, y| {
         let d = ((x as f32 - LAMP.0).abs() / 260.0).min(1.0);
-        wood.dither(0.5 - d * 0.35 + if (x % 22) < 1 { -0.14 } else { 0.0 } + (hash01(x / 2, y / 2, seed ^ 0x92) - 0.5) * 0.08, x, y)
+        wood.dither(
+            0.5 - d * 0.35
+                + if (x % 22) < 1 { -0.14 } else { 0.0 }
+                + (hash01(x / 2, y / 2, seed ^ 0x92) - 0.5) * 0.08,
+            x,
+            y,
+        )
     });
     c.rect(0, 148, W, 3, wood.tone(4));
     c.rect(0, 151, W, 1, 0x060404);
@@ -70,7 +76,8 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
         let ny = (y as f32 - 246.0) / 17.0;
         let r = (nx * nx + ny * ny).sqrt();
         let ring = ((r * 6.0) as i32) % 2 == 0;
-        let t = 0.3 + if ring { 0.18 } else { -0.05 } + (hash01(x / 2, y / 2, seed ^ 0x95) - 0.5) * 0.1;
+        let t =
+            0.3 + if ring { 0.18 } else { -0.05 } + (hash01(x / 2, y / 2, seed ^ 0x95) - 0.5) * 0.1;
         Some(rug.dither(if r > 0.92 { 0.65 } else { t }, x, y))
     });
 
@@ -89,7 +96,8 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
         let left = 226.0 + f * 22.0;
         let right = 306.0 + f * 48.0;
         for x in (left as i32)..(right as i32) {
-            let bar = ((x as f32 - left) / (right - left) * 2.0).fract() < 0.05 || (y - FLOOR) % 27 < 2;
+            let bar =
+                ((x as f32 - left) / (right - left) * 2.0).fract() < 0.05 || (y - FLOOR) % 27 < 2;
             if !bar {
                 c.tint(x, y, 0x9CB0E8, 0.13 * (1.0 - f * 0.55));
             }
@@ -119,7 +127,8 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
         let spread = 2 + k;
         let phase = (tick(frame) as i32 + k * 2) % 6;
         let on = phase < 3;
-        let x = MOON.0 as i32 + ((hash01(k, (tick(frame) % 6) as i32, 7) - 0.5) * spread as f32 * 1.6) as i32;
+        let x = MOON.0 as i32
+            + ((hash01(k, (tick(frame) % 6) as i32, 7) - 0.5) * spread as f32 * 1.6) as i32;
         if on && y < WIN.1 + 76 {
             c.rect(x, y, 2 + (k % 3), 1, 0xE8F0FF);
         }
@@ -134,8 +143,22 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     let (tx0, ty0) = (262, 134);
     let tx1 = tx0 + 3 + (2.0 * tail) as i32;
     let ty1 = ty0 - 8;
-    c.line(tx0, ty0, tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, 0x07080E, 2);
-    c.line(tx0 + 3 + (1.0 * tail) as i32, ty0 - 4, tx1, ty1, 0x07080E, 2);
+    c.line(
+        tx0,
+        ty0,
+        tx0 + 3 + (1.0 * tail) as i32,
+        ty0 - 4,
+        0x07080E,
+        2,
+    );
+    c.line(
+        tx0 + 3 + (1.0 * tail) as i32,
+        ty0 - 4,
+        tx1,
+        ty1,
+        0x07080E,
+        2,
+    );
 
     // The green glow of the screen over the desk and the room.
     let flick = 0.38 + 0.1 * wave(frame, 5.0, 0.0) + 0.03 * wave(frame, 7.0, 0.3);
@@ -157,7 +180,12 @@ fn lifebuoy(c: &mut Canvas, x: i32, y: i32) {
     c.disc(x as f32, y as f32, 15.0, 0xD8D0C0);
     for k in 0..4 {
         let a = (k as f32) * std::f32::consts::FRAC_PI_2 + 0.78;
-        c.disc(x as f32 + a.cos() * 11.0, y as f32 + a.sin() * 11.0, 4.5, 0xC02A22);
+        c.disc(
+            x as f32 + a.cos() * 11.0,
+            y as f32 + a.sin() * 11.0,
+            4.5,
+            0xC02A22,
+        );
     }
     c.disc(x as f32, y as f32, 7.0, 0x1A1C30);
     c.tint(x - 6, y - 12, 0xFFFFFF, 0.0);
@@ -168,7 +196,9 @@ fn window(c: &mut Canvas, x: i32, y: i32) {
     let (w, h) = (WIN.2, WIN.3);
     // Dark sky with stars, a bright moon, a dark sea and the beach.
     let sky = Ramp::new(&[0x050818, 0x0A1030, 0x142048, 0x1E3060]);
-    c.fill(x, y, w, h, |px, py| sky.dither(0.1 + (py - y) as f32 / 60.0 * 0.8, px, py));
+    c.fill(x, y, w, h, |px, py| {
+        sky.dither(0.1 + (py - y) as f32 / 60.0 * 0.8, px, py)
+    });
     for i in 0..26 {
         let sx = x + 3 + (hash01(i, 1, seed ^ 0x97) * (w - 6) as f32) as i32;
         let sy = y + 3 + (hash01(i, 2, seed ^ 0x98) * 44.0) as i32;
@@ -189,7 +219,11 @@ fn window(c: &mut Canvas, x: i32, y: i32) {
     });
     c.fill(x, horizon + 20, w, h - 78, |px, py| {
         let n = fbm(px as f32 / 6.0, py as f32 / 3.0, seed ^ 0x99, 3);
-        Ramp::new(&[0x0A1220, 0x16223A, 0x26385A]).dither(0.3 + n * 0.5 - (py - horizon - 20) as f32 * 0.01, px, py)
+        Ramp::new(&[0x0A1220, 0x16223A, 0x26385A]).dither(
+            0.3 + n * 0.5 - (py - horizon - 20) as f32 * 0.01,
+            px,
+            py,
+        )
     });
     for px in x..x + w {
         c.tint(px, horizon + 20, 0x9CB0E0, 0.5);
@@ -198,12 +232,34 @@ fn window(c: &mut Canvas, x: i32, y: i32) {
     for k in 0..26 {
         c.put(x + 66 + k / 8, horizon + 20 - k, 0x04080C);
     }
-    for (dx, dy) in [(-10, 4), (-6, -2), (-3, 3), (4, -1), (8, 4), (11, 9), (-9, 9)] {
-        c.line(x + 68, horizon - 6, x + 68 + dx, horizon - 6 + dy, 0x04080C, 2);
+    for (dx, dy) in [
+        (-10, 4),
+        (-6, -2),
+        (-3, 3),
+        (4, -1),
+        (8, 4),
+        (11, 9),
+        (-9, 9),
+    ] {
+        c.line(
+            x + 68,
+            horizon - 6,
+            x + 68 + dx,
+            horizon - 6 + dy,
+            0x04080C,
+            2,
+        );
     }
     // Frame and cross bars with a sill.
     let frame = Ramp::new(&[0x180E0A, 0x3A281A, 0x6A4C2E, 0xA07A4A]);
-    for (rx, ry, rw, rh) in [(x - 4, y - 4, w + 8, 4), (x - 4, y + h, w + 8, 4), (x - 4, y, 4, h), (x + w, y, 4, h), (x + w / 2 - 1, y, 3, h), (x, y + 42, w, 3)] {
+    for (rx, ry, rw, rh) in [
+        (x - 4, y - 4, w + 8, 4),
+        (x - 4, y + h, w + 8, 4),
+        (x - 4, y, 4, h),
+        (x + w, y, 4, h),
+        (x + w / 2 - 1, y, 3, h),
+        (x, y + 42, w, 3),
+    ] {
         c.rect(rx, ry, rw, rh, frame.tone(2));
         c.rect(rx, ry, rw, 1, frame.tone(3));
     }
@@ -214,7 +270,11 @@ fn window(c: &mut Canvas, x: i32, y: i32) {
     for cx0 in [x - 22, x + w + 6] {
         c.fill(cx0, y - 8, 18, h + 22, |px, py| {
             let fold = (((px - cx0) as f32 * 1.0).sin() * 0.5 + 0.5) * 0.5;
-            cur.dither(0.2 + fold + (hash01(px, py, seed ^ 0x9A) - 0.5) * 0.05, px, py)
+            cur.dither(
+                0.2 + fold + (hash01(px, py, seed ^ 0x9A) - 0.5) * 0.05,
+                px,
+                py,
+            )
         });
     }
     c.rect(x - 28, y - 12, w + 56, 4, 0x3A2818);
@@ -230,7 +290,11 @@ fn bed(c: &mut Canvas) {
     sh.add_ellipse(94.0, feet as f32 + 1.0, 90.0, 6.0);
     c.shadow(&sh, 0x05040A, 0.55);
     // Headboard.
-    c.fill(12, 124, 10, feet - 124, |px, py| frame.pick(0.42 + (px - 12) as f32 * 0.025 + (hash01(px / 2, py / 3, seed ^ 0xA1) - 0.5) * 0.12));
+    c.fill(12, 124, 10, feet - 124, |px, py| {
+        frame.pick(
+            0.42 + (px - 12) as f32 * 0.025 + (hash01(px / 2, py / 3, seed ^ 0xA1) - 0.5) * 0.12,
+        )
+    });
     c.rect(11, 120, 12, 5, frame.tone(3));
     c.rect(11, 120, 12, 1, frame.tone(4));
     c.rect(11, 124, 1, feet - 124, 0x05040A);
@@ -239,7 +303,9 @@ fn bed(c: &mut Canvas) {
     m.add_rect(bx, by, bw, bh);
     c.paint(&m, |px, py, _| Some(quilt(px, py, seed)));
     c.rect(bx, by, bw, 1, 0xD8B890);
-    c.fill(bx, by + bh, bw, 7, |px, py| frame.pick(0.5 - (py - by - bh) as f32 * 0.05 + (px - bx) as f32 * 0.0006));
+    c.fill(bx, by + bh, bw, 7, |px, py| {
+        frame.pick(0.5 - (py - by - bh) as f32 * 0.05 + (px - bx) as f32 * 0.0006)
+    });
     c.rect(bx, by + bh, bw, 1, frame.tone(4));
     for px in bx..bx + bw {
         c.tint(px, by + bh + 1, 0x080408, 0.55);
@@ -256,7 +322,11 @@ fn bed(c: &mut Canvas) {
         Some(pillow.pick(t))
     });
     // Footboard.
-    c.fill(166, 146, 10, feet - 146, |px, py| frame.pick(0.58 + (px - 166) as f32 * 0.02 + (hash01(px / 2, py / 3, seed ^ 0xA3) - 0.5) * 0.1));
+    c.fill(166, 146, 10, feet - 146, |px, py| {
+        frame.pick(
+            0.58 + (px - 166) as f32 * 0.02 + (hash01(px / 2, py / 3, seed ^ 0xA3) - 0.5) * 0.1,
+        )
+    });
     c.rect(165, 143, 12, 4, frame.tone(3));
     c.rect(165, 143, 12, 1, frame.tone(4));
     c.rect(12, feet - 1, 10, 2, frame.tone(0));
@@ -270,7 +340,13 @@ fn quilt(px: i32, py: i32, seed: u32) -> u32 {
     let base = cols[cell % cols.len()];
     let fold = fbm(px as f32 / 8.0, py as f32 / 5.0, seed ^ 0xA2, 3) - 0.5;
     let toward = ((px as f32 - LAMP.0).abs() / 240.0).min(1.0);
-    let k = 0.62 - toward * 0.3 + fold * 0.3 + if (px - bx) % 10 == 0 || (py - by) % 9 == 0 { -0.16 } else { 0.0 };
+    let k = 0.62 - toward * 0.3
+        + fold * 0.3
+        + if (px - bx) % 10 == 0 || (py - by) % 9 == 0 {
+            -0.16
+        } else {
+            0.0
+        };
     shade(base, k.clamp(0.2, 1.0))
 }
 
@@ -278,7 +354,9 @@ fn quilt(px: i32, py: i32, seed: u32) -> u32 {
 fn sleeper_head(c: &mut Canvas) {
     let skin = Ramp::new(&[0x4A2A1E, 0x7A4A36, 0xA87050, 0xC89070]);
     let (hx, hy) = (BED.0 as f32 + 20.0, BED.1 as f32 - 10.0);
-    c.ellipse(hx, hy, 9.0, 8.0, |x, y| Some(skin.pick(0.55 + (x as f32 - hx) * 0.02 - (y as f32 - hy) * 0.01)));
+    c.ellipse(hx, hy, 9.0, 8.0, |x, y| {
+        Some(skin.pick(0.55 + (x as f32 - hx) * 0.02 - (y as f32 - hy) * 0.01))
+    });
     c.ellipse(hx - 2.0, hy - 5.0, 10.0, 5.0, |_, _| Some(0x20140E));
     c.rect(hx as i32 + 2, hy as i32 - 1, 4, 1, 0x14100E);
     c.rect(hx as i32 + 1, hy as i32 + 3, 4, 1, 0x7A3A32);
@@ -293,7 +371,9 @@ fn sleeper(c: &mut Canvas, lift: f32) {
     for x in x0..x1 {
         let t = (x - x0) as f32 / (x1 - x0) as f32;
         // Shoulders high, a dip at the waist, hips, then the feet.
-        let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp() + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp() + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
+        let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp()
+            + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp()
+            + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
         let rise = (prof + lift * (prof / 17.0)).round() as i32;
         for k in 0..rise {
             let y = by - k;
@@ -306,12 +386,20 @@ fn sleeper(c: &mut Canvas, lift: f32) {
     // pixel sits at or below the quilt's top line at its column.
     for x in bx + 32..bx + 64 {
         let t = (x - x0) as f32 / (x1 - x0) as f32;
-        let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp() + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp() + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
+        let prof = 17.0 * (-((t - 0.12) / 0.16).powi(2)).exp()
+            + 12.0 * (-((t - 0.55) / 0.22).powi(2)).exp()
+            + 8.0 * (-((t - 0.92) / 0.1).powi(2)).exp();
         let rise = (prof + lift * (prof / 17.0)).round() as i32;
         let top = by - rise + 1;
         let hand = x >= bx + 60;
         let sleeve = x < bx + 44;
-        let (body, edge) = if hand { (0xC89070, 0xE0A880) } else if sleeve { (0x8A8AA8, 0xB4B4D0) } else { (0x9A6244, 0xC68A62) };
+        let (body, edge) = if hand {
+            (0xC89070, 0xE0A880)
+        } else if sleeve {
+            (0x8A8AA8, 0xB4B4D0)
+        } else {
+            (0x9A6244, 0xC68A62)
+        };
         c.rect(x, top, 1, 4, body);
         c.put(x, top, edge);
         c.tint(x, top + 4, 0x08060C, 0.4);
@@ -322,21 +410,34 @@ fn sleeper(c: &mut Canvas, lift: f32) {
 fn dog(c: &mut Canvas, breath: f32) {
     let fur = Ramp::new(&[0x4A2E1A, 0x7A5030, 0xA87848, 0xD0A06A]);
     let (cx, cy) = (150.0, 150.0 - 0.8 * breath);
-    c.ellipse(cx, cy, 15.0, 6.0 + 0.5 * breath, |x, y| Some(fur.pick(0.65 - (y as f32 - cy) * 0.07 + (x as f32 - cx) * 0.005)));
-    c.ellipse(cx + 14.0, cy + 1.0, 5.5, 5.0, |x, y| Some(fur.pick(0.7 - (y as f32 - cy) * 0.05 - (x as f32 - cx - 14.0) * 0.01)));
+    c.ellipse(cx, cy, 15.0, 6.0 + 0.5 * breath, |x, y| {
+        Some(fur.pick(0.65 - (y as f32 - cy) * 0.07 + (x as f32 - cx) * 0.005))
+    });
+    c.ellipse(cx + 14.0, cy + 1.0, 5.5, 5.0, |x, y| {
+        Some(fur.pick(0.7 - (y as f32 - cy) * 0.05 - (x as f32 - cx - 14.0) * 0.01))
+    });
     // A long muzzle with a dark nose, and a floppy ear hanging beside the cheek.
     c.ellipse(cx + 20.0, cy + 3.0, 5.0, 2.8, |_, _| Some(fur.tone(3)));
     c.rect(cx as i32 + 23, cy as i32 + 2, 3, 2, 0x14100E);
     c.ellipse(cx + 12.0, cy + 3.0, 2.5, 4.5, |_, _| Some(fur.tone(0)));
     c.put(cx as i32 + 17, cy as i32, 0x14100E);
     // A tail lifted off the quilt behind him.
-    c.line(cx as i32 - 14, cy as i32 + 1, cx as i32 - 20, cy as i32 - 3, fur.tone(2), 2);
+    c.line(
+        cx as i32 - 14,
+        cy as i32 + 1,
+        cx as i32 - 20,
+        cy as i32 - 3,
+        fur.tone(2),
+        2,
+    );
     c.rect(cx as i32 - 21, cy as i32 - 4, 2, 2, fur.tone(3));
 }
 
 fn nightstand(c: &mut Canvas, x: i32) {
     let wood = Ramp::new(&[0x0C0808, 0x1C120C, 0x32241A, 0x4E3824, 0x6E5030]);
-    c.fill(x, 166, 34, 32, |px, py| wood.dither(0.6 - (py - 166) as f32 * 0.008, px, py));
+    c.fill(x, 166, 34, 32, |px, py| {
+        wood.dither(0.6 - (py - 166) as f32 * 0.008, px, py)
+    });
     c.rect(x, 166, 34, 2, wood.tone(4));
     c.rect(x + 4, 174, 26, 12, wood.tone(1));
     c.rect(x + 13, 178, 8, 2, 0xC8A060);
@@ -346,11 +447,20 @@ fn nightstand(c: &mut Canvas, x: i32) {
     c.rect(x + 14, 156, 6, 10, 0x6A4A38);
     c.rect(x + 16, 146, 2, 12, 0x6A4A38);
     let (lx, _) = LAMP;
-    let pts = [(lx - 11.0, 150.0), (lx + 11.0, 150.0), (lx + 7.0, 134.0), (lx - 7.0, 134.0)];
+    let pts = [
+        (lx - 11.0, 150.0),
+        (lx + 11.0, 150.0),
+        (lx + 7.0, 134.0),
+        (lx - 7.0, 134.0),
+    ];
     c.poly(&pts, |px, py| {
         let k = ((px as f32 - lx).abs() / 11.0).min(1.0);
         let pleat = if px % 3 == 0 { -0.08 } else { 0.0 };
-        Some(mix(0xFFC860, 0xE8602A, k * 0.8 + (py - 134) as f32 / 40.0 + pleat))
+        Some(mix(
+            0xFFC860,
+            0xE8602A,
+            k * 0.8 + (py - 134) as f32 / 40.0 + pleat,
+        ))
     });
     // A paperback and a glass of water.
     c.rect(x + 2, 160, 10, 6, 0x2A5A7A);
@@ -370,9 +480,21 @@ fn desk(c: &mut Canvas) {
     c.rect(362, DESK_TOP, 108, 1, wood.tone(4));
     // The CRT: a beige case, a dark bezel, a neck and a keyboard.
     let case = Ramp::new(&[0x6A5E44, 0x948762, 0xB8AA84, 0xD8CCA4]);
-    c.fill(392, 136, 56, 42, |px, py| case.dither(0.7 - (py - 136) as f32 * 0.01 - (px - 392) as f32 * 0.004, px, py));
+    c.fill(392, 136, 56, 42, |px, py| {
+        case.dither(
+            0.7 - (py - 136) as f32 * 0.01 - (px - 392) as f32 * 0.004,
+            px,
+            py,
+        )
+    });
     c.rect(392, 136, 56, 1, case.tone(3));
-    c.rect(SCREEN.0 - 2, SCREEN.1 - 2, SCREEN.2 + 4, SCREEN.3 + 4, 0x14120E);
+    c.rect(
+        SCREEN.0 - 2,
+        SCREEN.1 - 2,
+        SCREEN.2 + 4,
+        SCREEN.3 + 4,
+        0x14120E,
+    );
     c.rect(408, 176, 24, 2, case.tone(1));
     c.rect(436, 174, 3, 2, 0x3AFF7A);
     let key = Ramp::new(&[0x4A4234, 0x7A6E54, 0xA89A78]);
@@ -424,14 +546,22 @@ fn woman(c: &mut Canvas, frame: u32) {
         // Far side darker, a green rim only on the front facing the screen.
         let toward = ((x - 336) as f32 / 28.0).clamp(0.0, 1.0).powi(2);
         let dim = mix(col, 0x0A0818, 0.3 * (1.0 - toward));
-        mix(dim, GREEN, ((0.03 + 0.2 * toward) * (flick / 0.34)).clamp(0.0, 0.26))
+        mix(
+            dim,
+            GREEN,
+            ((0.03 + 0.2 * toward) * (flick / 0.34)).clamp(0.0, 0.26),
+        )
     };
     let skin = Ramp::new(&[0x6A3E2A, 0x9A6244, 0xC68A62, 0xE0A880]);
     // Skin keeps its own colour: only a faint, soft light that is strongest
     // toward the screen, plus a one-pixel green rim on the front edge.
     let skin_lit = move |col: u32, x: i32| -> u32 {
         let toward = ((x - 346) as f32 / 18.0).clamp(0.0, 1.0);
-        mix(mix(col, 0x0A0818, 0.18 * (1.0 - toward)), GREEN, 0.07 * toward * (flick / 0.34))
+        mix(
+            mix(col, 0x0A0818, 0.18 * (1.0 - toward)),
+            GREEN,
+            0.07 * toward * (flick / 0.34),
+        )
     };
     let rim = (0.5 * (flick / 0.34)).clamp(0.0, 0.6);
     // Legs: thigh forward, shin down.
@@ -439,9 +569,15 @@ fn woman(c: &mut Canvas, frame: u32) {
     c.line(372, 196, 373, 226, lit(0x2A2A4A, 366, 210), 5);
     c.rect(369, 226, 10, 4, 0x1A1218);
     // Torso, leaning a little to the keys.
-    let torso = [(334.0, 196.0), (352.0, 196.0), (358.0, 156.0), (344.0, 150.0)];
+    let torso = [
+        (334.0, 196.0),
+        (352.0, 196.0),
+        (358.0, 156.0),
+        (344.0, 150.0),
+    ];
     c.poly(&torso, |x, y| {
-        let col = Ramp::new(&[0x4A3A7A, 0x6A54A0, 0x8A72C0, 0xA890DA]).pick(0.55 + (x - 334) as f32 * 0.01);
+        let col = Ramp::new(&[0x4A3A7A, 0x6A54A0, 0x8A72C0, 0xA890DA])
+            .pick(0.55 + (x - 334) as f32 * 0.01);
         Some(lit(col, x, y))
     });
     // Neck, head in profile looking right at the screen, hair in a bun.
@@ -450,8 +586,16 @@ fn woman(c: &mut Canvas, frame: u32) {
     for y in 146..154 {
         c.put(358, y, mix(skin.tone(2), GREEN, rim));
     }
-    c.ellipse(hx, hy, 7.0, 8.0, |x, _y| Some(skin_lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x)));
-    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, _y| Some(mix(0x3A2418, 0x1A1008, 0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)))));
+    c.ellipse(hx, hy, 7.0, 8.0, |x, _y| {
+        Some(skin_lit(skin.pick(0.55 + (x as f32 - hx) * 0.03), x))
+    });
+    c.ellipse(hx - 3.0, hy - 3.0, 7.0, 6.0, |x, _y| {
+        Some(mix(
+            0x3A2418,
+            0x1A1008,
+            0.25 * (1.0 - ((x - 340) as f32 / 24.0).clamp(0.0, 1.0)),
+        ))
+    });
     c.disc(hx - 8.0, hy - 5.0, 3.5, 0x2A1A10);
     // One eye and a brow so the profile reads as a face.
     c.rect(hx as i32 + 3, hy as i32 - 3, 3, 1, 0x2A1A10);
@@ -536,7 +680,7 @@ fn screen(c: &mut Canvas, frame: u32) {
         let h = 2 + (hash01(i, 9, 0x5E) * 3.0) as i32;
         c.rect(tx + i * 2, py + 4 - h + 1, 1, h, 0x7AFFAA);
     }
-    if tick(frame) % 2 == 0 {
+    if tick(frame).is_multiple_of(2) {
         c.rect(tx + typed * 2, py, 2, 5, 0xCFFFE0);
     }
     // The tube's glow on the glass and a faint scan line texture.

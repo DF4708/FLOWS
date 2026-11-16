@@ -84,10 +84,16 @@ fn build(nums: &[f64], names: &[&str], stops: usize) -> String {
     }
     link.push_str(&format!("&e={}", pair(nums[2], nums[3])));
     if stops > 0 {
-        let w: Vec<String> = (0..stops).map(|i| pair(nums[HEAD + 2 * i], nums[HEAD + 2 * i + 1])).collect();
+        let w: Vec<String> = (0..stops)
+            .map(|i| pair(nums[HEAD + 2 * i], nums[HEAD + 2 * i + 1]))
+            .collect();
         link.push_str(&format!("&w={}", w.join(";")));
     }
-    let n: Vec<String> = names.iter().take(stops + 2).map(|s| pct_encode(s)).collect();
+    let n: Vec<String> = names
+        .iter()
+        .take(stops + 2)
+        .map(|s| pct_encode(s))
+        .collect();
     link.push_str(&format!("&n={}", n.join(";")));
     link.push_str(&format!(
         "&l={},{},{},{}",
@@ -112,7 +118,11 @@ pub fn encode(nums: &[f64], names: &[&str], count: usize) -> String {
         return String::new();
     }
     let used = &nums[..HEAD + count * 2];
-    if used[..4].iter().chain(used[HEAD..].iter()).any(|x| x.is_infinite()) {
+    if used[..4]
+        .iter()
+        .chain(used[HEAD..].iter())
+        .any(|x| x.is_infinite())
+    {
         return String::new();
     }
     let mut stops = count.min(MAX_STOPS);

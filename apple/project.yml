@@ -153,6 +153,11 @@ targets:
         # com.flows.app is registered to another team on Apple's portal —
         # device provisioning needs an id OUR team can claim.
         PRODUCT_BUNDLE_IDENTIFIER: com.wizeman555.flows
+        # H4: a device build carries no walkthrough or tutorial pictures. An
+        # app cannot delete files inside itself, so they are delivered into
+        # its data folder by scripts/install_intro_content.sh and removed
+        # after use. The simulator keeps them in the app.
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": "wt_*.webp tut_*.webp tutorial.tsv"
         # The window sweep driver (UI/Sweep) exists in Debug builds only.
         "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "$(inherited) FLOWS_SWEEP"
         PRODUCT_NAME: FLOWS            # menu bar / app name, not the target name
@@ -283,6 +288,11 @@ targets:
         com.apple.security.personal-information.location: true
         com.apple.security.automation.apple-events: true
         com.apple.security.device.bluetooth: true
+        # The printer button: without this the sandbox drops the print job
+        # with no window and no error ("Print directions" did nothing).
+        com.apple.security.print: true
+        # "Save PDF" writes the one file the person picks in the save window.
+        com.apple.security.files.user-selected.read-write: true
         # Sandbox: allow Apple Events to Music.app only (hands-free music).
         com.apple.security.temporary-exception.apple-events:
           - com.apple.Music
@@ -365,6 +375,7 @@ targets:
       - path: FLOWS/Sources/Core/LiveHazardFeeds.swift
       - path: FLOWS/Sources/Core/LiveHazardScoring.swift
       - path: FLOWS/Sources/Core/RatingsAndCost.swift
+      - path: FLOWS/Sources/Core/OpenHours.swift
       - path: FLOWS/Sources/Core/BrandKnowledge.swift
       - path: FLOWS/Sources/Core/LogoCache.swift
       - path: FLOWS/Sources/Core/SecureStore.swift
@@ -444,6 +455,7 @@ targets:
       - path: FLOWS/Sources/Core/RouteService.swift
       - path: FLOWS/Sources/Core/SiriSchemaRules.swift
       - path: FLOWS/Sources/Core/SpeechVoiceRules.swift
+      - path: FLOWS/Sources/Core/Deadline.swift
       - path: FLOWSTests
     dependencies:
       - target: RustBridge

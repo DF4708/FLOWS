@@ -130,6 +130,21 @@ struct PlannedRoute: Identifiable, Sendable {
     /// Peak per-family field scores along the corridor (wind, qpf_flood, …)
     /// — powers the hazard-specific route filters.
     var familyPeaks: [String: Double] = [:]
+    /// Mean wind against the direction of travel along the road, mph (a
+    /// tailwind is negative), from the forecasts the scorer already fetched.
+    /// nil = no forecast gave a wind direction. Feeds the fuel estimate.
+    var headwindMph: Double?
+    /// The strongest gust the forecasts give along the road, mph; nil = no
+    /// forecast carried gusts.
+    var peakGustMph: Double?
+    /// The wind is hard on a tall vehicle somewhere along this road: the
+    /// steady wind reaches the forecast's yellow cut (28 mph), or a gust
+    /// reaches 46 mph, where the Weather Service's Wind Advisory begins
+    /// (`flows_core::wind_stability`). What "No high winds" refuses.
+    var windIsHard: Bool {
+        (familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin
+            || flows_wind_level(0, false, peakGustMph ?? 0, peakGustMph != nil) >= 1
+    }
     /// Physical attributes from public data (RouteAttributes) — hydrated
     /// async like the weather; nil = unknown (never excludes a route).
     var maxGradePercent: Double?
@@ -151,6 +166,16 @@ struct PlannedRoute: Identifiable, Sendable {
     /// limits ride one query) — the card says "no map data" instead of
     /// spinning on "checking…" forever.
     var clearanceDataUnavailable = false
+    /// A rough dollar figure for the toll roads this route drives (the same
+    /// Overpass sweep finds them; `RouteAttributes.tollStretches`). nil =
+    /// not known: the sweep failed, or it found no toll road where Apple
+    /// says the route has tolls. The card then says "Tolls" with no dollars.
+    var tollEstimateUSD: Double?
+    /// Where each toll stretch starts on the road: the map's blue toll marks.
+    var tollMarks: [CLLocationCoordinate2D] = []
+    /// Where the driver stops to be inspected (a country border's control
+    /// post on this road): the map's red marks, one per border.
+    var inspectionMarks: [CLLocationCoordinate2D] = []
     /// Fraction of sampled corridor points inside FEMA A*/V* flood zones.
     var femaFloodFraction: Double?
     /// The route runs through a road its state reports fully closed (WZDx:
@@ -201,6 +226,18 @@ struct PlannedRoute: Identifiable, Sendable {
     var via: String { route.name }
     var hasTolls: Bool { route.hasTolls || tails.contains { $0.route.hasTolls } }
     var hasHighways: Bool { route.hasHighways || tails.contains { $0.route.hasHighways } }
+
+    /// Feet climbed and feet descended along the road, summed from the grade
+    /// table (zero until it lands). Feeds the fuel estimate.
+    var climbAndDescentFeet: (up: Double, down: Double) {
+        var up = 0.0
+        var down = 0.0
+        for seg in gradeProfile {
+            let rise = (seg.endMile - seg.startMile) * 5280 * seg.gradePercent / 100
+            if rise > 0 { up += rise } else { down -= rise }
+        }
+        return (up, down)
+    }
 
     /// Fraction of corridor samples per band — the card's stacked risk strip.
     /// Samples are uniformly spaced, so count-fractions ≈ distance-fractions.
@@ -268,6 +305,8 @@ struct PlannedRoute: Identifiable, Sendable {
         milesByBand = scored.milesByBand
         hazardSummaries = scored.hazardSummaries
         familyPeaks = scored.familyPeaks
+        headwindMph = scored.headwindMph
+        peakGustMph = scored.peakGustMph
     }
 
     /// Fold in the physical-attribute pass (`AppModel.attributeScored`) from
@@ -280,6 +319,9 @@ struct PlannedRoute: Identifiable, Sendable {
         clearancesMeters = hydrated.clearancesMeters
         weightLimitsLbs = hydrated.weightLimitsLbs
         clearanceDataUnavailable = hydrated.clearanceDataUnavailable
+        tollEstimateUSD = hydrated.tollEstimateUSD
+        tollMarks = hydrated.tollMarks
+        inspectionMarks = hydrated.inspectionMarks
         femaFloodFraction = hydrated.femaFloodFraction
         evChargingGapMiles = hydrated.evChargingGapMiles
         evChargingUncheckedMiles = hydrated.evChargingUncheckedMiles
@@ -384,8 +426,7 @@ enum RouteFilter: String, CaseIterable, Identifiable {
             // total weight (vehicle + towed). Unknown data never excludes.
             return limits.passesWeightLimits(route.weightLimitsLbs)
         case .noHighWinds:
-            return !route.weatherScored
-                || (route.familyPeaks["wind"] ?? 0) < FlowsCore.riskYellowMin
+            return !route.weatherScored || !route.windIsHard
         case .lowBridges:
             return limits.passesClearances(route.clearancesMeters)
         case .mountainGrades:
@@ -791,7 +832,8 @@ final class RouteService: ObservableObject {
         return routes.map { r in
             guard r.etaOverride == nil, !r.isWalk else { return r }
             var out = r
-            out.etaOverride = (r.route.expectedTravelTime + r.tails.reduce(0) { $0 + $1.route.expectedTravelTime }) * multiplier
+            out.etaOverride =
+                (r.route.expectedTravelTime + r.tails.reduce(0) { $0 + $1.route.expectedTravelTime }) * multiplier
             return out
         }
     }
@@ -957,21 +999,29 @@ enum CheapestRoute {
     }
 }
 
-/// Which route earns the "Efficient" chip: the least fuel burned, which with
-/// one vehicle is the shortest road. A walk burns none, so walks earn no fuel
-/// chip at all — the key points already say which walk is shortest. Pure,
-/// pinned by tests.
+/// Which route earns the "Efficient" chip: the least fuel burned. The burn
+/// is the route's own estimate (speed, stops in traffic, hills, wind:
+/// `TripCosts.routeFuelUnits`); where no estimate exists the road's length
+/// stands in, so the shortest road wins. A walk burns none, so walks earn no
+/// fuel chip at all — the key points already say which walk is shortest.
+/// Pure, pinned by tests.
 enum EfficientRoute {
     struct Candidate: Equatable {
         let id: UUID
         let meters: Double
         var isWalk = false
+        /// Gallons (or kWh) the route burns; nil = not known, length decides.
+        var fuelUnits: Double? = nil
     }
 
-    /// The shortest drive; nil for no candidates or for walks.
+    /// The drive that burns least; nil for no candidates or for walks.
     static func pick(_ candidates: [Candidate]) -> UUID? {
-        DesignationCall.pick(
-            candidates, id: \.id, row: { [$0.meters, DesignationCall.flag($0.isWalk)] },
+        // One yardstick for the whole list: fuel only when every drive has
+        // an estimate, else length for all (never gallons against meters).
+        let allKnown = candidates.allSatisfy { $0.isWalk || $0.fuelUnits != nil }
+        return DesignationCall.pick(
+            candidates, id: \.id,
+            row: { [allKnown ? ($0.fuelUnits ?? $0.meters) : $0.meters, DesignationCall.flag($0.isWalk)] },
             call: { rows, n in rows.lent { flows_designation_efficient($0, n) } })
     }
 }
@@ -1060,5 +1110,38 @@ enum TruckerDesignation {
                 ]
             },
             call: { rows, n in rows.lent { flows_designation_trucker($0, n) } })
+    }
+}
+
+/// The wind a road drives into: the mean, over the check points whose
+/// forecast gave a wind speed and direction, of the wind against the road's
+/// heading there. Pure; the arithmetic is the drive screen's own
+/// (`DriveEfficiency.headwindMph`).
+enum RouteWind {
+    static func meanHeadwindMph(
+        samples: [CLLocationCoordinate2D], forecasts: [Int: ForecastConditions]
+    ) -> Double? {
+        guard samples.count > 1 else { return nil }
+        var sum = 0.0
+        var count = 0
+        for (i, c) in forecasts {
+            guard let mph = c.windMph, let from = c.windFromDegrees, samples.indices.contains(i)
+            else { continue }
+            // The heading at a check point: toward the next one (the last
+            // point looks back at the one before it).
+            let a = i + 1 < samples.count ? samples[i] : samples[i - 1]
+            let b = i + 1 < samples.count ? samples[i + 1] : samples[i]
+            let heading = EnforcementCameras.bearingDegrees(from: a, to: b)
+            sum += DriveEfficiency.headwindMph(
+                windMph: mph, windFromDegrees: from, headingDegrees: heading)
+            count += 1
+        }
+        return count > 0 ? sum / Double(count) : nil
+    }
+
+    /// The strongest gust any check point's forecast gives, mph; nil when
+    /// none carried gusts.
+    static func peakGustMph(forecasts: [Int: ForecastConditions]) -> Double? {
+        forecasts.values.compactMap(\.gustMph).filter { $0.isFinite && $0 >= 0 }.max()
     }
 }

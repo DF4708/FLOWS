@@ -38,6 +38,7 @@ mod ffi {
             heading_degrees: f64,
             has_heading: bool,
         ) -> bool;
+        fn flows_geo_boxes_cover(need: &[f64], have: &[f64]) -> bool;
         fn flows_geo_fuel_corridor_meters() -> f64;
         fn flows_geo_fuel_station_is_reachable(
             station_lat: f64,
@@ -135,6 +136,12 @@ pub fn flows_geo_fuel_station_is_reachable(
             corridor_meters,
         )
     })
+}
+
+/// `box_cover::boxes_cover`. A panic answers "not covered", so the caller
+/// fetches again instead of trusting a guess.
+pub fn flows_geo_boxes_cover(need: &[f64], have: &[f64]) -> bool {
+    contain(false, || flows_core::box_cover::boxes_cover(need, have))
 }
 
 /// `geo::corridor_nearest` over the first `corridor_count` corridors, `-1`

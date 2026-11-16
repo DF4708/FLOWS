@@ -38,6 +38,8 @@ struct AlongPlace: Identifiable, Equatable, Sendable {
     var website: URL? = nil
     /// MapKit's own category word for the place, when it gave one.
     var categoryRaw: String? = nil
+    /// The place's phone number as the map wrote it, when it gave one.
+    var phone: String? = nil
     /// A public roadside toilet (the blue toilet icon); false for every other
     /// stop, rest areas and travel centers included.
     var isPublicToilet: Bool = false
@@ -52,6 +54,7 @@ extension AlongPlace {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
         item.name = name
         item.url = website
+        item.phoneNumber = phone
         if let categoryRaw {
             item.pointOfInterestCategory = MKPointOfInterestCategory(rawValue: categoryRaw)
         }
@@ -108,6 +111,60 @@ enum PlacesAlongRoute {
     ) async -> PlaceList {
         let key = "\(route.id.uuidString)/\(kind)"
         if !refresh, let hit = cache[key] { return answer(hit, spread: spread) }
+        // A list that was started ahead is joined, not asked a second time.
+        if !refresh, spread, let running = ahead[key] {
+            if let rows = aheadRows[key] { early?(rows) }
+            aheadWatch[key] = early
+            let got = await running.value
+            if let hit = cache[key] { return answer(hit, spread: spread) }
+            return got
+        }
+        return await load(
+            kind, route: route, key: key, spread: spread, early: early, stillLooking: stillLooking)
+    }
+
+    // MARK: - Loading ahead
+
+    private static var ahead: [String: Task<PlaceList, Never>] = [:]
+    private static var aheadRows: [String: PlaceList] = [:]
+    private static var aheadWatch: [String: (PlaceList) -> Void] = [:]
+
+    /// Start a list before its button is pressed (owner 2026-11-15). One at
+    /// a time: the map allows only so many searches a minute, and the list
+    /// the driver does open must not wait behind a guess.
+    static func preload(_ kind: PlaceKind, route: PlannedRoute) {
+        let key = "\(route.id.uuidString)/\(kind)"
+        guard cache[key] == nil, ahead[key] == nil else { return }
+        dropPreload(except: nil, route: route)
+        ahead[key] = Task(priority: .utility) {
+            let got = await load(
+                kind, route: route, key: key, spread: true,
+                early: { rows in
+                    aheadRows[key] = rows
+                    aheadWatch[key]?(rows)
+                }, stillLooking: nil)
+            ahead[key] = nil
+            aheadRows[key] = nil
+            aheadWatch[key] = nil
+            return got
+        }
+    }
+
+    /// The driver opened a list: a different one started ahead stops asking.
+    static func dropPreload(except kind: PlaceKind?, route: PlannedRoute) {
+        let keep = kind.map { "\(route.id.uuidString)/\($0)" }
+        for (key, task) in ahead where key != keep {
+            task.cancel()
+            ahead[key] = nil
+            aheadRows[key] = nil
+            aheadWatch[key] = nil
+        }
+    }
+
+    private static func load(
+        _ kind: PlaceKind, route: PlannedRoute, key: String, spread: Bool,
+        early: ((PlaceList) -> Void)?, stillLooking: (() -> Void)?
+    ) async -> PlaceList {
         let flat = route.flatCoordinates
         guard flat.count >= 4 else { return .failed("This route has no road to look along.") }
         let watch: Task<Void, Never>? = stillLooking.map { say in
@@ -120,6 +177,14 @@ enum PlacesAlongRoute {
         let total = route.distanceMeters / metersPerMile
         let candidates: [Candidate]?
         var complete = true
+        // The map is asked from the start of the road to its end, so the
+        // rows nearest the driver are shown first while the rest come in.
+        let soFar: ([Candidate]) -> Void = { rows in
+            guard let early, !Task.isCancelled else { return }
+            let partial = answer(
+                sideChecked(corridor(rows, flat: flat), route: route, kind: kind), spread: spread)
+            if case .ready = partial { early(partial) }
+        }
         switch kind {
         case .showers, .rest, .truckParking:
             let found = await overpassCandidates(kind, flat: flat) { first in
@@ -134,7 +199,7 @@ enum PlacesAlongRoute {
         case .weighStations:
             // The map's own search and the state weigh stations of OpenStreetMap
             // are asked together; either alone is shown but not remembered (D-M).
-            async let mapRows = mapKitCandidates(kind, route: route, totalMiles: total)
+            async let mapRows = mapKitCandidates(kind, route: route, totalMiles: total, progress: nil)
             async let stateRows = overpassCandidates(kind, flat: flat) { _ in }
             let (fromMap, fromState) = await (mapRows, stateRows)
             if fromMap == nil && fromState == nil {
@@ -146,7 +211,7 @@ enum PlacesAlongRoute {
                 complete = fromMap != nil && (fromState?.complete ?? false)
             }
         default:
-            candidates = await mapKitCandidates(kind, route: route, totalMiles: total)
+            candidates = await mapKitCandidates(kind, route: route, totalMiles: total, progress: soFar)
         }
         guard let candidates else {
             return .failed("Could not look for places right now. Check your connection and try again.")
@@ -205,7 +270,7 @@ enum PlacesAlongRoute {
                     id: p.id, name: p.name, coordinate: p.coordinate,
                     milesFromRoute: p.milesFromRoute, milesAlong: p.milesAlong,
                     detail: p.detail, warning: RoadSide.unclearNote, icon: p.icon, facing: facing,
-                    website: p.website, categoryRaw: p.categoryRaw,
+                    website: p.website, categoryRaw: p.categoryRaw, phone: p.phone,
                     isPublicToilet: p.isPublicToilet)
             }
         }
@@ -230,7 +295,8 @@ enum PlacesAlongRoute {
                 at.bearingDegrees.isFinite
             else { return 0 }
             let radians = at.bearingDegrees * .pi / 180
-            let east = (p.coordinate.longitude - at.coordinate.longitude)
+            let east =
+                (p.coordinate.longitude - at.coordinate.longitude)
                 * cos(at.coordinate.latitude * .pi / 180)
             let north = p.coordinate.latitude - at.coordinate.latitude
             let cross = sin(radians) * north - cos(radians) * east
@@ -275,6 +341,15 @@ enum PlacesAlongRoute {
                 along: places.map(\.milesAlong), off: places.map(\.milesFromRoute))
             rows = kept.map { places[$0] }
         }
+        // Rows that read the same "N mi along" go nearest the road first
+        // (owner, 2026-11-15: closest first). The sort keeps equal rows in
+        // the order they came.
+        rows = rows.enumerated().sorted { a, b in
+            let (x, y) = (a.element.milesAlong.rounded(), b.element.milesAlong.rounded())
+            if x != y { return x < y }
+            let (p, q) = (a.element.milesFromRoute, b.element.milesFromRoute)
+            return p != q ? p < q : a.offset < b.offset
+        }.map(\.element)
         return rows.isEmpty ? .empty(emptyText) : .ready(rows)
     }
 
@@ -289,6 +364,7 @@ enum PlacesAlongRoute {
         var facing: String? = nil
         var website: URL? = nil
         var categoryRaw: String? = nil
+        var phone: String? = nil
         var isPublicToilet: Bool = false
     }
 
@@ -349,7 +425,7 @@ enum PlacesAlongRoute {
                     coordinate: CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude),
                     milesFromRoute: answer[i + 1], milesAlong: answer[i + 2],
                     detail: c.detail, warning: c.warning, icon: c.icon, facing: c.facing,
-                    website: c.website, categoryRaw: c.categoryRaw,
+                    website: c.website, categoryRaw: c.categoryRaw, phone: c.phone,
                     isPublicToilet: c.isPublicToilet))
         }
         return out
@@ -363,13 +439,15 @@ enum PlacesAlongRoute {
         let longitude: Double
         var website: URL? = nil
         var categoryRaw: String? = nil
+        var phone: String? = nil
     }
 
     /// What a map row says when it is a pay scale and not a state weigh station.
     static let payScaleText = "Pay scale at a truck stop"
 
     private static func mapKitCandidates(
-        _ kind: PlaceKind, route: PlannedRoute, totalMiles: Double
+        _ kind: PlaceKind, route: PlannedRoute, totalMiles: Double,
+        progress: (([Candidate]) -> Void)?
     ) async -> [Candidate]? {
         let query: String
         let icon: PlaceIcon
@@ -384,14 +462,16 @@ enum PlacesAlongRoute {
         // is not asked by category, since that hid state parks.
         return await mapKitSearch(
             query: query, icon: icon, route: route, totalMiles: totalMiles,
-            attractionsOnly: kind == .tourist, payScaleNote: kind == .weighStations)
+            attractionsOnly: kind == .tourist, payScaleNote: kind == .weighStations,
+            progress: progress)
     }
 
     /// One words search repeated from the start of the road to its end, each
     /// stop looking about 11 miles around itself.
     private static func mapKitSearch(
         query: String, icon: PlaceIcon, route: PlannedRoute, totalMiles: Double,
-        attractionsOnly: Bool, payScaleNote: Bool
+        attractionsOnly: Bool, payScaleNote: Bool,
+        progress: (([Candidate]) -> Void)? = nil
     ) async -> [Candidate]? {
         var centers: [CLLocationCoordinate2D] = []
         // Every centre from the start to the end; a very long route widens
@@ -444,6 +524,9 @@ enum PlacesAlongRoute {
             if let found {
                 answered = true
                 hits.append(contentsOf: found)
+                if !found.isEmpty, n + 1 < centers.count {
+                    progress?(candidates(hits, icon: icon, payScaleNote: payScaleNote))
+                }
             } else {
                 missed += 1
             }
@@ -452,17 +535,23 @@ enum PlacesAlongRoute {
             placesLog.error("\(missed) of \(centers.count) search stops gave no answer; the list has gaps")
         }
         guard answered else { return nil }
+        return candidates(hits, icon: icon, payScaleNote: payScaleNote)
+    }
+
+    /// The map's hits as candidates, each place once.
+    private static func candidates(_ hits: [Hit], icon: PlaceIcon, payScaleNote: Bool) -> [Candidate] {
         var seen = Set<String>()
         return hits.compactMap { h in
             let key = "\(h.name.lowercased())|\((h.latitude * 200).rounded())|\((h.longitude * 200).rounded())"
             guard seen.insert(key).inserted else { return nil }
             let lower = h.name.lowercased()
-            let detail = payScaleNote && (lower.contains("cat scale") || lower.contains("scale"))
+            let detail =
+                payScaleNote && (lower.contains("cat scale") || lower.contains("scale"))
                 ? payScaleText : nil
             return Candidate(
                 name: h.name, latitude: h.latitude, longitude: h.longitude,
                 detail: detail, warning: nil, icon: icon,
-                website: h.website, categoryRaw: h.categoryRaw,
+                website: h.website, categoryRaw: h.categoryRaw, phone: h.phone,
                 // A map row in the restroom category, or one named for restrooms or toilets.
                 isPublicToilet: h.categoryRaw == MKPointOfInterestCategory.restroom.rawValue
                     || h.name.lowercased().contains("restroom") || h.name.lowercased().contains("toilet"))
@@ -506,7 +595,8 @@ enum PlacesAlongRoute {
                 guard CLLocationCoordinate2DIsValid(c) else { return nil }
                 return Hit(
                     name: name, latitude: c.latitude, longitude: c.longitude,
-                    website: item.url, categoryRaw: item.pointOfInterestCategory?.rawValue)
+                    website: item.url, categoryRaw: item.pointOfInterestCategory?.rawValue,
+                    phone: item.phoneNumber)
             })
     }
 
@@ -563,7 +653,8 @@ enum PlacesAlongRoute {
         let line = pts.joined(separator: ",")
         let radius = Int(maxOffMiles * metersPerMile)
         let around = "(around:\(radius),\(line))"
-        let stops = "nwr[\"amenity\"=\"fuel\"][\"name\"~\"\(truckStopNames)\",i]\(around);"
+        let stops =
+            "nwr[\"amenity\"=\"fuel\"][\"name\"~\"\(truckStopNames)\",i]\(around);"
             + "nwr[\"amenity\"=\"fuel\"][\"brand\"~\"\(truckStopNames)\",i]\(around);"
         let body: String
         switch kind {
@@ -621,7 +712,8 @@ enum PlacesAlongRoute {
             rows.append(Row(name: tags["name"] ?? "", tags: joined, lat: lat, lon: lon, detail: nil))
         }
         let mapped = rows
-        for s in known where !mapped.contains(where: {
+        for s in known
+        where !mapped.contains(where: {
             // The same place already found on the map (within about 200 m) is not listed twice.
             abs($0.lat - s.lat) < 0.002 && abs($0.lon - s.lon) < 0.002
         }) {
@@ -742,7 +834,8 @@ enum PlacesAlongRoute {
                 Candidate(
                     name: row.name.isEmpty ? fallback : row.name,
                     latitude: row.lat, longitude: row.lon,
-                    detail: row.detail, warning: warning, icon: icon, facing: row.facing, isPublicToilet: restKind == 2 && kind == .rest))
+                    detail: row.detail, warning: warning, icon: icon, facing: row.facing,
+                    isPublicToilet: restKind == 2 && kind == .rest))
         }
         return out
     }

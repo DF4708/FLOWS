@@ -41,9 +41,9 @@ struct FuelLinesLayer: MapContent {
                 .stroke(colour, style: StrokeStyle(lineWidth: 5, lineCap: .round))
             Annotation("", coordinate: Self.offset(point, meters: pump)) {
                 Image(systemName: "fuelpump.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .goldenFont(size: 13, weight: .bold)
                     .foregroundStyle(point.colour == .red ? Color.white : Color.black)
-                    .frame(width: 28, height: 28)
+                    .goldenFrame(width: 28, height: 28)
                     .background(colour)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(edge, lineWidth: 2))

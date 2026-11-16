@@ -43,8 +43,18 @@ pub fn evaluate(inp: &[f64]) -> Vec<f64> {
         return vec![0.0, 1.0, f64::NAN, f64::NAN, 0.0];
     }
     let truck = inp[0] >= 0.5;
-    let (drive, miles, off10, window, road) = (pos(inp[1]), pos(inp[2]), pos(inp[3]), pos(inp[4]), pos(inp[5]));
-    let slider = if inp[6].is_finite() && inp[6] > 0.0 { inp[6] } else { BREAK_INTERVAL_S };
+    let (drive, miles, off10, window, road) = (
+        pos(inp[1]),
+        pos(inp[2]),
+        pos(inp[3]),
+        pos(inp[4]),
+        pos(inp[5]),
+    );
+    let slider = if inp[6].is_finite() && inp[6] > 0.0 {
+        inp[6]
+    } else {
+        BREAK_INTERVAL_S
+    };
     let interval = slider.min(BREAK_INTERVAL_S);
     // (rule, elapsed, limit, is_time)
     let mut rules: Vec<(f64, f64, f64, bool)> = vec![(1.0, drive, interval, true)];
@@ -73,11 +83,17 @@ pub fn evaluate(inp: &[f64]) -> Vec<f64> {
     } else {
         0.0
     };
-    let miles_to = if truck { f64::NAN } else { (CAR_BREAK_MILES - miles).max(0.0) };
+    let miles_to = if truck {
+        f64::NAN
+    } else {
+        (CAR_BREAK_MILES - miles).max(0.0)
+    };
     let too_long = if truck {
         if off10 >= TRUCK_DRIVING_S || window >= TRUCK_WINDOW_S {
             2.0
-        } else if off10 >= TRUCK_DRIVING_S - TRUCK_TOO_LONG_WARN_S || window >= TRUCK_WINDOW_S - TRUCK_TOO_LONG_WARN_S {
+        } else if off10 >= TRUCK_DRIVING_S - TRUCK_TOO_LONG_WARN_S
+            || window >= TRUCK_WINDOW_S - TRUCK_TOO_LONG_WARN_S
+        {
             1.0
         } else {
             0.0
@@ -90,4 +106,42 @@ pub fn evaluate(inp: &[f64]) -> Vec<f64> {
         0.0
     };
     vec![phase, best.0, secs, miles_to, too_long]
+}
+
+const METERS_PER_MILE: f64 = 1_609.344;
+/// Trip paces outside walking speed to well past any road limit are not
+/// believed (metres per second).
+const PACE_MIN_MPS: f64 = 1.0;
+const PACE_MAX_MPS: f64 = 45.0;
+
+/// The miles in "Rest in X mi" (owner, W11: the window counts miles, the
+/// round icon counts minutes). A truck's rules are all hours, and a car's
+/// two-hour rule can come before its 100 miles, so the time left is turned
+/// into miles at the trip's own pace (its length over its expected time).
+/// The answer is the nearer of that and the miles rule; NaN when neither
+/// is known, so the window falls back to minutes instead of guessing.
+#[must_use]
+pub fn miles_shown(
+    secs_to_due: f64,
+    miles_to_due: f64,
+    trip_meters: f64,
+    trip_seconds: f64,
+) -> f64 {
+    let pace = trip_meters / trip_seconds;
+    let by_time = if secs_to_due.is_finite()
+        && secs_to_due >= 0.0
+        && pace.is_finite()
+        && (PACE_MIN_MPS..=PACE_MAX_MPS).contains(&pace)
+    {
+        secs_to_due * pace / METERS_PER_MILE
+    } else {
+        f64::NAN
+    };
+    let by_miles = if miles_to_due.is_finite() && miles_to_due >= 0.0 {
+        miles_to_due
+    } else {
+        f64::NAN
+    };
+    // `f64::min` answers the other number when one is NaN.
+    by_time.min(by_miles)
 }

@@ -30,14 +30,21 @@ pub const ROAD_WORDS: [(&str, &str); 5] = [
 ];
 
 /// Route prefix -> spoken (a number follows after the hyphen).
-pub const ROUTE_PREFIXES: [(&str, &str); 3] = [("I", "Interstate"), ("US", "U S"), ("SR", "State Route")];
+pub const ROUTE_PREFIXES: [(&str, &str); 3] =
+    [("I", "Interstate"), ("US", "U S"), ("SR", "State Route")];
 
 fn is_number(s: &str) -> bool {
-    !s.is_empty() && s.chars().next().is_some_and(|c| c.is_ascii_digit()) && s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    !s.is_empty()
+        && s.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
 }
 
 fn unit_word(unit: &str, singular: bool) -> Option<&'static str> {
-    UNITS.iter().find(|(u, _, _)| *u == unit).map(|(_, p, s)| if singular { *s } else { *p })
+    UNITS
+        .iter()
+        .find(|(u, _, _)| *u == unit)
+        .map(|(_, p, s)| if singular { *s } else { *p })
 }
 
 fn degrees_word(rest: &str) -> Option<&'static str> {
@@ -51,7 +58,9 @@ fn degrees_word(rest: &str) -> Option<&'static str> {
 fn split_edges(word: &str) -> (&str, &str, &str) {
     let lead_len = word.len() - word.trim_start_matches(['(', '"', '\'']).len();
     let rest = &word[lead_len..];
-    let core_len = rest.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '"', '\'']).len();
+    let core_len = rest
+        .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '"', '\''])
+        .len();
     // A word that is only punctuation has no core.
     (&word[..lead_len], &rest[..core_len], &rest[core_len..])
 }
@@ -85,14 +94,19 @@ fn rewrite(core: &str, prev: Option<&str>, next: Option<&str>) -> Option<String>
         return Some((*w).to_string());
     }
     if core == "St" {
-        let after_name = prev.is_some_and(|p| capitalised(p) || p.chars().next().is_some_and(|c| c.is_ascii_digit()));
+        let after_name = prev.is_some_and(|p| {
+            capitalised(p) || p.chars().next().is_some_and(|c| c.is_ascii_digit())
+        });
         if !after_name && next.is_some_and(capitalised) {
             return Some("Saint".to_string());
         }
         return Some("Street".to_string());
     }
     if let Some((prefix, num)) = core.split_once('-') {
-        if !num.is_empty() && num.chars().next().is_some_and(|c| c.is_ascii_digit()) && num.chars().all(|c| c.is_ascii_alphanumeric()) {
+        if !num.is_empty()
+            && num.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && num.chars().all(|c| c.is_ascii_alphanumeric())
+        {
             if let Some((_, w)) = ROUTE_PREFIXES.iter().find(|(k, _)| *k == prefix) {
                 return Some(format!("{w} {num}"));
             }

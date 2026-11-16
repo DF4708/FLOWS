@@ -33,6 +33,63 @@ enum MusicKitCatalog {
         #endif
     }
 
+    /// Apple Music's own number for each kind the radio card offers; nil for
+    /// a kind Apple files no chart under (those are searched by name).
+    static func appleGenreID(_ kind: BroadcastRadio.Kind) -> String? {
+        switch kind {
+        case .country: return "6"
+        case .rock: return "21"
+        case .pop: return "14"
+        case .hipHop: return "18"
+        case .classical: return "5"
+        case .jazz: return "11"
+        case .latin: return "12"
+        case .christian: return "22"
+        case .news, .oldies, .sports: return nil
+        }
+    }
+
+    /// A genre button (owner, 2026-11-14): Apple's most played playlists of
+    /// that kind, queued one after another and looping back to the first
+    /// after the last. The chart is Apple's own and changes as Apple updates
+    /// it. A kind with no chart takes the playlists a search for its name
+    /// finds. False when the catalog cannot serve (no portal token, no
+    /// subscription, no network), so the caller falls back.
+    static func playTopPlaylists(_ kind: BroadcastRadio.Kind) async -> Bool {
+        #if os(iOS) && canImport(MusicKit)
+            guard await MusicAuthorization.request() == .authorized else { return false }
+            var lists: [Playlist] = []
+            if let id = appleGenreID(kind) {
+                let genreRequest = MusicCatalogResourceRequest<Genre>(
+                    matching: \.id, equalTo: MusicItemID(id))
+                if let genre = try? await genreRequest.response().items.first {
+                    var charts = MusicCatalogChartsRequest(
+                        genre: genre, kinds: [.mostPlayed], types: [Playlist.self])
+                    charts.limit = 10
+                    if let response = try? await charts.response() {
+                        lists = response.playlistCharts.flatMap { Array($0.items) }
+                    }
+                }
+            }
+            if lists.isEmpty {
+                var search = MusicCatalogSearchRequest(term: kind.title, types: [Playlist.self])
+                search.limit = 10
+                if let response = try? await search.response() {
+                    lists = Array(response.playlists)
+                }
+            }
+            guard !lists.isEmpty else { return false }
+            let player = SystemMusicPlayer.shared
+            player.queue = SystemMusicPlayer.Queue(for: lists)
+            player.state.repeatMode = .all
+            player.state.shuffleMode = .off
+            guard (try? await player.play()) != nil else { return false }
+            return true
+        #else
+            return false
+        #endif
+    }
+
     static func playSearch(_ term: String) async -> Bool {
         #if os(iOS) && canImport(MusicKit)
             guard await MusicAuthorization.request() == .authorized else { return false }

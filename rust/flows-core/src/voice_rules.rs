@@ -33,13 +33,19 @@ fn norm_lang(s: &str) -> String {
 #[must_use]
 pub fn pick(names: &[&str], langs: &[&str], quality: &[f64], want: i64) -> i64 {
     let n = names.len().min(langs.len()).min(quality.len());
-    let start = usize::try_from(want).ok().filter(|w| *w < ROSTER.len()).unwrap_or(0);
+    let start = usize::try_from(want)
+        .ok()
+        .filter(|w| *w < ROSTER.len())
+        .unwrap_or(0);
     for step in 0..ROSTER.len() {
         let (name, lang) = ROSTER[(start + step) % ROSTER.len()];
         let lang = norm_lang(lang);
         let mut best: Option<usize> = None;
         for i in 0..n {
-            if names[i].eq_ignore_ascii_case(name) && norm_lang(langs[i]) == lang && best.is_none_or(|b| quality[i] > quality[b]) {
+            if names[i].eq_ignore_ascii_case(name)
+                && norm_lang(langs[i]) == lang
+                && best.is_none_or(|b| quality[i] > quality[b])
+            {
                 best = Some(i);
             }
         }
@@ -54,12 +60,19 @@ pub fn pick(names: &[&str], langs: &[&str], quality: &[f64], want: i64) -> i64 {
 /// -1 when none is installed.
 #[must_use]
 pub fn slot_in_use(names: &[&str], langs: &[&str], want: i64) -> i64 {
-    let start = usize::try_from(want).ok().filter(|w| *w < ROSTER.len()).unwrap_or(0);
+    let start = usize::try_from(want)
+        .ok()
+        .filter(|w| *w < ROSTER.len())
+        .unwrap_or(0);
     for step in 0..ROSTER.len() {
         let slot = (start + step) % ROSTER.len();
         let (name, lang) = ROSTER[slot];
         let lang = norm_lang(lang);
-        if names.iter().zip(langs.iter()).any(|(n, l)| n.eq_ignore_ascii_case(name) && norm_lang(l) == lang) {
+        if names
+            .iter()
+            .zip(langs.iter())
+            .any(|(n, l)| n.eq_ignore_ascii_case(name) && norm_lang(l) == lang)
+        {
             return slot as i64;
         }
     }

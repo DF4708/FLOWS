@@ -19,11 +19,22 @@ use super::props::{clouds, stars, Light};
 /// stars, long coloured streaks and the sun half below the horizon row. The
 /// sea must be drawn after, over the lower half of the sun.
 pub fn sunset_sky(c: &mut Canvas, horizon: i32, sun: (f32, f32)) {
-    let sky = Ramp::new(&[0x241448, 0x4A2468, 0x84307E, 0xC04478, 0xEE6468, 0xFF8E52, 0xFFB850, 0xFFE08A]);
+    let sky = Ramp::new(&[
+        0x241448, 0x4A2468, 0x84307E, 0xC04478, 0xEE6468, 0xFF8E52, 0xFFB850, 0xFFE08A,
+    ]);
     super::props::sky(c, 0, horizon + 1, &sky, 0.05);
     stars(c, 0, 46, 46, 0x9A8CC8, 0xFFF0DC);
     let streaks = Ramp::new(&[0x4A2A6A, 0x7A3A80, 0xB84A7A, 0xF0705E, 0xFFA060, 0xFFD090]);
-    clouds(c, 40, horizon - 30, &streaks, Light::new(0.6, 0.8), 0.56, 1.5, 0x21);
+    clouds(
+        c,
+        40,
+        horizon - 30,
+        &streaks,
+        Light::new(0.6, 0.8),
+        0.56,
+        1.5,
+        0x21,
+    );
     c.glow(sun.0, sun.1, 130.0, 0xFF9A5A, 0.8);
     c.glow(sun.0, sun.1, 50.0, 0xFFD890, 0.9);
     let r = 27.0;
@@ -37,7 +48,9 @@ pub fn sunset_sky(c: &mut Canvas, horizon: i32, sun: (f32, f32)) {
 /// horizon, deep violet-teal near us, with the sun's glitter column.
 pub fn sea(c: &mut Canvas, horizon: i32, shore: i32, sun_x: f32) {
     let seed = c.seed;
-    let ramp = Ramp::new(&[0x20205C, 0x303A84, 0x3E5C98, 0x6A7CA8, 0xB87C9C, 0xF08C7A, 0xFFB872]);
+    let ramp = Ramp::new(&[
+        0x20205C, 0x303A84, 0x3E5C98, 0x6A7CA8, 0xB87C9C, 0xF08C7A, 0xFFB872,
+    ]);
     let span = (shore + 8 - horizon) as f32;
     c.fill(0, horizon, W, shore + 8 - horizon, |x, y| {
         let f = (y - horizon) as f32 / span;
@@ -74,7 +87,11 @@ pub fn sand(c: &mut Canvas, y0: i32, y1: i32) {
         let ripple = (vnoise(x as f32 / 22.0, y as f32 / 1.6, seed ^ 0x46) - 0.5) * 0.18;
         let wet = (1.0 - f * 6.0).clamp(0.0, 1.0) * 0.32;
         let sun = (x as f32 / W as f32) * 0.12;
-        ramp.dither(0.62 - wet + (n - 0.5) * 0.34 + ripple + sun + f * 0.08, x, y)
+        ramp.dither(
+            0.62 - wet + (n - 0.5) * 0.34 + ripple + sun + f * 0.08,
+            x,
+            y,
+        )
     });
 }
 
@@ -98,7 +115,11 @@ pub fn waves_fine(c: &mut Canvas, frame: u32, horizon: i32, shore: i32, sun_x: f
         let thick = if t > 0.55 && fine >= 1.0 { 2 } else { 1 };
         let yi = y.round() as i32;
         for x in 0..W {
-            let n = vnoise(x as f32 / ((8.0 + t * 26.0) * fine) + t * 9.0, y * 0.7, seed ^ 0x77);
+            let n = vnoise(
+                x as f32 / ((8.0 + t * 26.0) * fine) + t * 9.0,
+                y * 0.7,
+                seed ^ 0x77,
+            );
             if n < 0.46 {
                 continue;
             }
@@ -134,7 +155,12 @@ fn surf(c: &mut Canvas, frame: u32, shore: i32, seed: u32, fine: f32) {
         c.tint(x, e - 1, 0xFFFFFF, 0.85);
         c.tint(x, e + 1, 0xE8F4F0, 0.5);
         for d in 2..(2 + (5.0 * fine).round() as i32) {
-            if hash01(x / 2, e - d + (super::anim::tick(frame) as i32 % 6), seed ^ 0x5F) < 0.4 - d as f32 * 0.045 / fine {
+            if hash01(
+                x / 2,
+                e - d + (super::anim::tick(frame) as i32 % 6),
+                seed ^ 0x5F,
+            ) < 0.4 - d as f32 * 0.045 / fine
+            {
                 c.tint(x, e - d, 0xFFFFFF, 0.75);
             }
         }
@@ -150,7 +176,16 @@ pub fn palm(c: &mut Canvas, x: f32, base: f32, h: f32, lean: f32, frame: u32, ta
 /// A palm drawn at `scale` of full size (fronds, trunk and crown shrink with it),
 /// for trees seen far away.
 #[allow(clippy::too_many_arguments)]
-pub fn palm_scaled(c: &mut Canvas, x: f32, base: f32, h: f32, lean: f32, frame: u32, tag: u32, scale: f32) {
+pub fn palm_scaled(
+    c: &mut Canvas,
+    x: f32,
+    base: f32,
+    h: f32,
+    lean: f32,
+    frame: u32,
+    tag: u32,
+    scale: f32,
+) {
     let trunk = Ramp::new(&[0x2A1A14, 0x4A2E20, 0x6E4A32, 0x947050]);
     let top = (x + lean, base - h);
     let ctrl = (x + lean * 0.15, base - h * 0.55);
@@ -184,19 +219,47 @@ pub fn palm_scaled(c: &mut Canvas, x: f32, base: f32, h: f32, lean: f32, frame: 
             let droop = (s / len).powi(2) * 16.0 * scale;
             let p = (top.0 + dx * s, top.1 + dy * s + droop);
             let lit = (dx * 0.5 + 0.5).clamp(0.0, 1.0);
-            let col = mix(mix(0x123A28, 0x2E7A44, lit), 0xC8E080, (lit - 0.7).max(0.0) * 1.2);
-            c.line(prev.0.round() as i32, prev.1.round() as i32, p.0.round() as i32, p.1.round() as i32, col, if scale < 0.6 { 1 } else { 2 });
+            let col = mix(
+                mix(0x123A28, 0x2E7A44, lit),
+                0xC8E080,
+                (lit - 0.7).max(0.0) * 1.2,
+            );
+            c.line(
+                prev.0.round() as i32,
+                prev.1.round() as i32,
+                p.0.round() as i32,
+                p.1.round() as i32,
+                col,
+                if scale < 0.6 { 1 } else { 2 },
+            );
             if j >= 2 && scale >= 0.6 {
                 for side in [-1.0f32, 1.0] {
                     let (lx, ly) = (p.0 + side * 3.5 * scale, p.1 + 3.5 * scale);
-                    c.line(p.0.round() as i32, p.1.round() as i32, lx.round() as i32, ly.round() as i32, mix(col, 0x0E2A1C, 0.25), 1);
+                    c.line(
+                        p.0.round() as i32,
+                        p.1.round() as i32,
+                        lx.round() as i32,
+                        ly.round() as i32,
+                        mix(col, 0x0E2A1C, 0.25),
+                        1,
+                    );
                 }
             }
             prev = p;
         }
     }
-    c.disc(top.0 - 1.5 * scale, top.1 + 3.0 * scale, (2.2 * scale).max(1.0), 0x3A2616);
-    c.disc(top.0 + 2.0 * scale, top.1 + 3.5 * scale, (2.2 * scale).max(1.0), 0x4A3220);
+    c.disc(
+        top.0 - 1.5 * scale,
+        top.1 + 3.0 * scale,
+        (2.2 * scale).max(1.0),
+        0x3A2616,
+    );
+    c.disc(
+        top.0 + 2.0 * scale,
+        top.1 + 3.5 * scale,
+        (2.2 * scale).max(1.0),
+        0x4A3220,
+    );
 }
 
 /// A colour for flowers in the grass.

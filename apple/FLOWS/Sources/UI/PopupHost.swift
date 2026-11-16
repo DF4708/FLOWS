@@ -117,9 +117,9 @@ struct PopupBand: View {
 
     /// Text only, with a small close mark as big as the words.
     private func textLine(_ text: String, _ kind: PopupKind) -> some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: GoldenLive.gap(8)) {
             Text(text)
-                .scaledFont(size: 15, weight: .semibold)
+                .scaledFont(size: 15, weight: .bold)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 model.dismissPrompt(kind.promptKind)
@@ -141,27 +141,27 @@ struct PopupBand: View {
     ]
 
     private var fuelQuestion: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             Text(
                 "FLOWS hasn't recorded a stop for fuel, please consider stopping at the next station. Please correct me if this is incorrect and you're at least:"
             )
             .scaledFont(size: 15, weight: .bold)
             .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 ForEach(Self.fuelChoices, id: \.percent) { choice in
                     Button {
                         model.answerFuelPrompt(percent: choice.percent)
                     } label: {
                         VStack(spacing: 2) {
                             Image(systemName: "fuelpump.fill")
-                                .scaledFont(size: 18, weight: .bold)
+                                .scaledFont(size: 20, weight: .bold)
                             Text("\(choice.percent)%")
-                                .scaledFont(size: 13, weight: .heavy)
+                                .scaledFont(size: 15, weight: .heavy)
                         }
                         .foregroundStyle(.black.opacity(0.85))
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum + 8)
+                        .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum + 8)
                         .background(choice.colour)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -174,10 +174,10 @@ struct PopupBand: View {
     // MARK: - D2 charge
 
     private var chargeQuestion: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             Label("Did you charge?", systemImage: "bolt.car.fill")
                 .scaledFont(size: 15, weight: .bold)
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 answer("No", primary: false) { model.answerChargePrompt(charged: false) }
                 answer("Yes", primary: true) { model.answerChargePrompt(charged: true) }
             }
@@ -189,8 +189,8 @@ struct PopupBand: View {
     {
         Button(action: action) {
             Text(title)
-                .scaledFont(size: 16, weight: .heavy)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                .scaledFont(size: 15, weight: .heavy)
+                .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                 .background(primary ? Theme.cta : Theme.fill(0.08))
                 .foregroundStyle(primary ? Theme.onCTA : Color.primary)
                 .clipShape(Capsule())

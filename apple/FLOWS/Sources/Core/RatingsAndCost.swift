@@ -140,13 +140,18 @@ actor YelpLink {
     var apiKey: String = ""
     func setKey(_ key: String) { apiKey = key }
 
-    struct BusinessInfo {
+    struct BusinessInfo: Sendable {
         let rating: Double?  // 0–5
         let price: String?  // "$"…"$$$$"
         var isOpenNow: Bool? = nil
         /// Weekly hours lines, Monday first ("Monday: 9:00 AM – 5:00 PM") —
         /// Google supplies them; Yelp's search response doesn't, so nil there.
         var hours: [String]? = nil
+        /// Open or closed and until when (owner, 2026-11-14); nil when the
+        /// provider has no hours for the place.
+        var status: OpenStatus? = nil
+        /// The phone number as the provider writes it.
+        var phone: String? = nil
         /// The business page, when the provider requires linking to it
         /// (Yelp's display terms do; Google's are met by the credit line).
         var url: URL? = nil
@@ -194,12 +199,29 @@ actor YelpLink {
             return nil
         }
         let hoursBlock = (first["business_hours"] as? [[String: Any]])?.first
-        let info = BusinessInfo(
+        let openNow = hoursBlock?["is_open_now"] as? Bool
+        var status: OpenStatus?
+        if (first["is_closed"] as? Bool) == true {
+            status = OpenStatus(isOpen: false, until: .permanently)
+        } else if let open = hoursBlock?["open"] as? [[String: Any]],
+            let read = OpenHours.status(periods: OpenHours.yelpPeriods(open))
+        {
+            // Yelp's own open-now wins where the two disagree (a holiday):
+            // then only the state is shown, without a time that may be wrong.
+            status =
+                openNow == nil || openNow == read.isOpen
+                ? read : OpenStatus(isOpen: openNow ?? read.isOpen, until: .unknown)
+        } else if let openNow {
+            status = OpenStatus(isOpen: openNow, until: .unknown)
+        }
+        var info = BusinessInfo(
             rating: first["rating"] as? Double,
             price: first["price"] as? String,
-            isOpenNow: hoursBlock?["is_open_now"] as? Bool,
+            isOpenNow: status?.isOpen ?? openNow,
             url: (first["url"] as? String).flatMap(URL.init),
             source: .yelp)
+        info.status = status
+        info.phone = (first["display_phone"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         cache[key] = (Date(), info)
         if cache.count > 300 { CacheEviction.dropHalf(&cache) }
         return info
@@ -240,7 +262,9 @@ actor GooglePlacesLink {
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
         request.setValue(
             "places.rating,places.priceLevel,places.currentOpeningHours.openNow,"
-                + "places.regularOpeningHours.weekdayDescriptions",
+                + "places.regularOpeningHours.weekdayDescriptions,"
+                + "places.regularOpeningHours.periods,places.utcOffsetMinutes,"
+                + "places.businessStatus,places.nationalPhoneNumber",
             forHTTPHeaderField: "X-Goog-FieldMask")
         let body: [String: Any] = [
             "textQuery": name,
@@ -273,33 +297,256 @@ actor GooglePlacesLink {
             }
         }
         let openNow = (first["currentOpeningHours"] as? [String: Any])?["openNow"] as? Bool
-        let hours =
-            (first["regularOpeningHours"] as? [String: Any])?["weekdayDescriptions"]
-            as? [String]
-        let info = YelpLink.BusinessInfo(
+        let regular = first["regularOpeningHours"] as? [String: Any]
+        let hours = regular?["weekdayDescriptions"] as? [String]
+        var status: OpenStatus?
+        if (first["businessStatus"] as? String) == "CLOSED_PERMANENTLY" {
+            status = OpenStatus(isOpen: false, until: .permanently)
+        } else if let raw = regular?["periods"] as? [[String: Any]] {
+            let read = OpenHours.googlePeriods(raw)
+            let offset = (first["utcOffsetMinutes"] as? Int).map { $0 * 60 }
+            let weekly =
+                read.always
+                ? OpenStatus(isOpen: true, until: .always)
+                : OpenHours.status(periods: read.periods, secondsFromGMT: offset)
+            // Google's own open-now (it knows holidays) wins where the two
+            // disagree: then only the state shows, without a doubtful time.
+            if let weekly, openNow == nil || openNow == weekly.isOpen {
+                status = weekly
+            } else if let openNow {
+                status = OpenStatus(isOpen: openNow, until: .unknown)
+            }
+        } else if let openNow {
+            status = OpenStatus(isOpen: openNow, until: .unknown)
+        }
+        var info = YelpLink.BusinessInfo(
             rating: first["rating"] as? Double,
-            price: price, isOpenNow: openNow,
+            price: price, isOpenNow: status?.isOpen ?? openNow,
             hours: hours, source: .google)
+        info.status = status
+        info.phone = (first["nationalPhoneNumber"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         cache[key] = (Date(), info)
         if cache.count > 300 { CacheEviction.dropHalf(&cache) }
         return info
     }
 }
 
+/// Hours and phone numbers from OpenStreetMap, the free source that needs
+/// no key (owner, 2026-11-16). Asks made close together ride in one Overpass
+/// query (a list of twenty places is one request, not twenty), through the
+/// same mirror ladder as every other OpenStreetMap lookup.
+actor OSMHoursLink {
+    static let shared = OSMHoursLink()
+
+    /// What the map has on file for one place: the raw hours tag and phone.
+    struct Found: Sendable, Equatable {
+        var hours: String?
+        var phone: String?
+    }
+
+    private struct Ask {
+        let id: Int
+        let key: String
+        let name: String
+        let latitude: Double
+        let longitude: Double
+    }
+
+    /// The tags are kept a day (hours on file rarely change); open or
+    /// closed is worked out fresh from them on every read. "Nothing on
+    /// file" is kept an hour only: a busy server can answer with nothing.
+    private var cache: [String: (at: Date, found: Found?)] = [:]
+    static let keepSeconds: TimeInterval = 86_400
+    static let missSeconds: TimeInterval = 3_600
+    static let batchLimit = 40
+    static let matchMeters = 150.0
+    /// How long a row waits for the map. The public servers are often slow
+    /// or down; a list must not wait on them. A late answer is still kept,
+    /// so the next look at the place has its hours.
+    static let waitSeconds = 3.0
+    private var waiting: [Ask] = []
+    private var answers: [Int: CheckedContinuation<Found?, Never>] = [:]
+    private var nextID = 0
+    private var flushPlanned = false
+
+    private func kept(_ key: String) -> Found?? {
+        guard let hit = cache[key] else { return nil }
+        let age = Date().timeIntervalSince(hit.at)
+        return age < (hit.found == nil ? Self.missSeconds : Self.keepSeconds) ? .some(hit.found) : nil
+    }
+
+    private func answer(_ id: Int, _ found: Found?) {
+        answers.removeValue(forKey: id)?.resume(returning: found)
+    }
+
+    /// `secondsFromGMT` is the place's own clock (the map knows each place's
+    /// time zone); nil reads the hours on the device clock.
+    func info(
+        name: String, latitude: Double, longitude: Double, secondsFromGMT: Int? = nil
+    ) async -> YelpLink.BusinessInfo? {
+        guard !name.isEmpty, !NetworkPath.shared.isLowData else { return nil }
+        let key = "\(name)|\(Int(latitude * 5_000))|\(Int(longitude * 5_000))"
+        let found: Found?
+        if let hit = kept(key) {
+            found = hit
+        } else {
+            nextID += 1
+            let id = nextID
+            found = await withCheckedContinuation { continuation in
+                answers[id] = continuation
+                waiting.append(
+                    Ask(id: id, key: key, name: name, latitude: latitude, longitude: longitude))
+                Task {
+                    try? await Task.sleep(for: .seconds(Self.waitSeconds))
+                    self.answer(id, nil)
+                }
+                if !flushPlanned {
+                    flushPlanned = true
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(120))
+                        await self.flush()
+                    }
+                }
+            }
+        }
+        guard let found else { return nil }
+        var info = YelpLink.BusinessInfo(rating: nil, price: nil)
+        if let tag = found.hours, let periods = OpenHours.osmPeriods(tag) {
+            info.status = OpenHours.status(periods: periods, secondsFromGMT: secondsFromGMT)
+            info.isOpenNow = info.status?.isOpen
+        }
+        info.phone = found.phone
+        return info.status == nil && info.phone == nil ? nil : info
+    }
+
+    /// Batches still out with the map, and answers that came after their
+    /// row had stopped waiting.
+    private var inFlight = 0
+    private(set) var lateAnswers = 0
+
+    /// Waits (a minute at most) for the batches that are out, then says how
+    /// many answers have come late so far. A list uses it to show itself
+    /// once more with the hours that missed its first showing.
+    func settledLateAnswers() async -> Int {
+        var waited = 0.0
+        while inFlight > 0 || flushPlanned, waited < 60 {
+            try? await Task.sleep(for: .milliseconds(500))
+            waited += 0.5
+        }
+        return lateAnswers
+    }
+
+    private func flush() async {
+        let batch = Array(waiting.prefix(Self.batchLimit))
+        waiting.removeFirst(batch.count)
+        flushPlanned = !waiting.isEmpty
+        if flushPlanned { Task { await self.flush() } }
+        guard !batch.isEmpty else { return }
+        var query = "[out:json][timeout:10];("
+        for ask in batch {
+            query +=
+                "nwr(around:\(Int(Self.matchMeters)),\(ask.latitude.fixed(5)),\(ask.longitude.fixed(5)))"
+                + "[\"opening_hours\"];"
+        }
+        query += ");out tags center;"
+        inFlight += 1
+        let elements = await LiveHazardFeedFetcher.overpassElements(post: query)
+        inFlight -= 1
+        let places = (elements ?? []).compactMap(Self.place)
+        for ask in batch {
+            let found = Self.match(
+                name: ask.name, latitude: ask.latitude, longitude: ask.longitude, places: places)
+            // No answer at all is not "nothing on file": it is asked again.
+            if elements != nil { cache[ask.key] = (Date(), found) }
+            if found != nil, answers[ask.id] == nil { lateAnswers += 1 }
+            answer(ask.id, found)
+        }
+        if cache.count > 600 { CacheEviction.dropOldestHalf(&cache) { $0.at } }
+    }
+
+    /// One mapped place with hours: where it is, its names, its tags.
+    struct Place: Sendable {
+        var latitude: Double
+        var longitude: Double
+        var names: [String]
+        var found: Found
+    }
+
+    /// An Overpass element (a node, or a way or relation with its centre).
+    static func place(_ element: [String: Any]) -> Place? {
+        guard let tags = element["tags"] as? [String: String],
+            let hours = tags["opening_hours"]
+        else { return nil }
+        let centre = element["center"] as? [String: Any]
+        guard let lat = (element["lat"] ?? centre?["lat"]) as? Double,
+            let lon = (element["lon"] ?? centre?["lon"]) as? Double
+        else { return nil }
+        let names = ["name", "brand", "operator"].compactMap { tags[$0] }
+        guard !names.isEmpty else { return nil }
+        let phone = (tags["phone"] ?? tags["contact:phone"]).flatMap { $0.isEmpty ? nil : $0 }
+        return Place(
+            latitude: lat, longitude: lon, names: names, found: Found(hours: hours, phone: phone))
+    }
+
+    /// The nearest mapped place within reach that carries the same name.
+    /// Pure: the same places give the same answer.
+    static func match(name: String, latitude: Double, longitude: Double, places: [Place]) -> Found? {
+        var best: (meters: Double, found: Found)?
+        let metersPerDegree = 111_320.0
+        let shrink = cos(latitude * .pi / 180)
+        for place in places where place.names.contains(where: { OpenHours.sameBusiness($0, name) }) {
+            let north = (place.latitude - latitude) * metersPerDegree
+            let east = (place.longitude - longitude) * metersPerDegree * shrink
+            let meters = (north * north + east * east).squareRoot()
+            if meters <= matchMeters, meters < (best?.meters ?? .infinity) {
+                best = (meters, place.found)
+            }
+        }
+        return best?.found
+    }
+}
+
 /// One ratings front door: Google Places first (bigger free quota), Yelp as
 /// the fallback — whichever the user has keyed. POI code asks HERE, not a
-/// specific provider.
+/// specific provider. Hours and a phone number the keyed providers did not
+/// give come from OpenStreetMap, which needs no key.
 enum RatingsProvider {
-    static func info(name: String, latitude: Double, longitude: Double)
+    static func info(
+        name: String, latitude: Double, longitude: Double, secondsFromGMT: Int? = nil
+    )
         async -> YelpLink.BusinessInfo?
     {
-        if let g = await GooglePlacesLink.shared.info(
+        var keyed = await GooglePlacesLink.shared.info(
             name: name, latitude: latitude, longitude: longitude)
-        {
-            return g
+        if keyed == nil {
+            keyed = await YelpLink.shared.info(
+                name: name, latitude: latitude, longitude: longitude)
         }
-        return await YelpLink.shared.info(
-            name: name, latitude: latitude, longitude: longitude)
+        if let keyed, keyed.status != nil, keyed.status?.until != .unknown, keyed.phone != nil {
+            return keyed
+        }
+        let free = await OSMHoursLink.shared.info(
+            name: name, latitude: latitude, longitude: longitude, secondsFromGMT: secondsFromGMT)
+        return merged(keyed: keyed, free: free)
+    }
+
+    /// The keyed provider's answer with the free source's hours and phone
+    /// filled in where it had none. A keyed "open now" is live, so the free
+    /// weekly hours only add their time when they agree with it.
+    static func merged(keyed: YelpLink.BusinessInfo?, free: YelpLink.BusinessInfo?)
+        -> YelpLink.BusinessInfo?
+    {
+        guard var out = keyed else { return free }
+        guard let free else { return out }
+        if let weekly = free.status {
+            let liveOpen = out.status?.isOpen ?? out.isOpenNow
+            if liveOpen == nil || (liveOpen == weekly.isOpen && (out.status?.until ?? .unknown) == .unknown) {
+                out.status = weekly
+                out.isOpenNow = weekly.isOpen
+            }
+        }
+        if out.phone == nil { out.phone = free.phone }
+        return out
     }
 
     /// Who supplied the stars or $ on one row, or nil when nothing on it

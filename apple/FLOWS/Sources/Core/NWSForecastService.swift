@@ -23,6 +23,10 @@ struct ForecastConditions: Sendable {
     /// The direction the wind blows FROM, in degrees — what turns a wind
     /// speed into a head- or tailwind once the vehicle's heading is known.
     var windFromDegrees: Double?
+    /// The strongest gust of the coming six hours, mph. The steady wind
+    /// alone misses what shoves a tall vehicle across its lane (owner,
+    /// 2026-11-15). nil where the provider gives no gusts.
+    var gustMph: Double?
     var popPercent: Double?
     /// Quantitative precipitation forecast for the coming hours, INCHES —
     /// how much water falls, not just how likely (drives the relative-
@@ -120,8 +124,11 @@ actor NWSForecastFetcher {
                 // Only the rain is asked of it: the temperature, wind and rain
                 // chance were already in hand from NWS, and used to be pulled
                 // again here and thrown away.
-                if nws.qpfInches == nil, let rain = await self.openMeteoRain(at: c) {
-                    nws.qpfInches = rain
+                // The same request brings the gusts, which the NWS hourly
+                // periods do not carry either.
+                if let extra = await self.openMeteoRainAndGust(at: c) {
+                    if nws.qpfInches == nil { nws.qpfInches = extra.rain }
+                    nws.gustMph = extra.gust
                 }
                 return nws
             }
@@ -252,17 +259,33 @@ actor NWSForecastFetcher {
 
     /// The coming six hours of rain alone, for the places NWS answered (its
     /// hourly periods carry no amounts).
-    private func openMeteoRain(at c: CLLocationCoordinate2D) async -> Double? {
+    private func openMeteoRainAndGust(
+        at c: CLLocationCoordinate2D
+    ) async -> (rain: Double?, gust: Double?)? {
         let url =
             ("https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude.fixed(4))&longitude=\(c.longitude.fixed(4))"
-                + "&hourly=precipitation&forecast_days=2&precipitation_unit=inch&timezone=GMT")
+                + "&hourly=precipitation,wind_gusts_10m&forecast_days=2&precipitation_unit=inch"
+                + "&wind_speed_unit=mph&timezone=GMT")
         guard let u = URL(string: url),
             let (data, resp) = try? await ThrottledNet.fetch(u),
             (resp as? HTTPURLResponse)?.statusCode == 200,
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
-        return Self.parseOpenMeteoRain(
-            json, hourUTC: Self.utcCalendar.component(.hour, from: Date()))
+        let hour = Self.utcCalendar.component(.hour, from: Date())
+        return (
+            Self.parseOpenMeteoRain(json, hourUTC: hour), Self.parseOpenMeteoGust(json, hourUTC: hour)
+        )
+    }
+
+    /// Pure: the strongest gust (mph) of the coming six hours, from a series
+    /// that starts at 00:00 UTC; nil with no usable value.
+    nonisolated static func parseOpenMeteoGust(_ json: [String: Any], hourUTC: Int) -> Double? {
+        guard let hourly = json["hourly"] as? [String: Any],
+            let series = (hourly["wind_gusts_10m"] as? [Any])?.map({ ($0 as? Double) ?? .nan }),
+            !series.isEmpty
+        else { return nil }
+        let idx = min(max(hourUTC, 0), series.count - 1)
+        return series[idx..<min(idx + 6, series.count)].filter { $0.isFinite && $0 >= 0 }.max()
     }
 
     /// Pure: the coming six hourly rain amounts summed (inches), from a
@@ -280,7 +303,8 @@ actor NWSForecastFetcher {
     private func openMeteoConditions(at c: CLLocationCoordinate2D) async -> ForecastConditions? {
         let url =
             ("https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude.fixed(4))&longitude=\(c.longitude.fixed(4))"
-                + "&hourly=temperature_2m,wind_speed_10m,precipitation_probability,precipitation"
+                + "&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
+                + ",precipitation_probability,precipitation"
                 + "&forecast_days=2&temperature_unit=fahrenheit&wind_speed_unit=mph"
                 + "&precipitation_unit=inch&timezone=GMT")
         guard let u = URL(string: url),
@@ -312,6 +336,10 @@ actor NWSForecastFetcher {
         if let winds = series("wind_speed_10m"), idx < winds.count, winds[idx].isFinite {
             out.windMph = winds[idx]
         }
+        if let from = series("wind_direction_10m"), idx < from.count, from[idx].isFinite {
+            out.windFromDegrees = from[idx]
+        }
+        out.gustMph = parseOpenMeteoGust(json, hourUTC: hourUTC)
         if let pops = series("precipitation_probability"), idx < pops.count, pops[idx].isFinite {
             out.popPercent = pops[idx]
         }

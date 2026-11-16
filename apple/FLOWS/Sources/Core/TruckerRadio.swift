@@ -595,6 +595,21 @@ final class TruckerRadio: ObservableObject {
         return (channel: channel, meters: best.meters)
     }
 
+    /// The weather relays closest to the GPS position, nearest first, with
+    /// how far each is (owner, 2026-11-14: a play button for each one near
+    /// the driver).
+    func nearestChannels(
+        to c: CLLocationCoordinate2D, count: Int
+    ) -> [(channel: Channel, meters: Double)] {
+        tunableStations
+            .map { (id: $0.id, meters: POIRanking.meters($0.coordinate, c)) }
+            .sorted { $0.meters < $1.meters }
+            .prefix(count)
+            .compactMap { near in
+                channels.first { $0.id == near.id }.map { (channel: $0, meters: near.meters) }
+            }
+    }
+
     /// True when the id names a weather relay from the station list — not an
     /// AM/FM stream (never in the list) and not a cab channel that a custom
     /// trucker_radio.json streams under its guide name.

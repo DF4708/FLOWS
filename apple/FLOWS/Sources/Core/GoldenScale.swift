@@ -14,12 +14,19 @@ import Foundation
 /// orientation.
 public let goldenRatio: CGFloat = 1.61803398875
 
-/// Window-proportional metrics: each token is a golden-ratio step of the
+/// Window-proportional metrics: each token is a golden-ratio share of the
 /// LIVE window size (set by ContentView from its geometry), so panels,
-/// icons, and clearances are ratios of the screen — they scale to any
-/// size, shape, and orientation instead of being tuned to one device.
-/// Interactive icon sizes clamp to Apple's hit-target floor (and a sane
-/// ceiling) so accessibility never loses to proportion.
+/// icons, text and gaps are shares of the screen, set once (owner,
+/// 2026-11-15): no size is tuned to one device and none has a point cap.
+///
+/// The shares (1/φⁿ): 61.8%, 38.2%, 23.6%, 14.6%, 9.0%, 5.6%, 3.4%, 2.1%,
+/// 1.3%. Widths take a share of the width, heights a share of the height,
+/// and round things (icons, text, gaps) a share of the short side.
+///
+/// The one nuance is small screens. Text has a size under which it cannot
+/// be read and a button a size under which it cannot be pressed, so those
+/// two keep a floor; that floor is why a small screen gives a menu the
+/// whole screen (`small`) instead of a share of it.
 struct GoldenScale: Equatable {
     var size = CGSize(width: 393, height: 852)  // phone-portrait default
 
@@ -32,18 +39,45 @@ struct GoldenScale: Equatable {
         base / pow(goldenRatio, CGFloat(n))
     }
 
-    /// Edge padding (short/φ⁸ ≈ 8 pt on a phone, ≈ 17 pt on a desktop map).
+    /// The size body text is written at in the code (17 pt): every other
+    /// text size, and every fixed size inside a window, is written beside it.
+    static let bodyPoints: CGFloat = 17
+    /// Body text's share of the screen: short/φ⁸ (2.1%).
+    var bodyText: CGFloat { step(8) }
+    /// What every size written in points is multiplied by, so the inside of
+    /// a window (text, rows, chips, gaps) keeps one look on any screen: the
+    /// body share over the points it is written at. Never under 1: that is
+    /// the reading floor of a small screen.
+    var unit: CGFloat { max(bodyText / GoldenScale.bodyPoints, 1) }
+    /// A length written in points, drawn at its share in whole points (a
+    /// fraction makes a content-hugging bar flip between two layouts).
+    func points(_ written: CGFloat) -> CGFloat { (written * unit).rounded() }
+    /// A screen whose share for text is more than one golden step under
+    /// what can be read (short side under about 494 pt): menus take the
+    /// whole screen, one at a time, and icons go without labels.
+    var small: Bool { step(7) < GoldenScale.bodyPoints }
+    /// More room across than down: options sit side by side; otherwise
+    /// they stack (owner, 2026-11-15).
+    var wide: Bool { size.width > size.height }
+
+    /// Edge padding and the gap between windows (short/φ⁸, 2.1%).
     var pad: CGFloat { step(8) }
-    /// Card interior padding (short/φ⁷ ≈ 13 pt on a phone).
-    var padCard: CGFloat { step(7) }
+    /// Card interior padding, border to content (short/φ⁹, 1.3%; owner,
+    /// 2026-11-15: less room between a menu's border and what is in it).
+    /// The floor is the small screen's.
+    var padCard: CGFloat { max(step(9).rounded(), 8) }
     /// Clearance under the top chrome — gear, pills (short/φ⁴ ≈ 57 pt).
     var topClear: CGFloat { step(4) }
     /// Clearance above the bottom bars (short/φ³ ≈ 93 pt).
     var bottomClear: CGFloat { step(3) }
-    /// Circular chrome buttons (gear, radio, towing, re-center, tray icons).
-    var iconCircle: CGFloat { min(max(step(5), 36), 56) }
-    /// Small round toggles (rail/bus/plane on the Routes card).
-    var iconSmall: CGFloat { min(max(step(6), 26), 40) }
+    /// Round buttons (gear, radio, towing, re-center, tray icons, a
+    /// window's X): short/φ⁶ (5.6%). The floor is the small screen's
+    /// press size.
+    var iconCircle: CGFloat { max(step(6).rounded(), 36) }
+    /// The round toggles inside a card (rail/bus/plane on the Routes card):
+    /// the same share, so every round button is one size; only the small
+    /// screen's floor is lower, where a card has no width to spare.
+    var iconSmall: CGFloat { max(step(6).rounded(), 26) }
     /// The legend block (short/φ² — reads at a glance, never dominates).
     var legendWidth: CGFloat { step(2) }
     /// Room to the LEFT of a centred bottom panel, inside the padding.
@@ -66,7 +100,7 @@ struct GoldenScale: Equatable {
     var legendOuterWidth: CGFloat { legendDrawWidth + padCard * 2 }
     /// Narrower than this and the key is unreadable — better to hide it than
     /// to show a squeezed column of clipped words.
-    var legendFits: Bool { legendDrawWidth >= 150 }
+    var legendFits: Bool { legendDrawWidth >= 150 * unit }
     /// Side panel on regular layouts (window width/φ²).
     var sidePanel: CGFloat { size.width / (goldenRatio * goldenRatio) }
     /// Narrow side column on regular layouts (window width/φ³).
@@ -80,10 +114,11 @@ struct GoldenScale: Equatable {
     /// the filter grid and a whole route card, and no more — the map below
     /// still has to show the route being chosen. Cards snap to their own
     /// edges inside it, so the panel never slices one in half.
-    /// Half, not 46%: the filter grid has grown to three rows since, and at
-    /// 46% an iPhone showed the first card with its GO button cut off at the
-    /// panel's bottom edge — the one button the screen is for.
-    var choicesPanelHeight: CGFloat { min(max(size.height * 0.5, 300), 520) }
+    /// Height over φ (61.8%): at 46% an iPhone showed the first card with
+    /// its GO button cut off at the panel's bottom edge, and the nearest
+    /// golden share that clears it is this one. The panel is still only as
+    /// tall as what it shows.
+    var choicesPanelHeight: CGFloat { size.height / goldenRatio }
     /// The same share as a FRACTION, for framing the route clear of it.
     var choicesPanelFraction: Double {
         size.height > 0 ? Double(choicesPanelHeight / size.height) : 0.5

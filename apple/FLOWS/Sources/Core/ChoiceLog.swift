@@ -6,6 +6,7 @@
 // permission of the copyright holder.
 // -----------------------------------------------------------------------------
 
+import FlowsBridge
 import Foundation
 
 /// What the driver CHOSE, alongside what they DIDN'T — the missing half of
@@ -70,6 +71,22 @@ struct ChoiceLog: Codable {
 
     /// Events for one decision kind, newest last.
     func events(kind: String) -> [Event] { events.filter { $0.kind == kind } }
+
+    /// Which of `count` always-shown buttons the driver is likely to pick
+    /// next for one decision kind, from the picks kept here; nil unless one
+    /// is picked often enough to pass the confidence rule
+    /// (rust/flows-core/src/preload.rs).
+    func likelyRank(kind: String, of count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        var counts = [Double](repeating: 0, count: count)
+        for event in events(kind: kind) {
+            if let rank = event.options.first(where: \.chosen)?.shownRank, counts.indices.contains(rank) {
+                counts[rank] += 1
+            }
+        }
+        let pick = Int(counts.lent { flows_preload_pick($0) })
+        return counts.indices.contains(pick) ? pick : nil
+    }
 }
 
 /// Encrypted, capped store for choice events.

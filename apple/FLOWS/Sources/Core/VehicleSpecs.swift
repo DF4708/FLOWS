@@ -38,6 +38,11 @@ struct VehicleSpec: Equatable, Identifiable {
     /// Manufacturer top speed (mph) where published — the right end of the
     /// HUD speed bar. Most entries leave it nil and take the default.
     var topSpeedMph: Double? = nil
+    /// Weight with nothing loaded, in pounds: the left end of the vehicle
+    /// weight sliders. Published by the maker, or a labelled estimate
+    /// (`emptyWeightPublished` false).
+    var emptyWeightLbs: Double? = nil
+    var emptyWeightPublished: Bool = false
 
     var id: String { "\(make) \(model)" }
 
@@ -73,6 +78,8 @@ enum VehicleSpecs {
         let models = flows_trip_vehicle_spec_models().map { $0.text }
         let numbers = Array(flows_trip_vehicle_spec_numbers())
         let slots = Int(flows_trip_vehicle_spec_number_slots())
+        // Two per row: empty weight, then 1 when published.
+        let empties = Array(flows_trip_vehicle_spec_empty_weights())
         // Fuel code, city, highway, tank, height, GVWR, tow capacity, GCWR,
         // published grade, top speed — the last five NaN when unpublished.
         guard slots == 10, models.count == makes.count, numbers.count == makes.count * slots else {
@@ -91,7 +98,9 @@ enum VehicleSpecs {
                     tankUnits: numbers[b + 3], heightFeet: numbers[b + 4],
                     gvwrLbs: rating(numbers[b + 5]), towCapacityLbs: rating(numbers[b + 6]),
                     gcwrLbs: rating(numbers[b + 7]), publishedMaxGradePercent: rating(numbers[b + 8]),
-                    topSpeedMph: rating(numbers[b + 9])))
+                    topSpeedMph: rating(numbers[b + 9]),
+                    emptyWeightLbs: empties.count == makes.count * 2 ? empties[r * 2] : nil,
+                    emptyWeightPublished: empties.count == makes.count * 2 && empties[r * 2 + 1] != 0))
         }
         return rows
     }()

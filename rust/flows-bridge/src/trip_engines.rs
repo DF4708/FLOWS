@@ -23,9 +23,9 @@
 
 use crate::{contain, split_texts};
 use flows_core::{
-    charge_ask, fuel_points, link_setup, meal_windows, pixel_art, places_along, plan_run, pronounce,
-    rest_clock, rest_filter, route_variety, share_link, spoken_text, traffic_ahead, voice_rules,
-    wake_phrase, walkthrough_radio, wiki_text,
+    charge_ask, fuel_points, link_setup, meal_windows, pixel_art, places_along, plan_run,
+    pronounce, rest_clock, rest_filter, route_variety, share_link, spoken_text, traffic_ahead,
+    tutorial, voice_rules, wake_phrase, walkthrough_radio, wiki_text,
 };
 
 #[swift_bridge::bridge]
@@ -100,6 +100,12 @@ mod ffi {
         ) -> i64;
 
         fn flows_rest_evaluate(inputs: &[f64]) -> Vec<f64>;
+        fn flows_rest_miles_shown(
+            secs_to_due: f64,
+            miles_to_due: f64,
+            trip_meters: f64,
+            trip_seconds: f64,
+        ) -> f64;
 
         fn flows_spoken_expand(line: &str) -> String;
 
@@ -181,6 +187,18 @@ mod ffi {
 
         fn flows_pixel_scene(scene: i64, seed: i64, picks: &[f64]) -> Vec<u32>;
         fn flows_pixel_scene_frame(scene: i64, seed: i64, picks: &[f64], frame: i64) -> Vec<u32>;
+
+        fn flows_tutorial_place(
+            stage_w: f64,
+            stage_h: f64,
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+            words_w: f64,
+            words_h: f64,
+        ) -> Vec<f64>;
+        fn flows_tutorial_rows(table: &str, set: &str) -> Vec<f64>;
     }
 }
 
@@ -382,6 +400,18 @@ pub fn flows_rest_evaluate(inputs: &[f64]) -> Vec<f64> {
     })
 }
 
+/// `rest_clock::miles_shown`. A panic answers NaN: the window shows minutes.
+pub fn flows_rest_miles_shown(
+    secs_to_due: f64,
+    miles_to_due: f64,
+    trip_meters: f64,
+    trip_seconds: f64,
+) -> f64 {
+    contain(f64::NAN, || {
+        rest_clock::miles_shown(secs_to_due, miles_to_due, trip_meters, trip_seconds)
+    })
+}
+
 pub fn flows_spoken_expand(line: &str) -> String {
     contain(line.to_string(), || spoken_text::expand(line))
 }
@@ -557,24 +587,21 @@ pub fn flows_meal_windows(
     device_off_s: &[f64],
     n: i64,
 ) -> Vec<f64> {
-    contain(
-        vec![0.0],
-        || {
-            let take = count_of(n)
-                .unwrap_or(0)
-                .min(eta_s.len())
-                .min(lat.len())
-                .min(lon.len())
-                .min(device_off_s.len());
-            meal_windows::windows_zoned(
-                table,
-                &eta_s[..take],
-                &lat[..take],
-                &lon[..take],
-                &device_off_s[..take],
-            )
-        },
-    )
+    contain(vec![0.0], || {
+        let take = count_of(n)
+            .unwrap_or(0)
+            .min(eta_s.len())
+            .min(lat.len())
+            .min(lon.len())
+            .min(device_off_s.len());
+        meal_windows::windows_zoned(
+            table,
+            &eta_s[..take],
+            &lat[..take],
+            &lon[..take],
+            &device_off_s[..take],
+        )
+    })
 }
 
 /// One walkthrough scene: `480 * 270` pixel words (0xAARRGGBB, row by row)
@@ -598,5 +625,40 @@ pub fn flows_pixel_scene_frame(scene: i64, seed: i64, picks: &[f64], frame: i64)
         let seed = u32::try_from(seed.rem_euclid(i64::from(u32::MAX))).unwrap_or(0);
         let frame = u32::try_from(frame.rem_euclid(i64::from(pixel_art::FRAMES))).unwrap_or(0);
         pixel_art::render_frame(scene, seed, &pixel_art::Picks::from_slots(picks), frame)
+    })
+}
+
+/// Where a tutorial step's words and arrow go (see `tutorial::place`):
+/// `[words x, words y, tail x, tail y, head x, head y, side]`, or nothing
+/// when a size is not usable.
+#[allow(clippy::too_many_arguments)]
+pub fn flows_tutorial_place(
+    stage_w: f64,
+    stage_h: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    words_w: f64,
+    words_h: f64,
+) -> Vec<f64> {
+    contain(Vec::new(), || {
+        tutorial::place([stage_w, stage_h], [x, y, w, h], [words_w, words_h])
+    })
+}
+
+/// The usable rows of one set of the tutorial's table, five numbers each:
+/// the row's line in the table (the heading is line 0) and its box as parts
+/// of the picture (x, y, w, h). Swift reads the words from that line.
+pub fn flows_tutorial_rows(table: &str, set: &str) -> Vec<f64> {
+    contain(Vec::new(), || {
+        let steps = tutorial::parse(table);
+        let mut out = Vec::new();
+        for i in tutorial::rows_of(&steps, set) {
+            let s = &steps[i];
+            out.push(s.line as f64);
+            out.extend(s.boxed);
+        }
+        out
     })
 }

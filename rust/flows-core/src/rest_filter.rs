@@ -28,7 +28,11 @@ pub const NOTE_CHECK_OPEN: f64 = 2.0;
 pub const NOTE_RESTROOMS_ONLY: f64 = 3.0;
 
 fn tag<'a>(tags: &'a str, key: &str) -> Option<&'a str> {
-    tags.split(';').find_map(|kv| kv.split_once('=').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim()))
+    tags.split(';').find_map(|kv| {
+        kv.split_once('=')
+            .filter(|(k, _)| k.trim() == key)
+            .map(|(_, v)| v.trim())
+    })
 }
 
 fn chain_note(lower_name: &str) -> f64 {
@@ -57,10 +61,16 @@ fn is_truck_stop(name: &str, tags: &str) -> bool {
     if tag(tags, "amenity") != Some("fuel") {
         return false;
     }
-    let text = format!("{} {} {}", name, tag(tags, "brand").unwrap_or(""), tag(tags, "operator").unwrap_or(""));
+    let text = format!(
+        "{} {} {}",
+        name,
+        tag(tags, "brand").unwrap_or(""),
+        tag(tags, "operator").unwrap_or("")
+    );
     let w = words(&text);
     let joined = w.join(" ");
-    w.iter().any(|x| matches!(x.as_str(), "pilot" | "loves" | "petro" | "ta"))
+    w.iter()
+        .any(|x| matches!(x.as_str(), "pilot" | "loves" | "petro" | "ta"))
         || joined.contains("flying j")
         || joined.contains("travelcenters")
         || joined.contains("travel centers of america")
@@ -74,7 +84,12 @@ fn is_bucees(name: &str, tags: &str) -> bool {
 
 /// Whether the name, brand or operator says Buc-ee's, whatever the amenity.
 fn named_bucees(name: &str, tags: &str) -> bool {
-    let text = format!("{} {} {}", name, tag(tags, "brand").unwrap_or(""), tag(tags, "operator").unwrap_or(""));
+    let text = format!(
+        "{} {} {}",
+        name,
+        tag(tags, "brand").unwrap_or(""),
+        tag(tags, "operator").unwrap_or("")
+    );
     words(&text).join(" ").contains("buc ee")
 }
 
@@ -85,12 +100,25 @@ fn is_bathing_place(name: &str, tags: &str) -> bool {
     let by_name = w.iter().any(|x| {
         matches!(
             x.as_str(),
-            "pool" | "pools" | "spa" | "spas" | "bathhouse" | "bathhouses" | "swim" | "swimming"
-                | "aquatic" | "aquatics" | "natatorium" | "sauna" | "waterpark"
+            "pool"
+                | "pools"
+                | "spa"
+                | "spas"
+                | "bathhouse"
+                | "bathhouses"
+                | "swim"
+                | "swimming"
+                | "aquatic"
+                | "aquatics"
+                | "natatorium"
+                | "sauna"
+                | "waterpark"
         )
     }) || joined.contains("bath house");
-    let by_tag = matches!(tag(tags, "leisure"), Some("swimming_pool" | "water_park" | "sauna" | "swimming_area"))
-        || tag(tags, "amenity") == Some("public_bath");
+    let by_tag = matches!(
+        tag(tags, "leisure"),
+        Some("swimming_pool" | "water_park" | "sauna" | "swimming_area")
+    ) || tag(tags, "amenity") == Some("public_bath");
     by_name || by_tag
 }
 
@@ -119,8 +147,13 @@ fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
 
 /// A state weigh station or weighbridge (D-M) that is open to the public.
 fn classify_weigh(tags: &str) -> [f64; 3] {
-    let is = tag(tags, "highway") == Some("weigh_station") || tag(tags, "amenity") == Some("weighbridge");
-    [if is && access_ok(tags) { 1.0 } else { 0.0 }, KIND_WEIGH, NOTE_NONE]
+    let is = tag(tags, "highway") == Some("weigh_station")
+        || tag(tags, "amenity") == Some("weighbridge");
+    [
+        if is && access_ok(tags) { 1.0 } else { 0.0 },
+        KIND_WEIGH,
+        NOTE_NONE,
+    ]
 }
 
 /// One element: `[keep 0/1, kind, note]`. `tags` is `key=value` pairs joined
@@ -151,7 +184,11 @@ pub fn classify(name: &str, tags: &str) -> [f64; 3] {
         return drop;
     }
     if tag(tags, "source") == Some("federal") {
-        let note = if chain_note(&lower) == NOTE_RESTROOMS_ONLY { NOTE_RESTROOMS_ONLY } else { NOTE_CHECK_OPEN };
+        let note = if chain_note(&lower) == NOTE_RESTROOMS_ONLY {
+            NOTE_RESTROOMS_ONLY
+        } else {
+            NOTE_CHECK_OPEN
+        };
         return [1.0, KIND_FEDERAL, note];
     }
     let amenity = tag(tags, "amenity");

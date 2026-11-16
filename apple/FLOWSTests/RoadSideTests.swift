@@ -52,8 +52,10 @@ final class RoadSideTests: XCTestCase {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             let bearing = Double(state >> 11) / Double(1 << 53) * 360
             for (a, b) in [("I-94E", "I-94W"), ("I-39N", "I-39S")] {
-                let pair = [RoadSide.classify(route: a, bearing: bearing),
-                            RoadSide.classify(route: b, bearing: bearing)]
+                let pair = [
+                    RoadSide.classify(route: a, bearing: bearing),
+                    RoadSide.classify(route: b, bearing: bearing),
+                ]
                 XCTAssertFalse(pair == [.same, .same], "bearing \(bearing)")
             }
         }

@@ -36,7 +36,9 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
     let dry = Ramp::new(&[0xA87A68, 0xD0A27C, 0xEEC594]);
     for i in 0..40 {
         let x = (fbm(i as f32 * 3.1, 1.0, seed ^ 0x91, 1) * W as f32) as i32;
-        let y = SHORE + 30 + ((fbm(i as f32 * 1.7, 5.0, seed ^ 0x92, 1) * (H - SHORE - 34) as f32) as i32);
+        let y = SHORE
+            + 30
+            + ((fbm(i as f32 * 1.7, 5.0, seed ^ 0x92, 1) * (H - SHORE - 34) as f32) as i32);
         c.put(x, y, dry.tone(0));
         c.put(x + 1, y, dry.tone(2));
     }
@@ -56,7 +58,13 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
 
     // The radio on the sand to the left of the towel, with its notes.
     radio(c, 128, 224, frame);
-    notes(c, 150, 190, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
+    notes(
+        c,
+        150,
+        190,
+        frame,
+        &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30],
+    );
 
     crab(c, frame);
 }
@@ -64,7 +72,12 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
 fn towel(c: &mut Canvas) {
     let (x0, y0) = (196, 146);
     c.poly(
-        &[(x0 as f32, y0 as f32), ((x0 + 120) as f32, y0 as f32), ((x0 + 134) as f32, (y0 + 22) as f32), ((x0 - 14) as f32, (y0 + 22) as f32)],
+        &[
+            (x0 as f32, y0 as f32),
+            ((x0 + 120) as f32, y0 as f32),
+            ((x0 + 134) as f32, (y0 + 22) as f32),
+            ((x0 - 14) as f32, (y0 + 22) as f32),
+        ],
         |x, y| {
             let stripe = ((x + y / 2) / 9) % 2 == 0;
             Some(if stripe { 0xE8506A } else { 0xFFF0DC })
@@ -105,7 +118,9 @@ fn couple(c: &mut Canvas, frame: u32) {
     back(c, mx, 12, mt, 0.5);
     c.rect(mx - 3, mt - 3, 6, 4, sk.tone(2));
     c.disc(mx as f32, (mt - 8) as f32, 6.5, sk.tone(2));
-    c.ellipse(mx as f32 - 0.5, (mt - 10) as f32, 7.0, 5.5, |_, _| Some(0x3A2418));
+    c.ellipse(mx as f32 - 0.5, (mt - 10) as f32, 7.0, 5.5, |_, _| {
+        Some(0x3A2418)
+    });
     c.rect(mx + 6, mt - 7, 1, 3, 0xFFD8A0);
     // Teal trunks over the hips.
     c.rect(mx - 12, by - 6, 25, 8, 0x1F9FA8);
@@ -124,7 +139,13 @@ fn couple(c: &mut Canvas, frame: u32) {
     // her back that ends in a soft curve and sways at the tip.
     let hair = Ramp::new(&[0x7A4A1E, 0xB87830, 0xE0A850, 0xF4CC80]);
     c.ellipse(wx as f32, (wt - 8) as f32, 7.6, 7.2, |_, _| Some(0x6A3E18));
-    c.ellipse(wx as f32 - 0.5, (wt - 8) as f32, 6.6, 6.2, |x, y| Some(hair.dither(0.6 + (x - wx) as f32 * 0.05 - (y - wt + 8) as f32 * 0.03, x, y)));
+    c.ellipse(wx as f32 - 0.5, (wt - 8) as f32, 6.6, 6.2, |x, y| {
+        Some(hair.dither(
+            0.6 + (x - wx) as f32 * 0.05 - (y - wt + 8) as f32 * 0.03,
+            x,
+            y,
+        ))
+    });
     let sway = (wave(frame, 2.0, 0.3) * 1.0).round() as i32;
     let tip = wt + 8;
     c.poly(
@@ -134,9 +155,18 @@ fn couple(c: &mut Canvas, frame: u32) {
             ((wx + 3 + sway) as f32, tip as f32),
             ((wx - 3 + sway) as f32, tip as f32),
         ],
-        |x, y| Some(hair.dither(0.55 + (x - wx) as f32 * 0.04 + (((x - wx).rem_euclid(4) == 0) as i32 as f32) * -0.18, x, y)),
+        |x, y| {
+            Some(hair.dither(
+                0.55 + (x - wx) as f32 * 0.04
+                    + (((x - wx).rem_euclid(4) == 0) as i32 as f32) * -0.18,
+                x,
+                y,
+            ))
+        },
     );
-    c.ellipse((wx + sway) as f32, tip as f32, 3.4, 1.8, |x, y| Some(hair.dither(0.45 + (x - wx) as f32 * 0.04, x, y)));
+    c.ellipse((wx + sway) as f32, tip as f32, 3.4, 1.8, |x, y| {
+        Some(hair.dither(0.45 + (x - wx) as f32 * 0.04, x, y))
+    });
     c.rect(wx + 5, wt - 11, 2, 4, 0xFFD8A0);
     c.rect(wx - 10, wt + 8, 20, 2, 0xFF6A5A);
     c.line(wx - 7, wt + 4, wx - 4, wt + 8, 0xFF6A5A, 1);
@@ -154,7 +184,11 @@ fn umbrella(c: &mut Canvas) {
     c.rect(cx, top + 8, 2, 70, 0xD8D0C0);
     c.rect(cx + 1, top + 8, 1, 70, 0x9A9288);
     c.poly(
-        &[((cx - 58) as f32, (top + 24) as f32), (cx as f32, top as f32), ((cx + 60) as f32, (top + 24) as f32)],
+        &[
+            ((cx - 58) as f32, (top + 24) as f32),
+            (cx as f32, top as f32),
+            ((cx + 60) as f32, (top + 24) as f32),
+        ],
         |x, y| {
             let seg = ((x - (cx - 58)) / 12) % 2 == 0;
             let k = (y - top) as f32 / 24.0;
@@ -164,7 +198,12 @@ fn umbrella(c: &mut Canvas) {
     );
     for i in 0..=10 {
         let x = cx - 58 + i * 12;
-        c.disc(x as f32 + 0.5, (top + 25) as f32, 2.4, if i % 2 == 0 { 0xFFF0DC } else { 0xFF6A5A });
+        c.disc(
+            x as f32 + 0.5,
+            (top + 25) as f32,
+            2.4,
+            if i % 2 == 0 { 0xFFF0DC } else { 0xFF6A5A },
+        );
     }
     c.disc(cx as f32 + 1.0, (top - 1) as f32, 2.0, 0xFFD27A);
 }
@@ -173,13 +212,24 @@ fn umbrella(c: &mut Canvas) {
 fn crab(c: &mut Canvas, frame: u32) {
     let (x, y) = (400, 246);
     let shell = Ramp::new(&[0x7A1A12, 0xB02A1A, 0xD84A2A, 0xFF7A4A]);
-    let open = if (super::anim::tick(frame) % 6) < 3 { 1 } else { 0 };
+    let open = if (super::anim::tick(frame) % 6) < 3 {
+        1
+    } else {
+        0
+    };
     let leg = (unit(frame) * 10.0) as i32 % 2;
     // Legs.
     for s in [-1, 1] {
         for k in 0..3 {
             let lx = x + s * (7 + k * 3);
-            c.line(x + s * 4, y + 1, lx, y + 5 + ((k + leg) % 2), shell.tone(1), 1);
+            c.line(
+                x + s * 4,
+                y + 1,
+                lx,
+                y + 5 + ((k + leg) % 2),
+                shell.tone(1),
+                1,
+            );
         }
     }
     c.ellipse(x as f32, y as f32, 9.0, 5.5, |px, py| {

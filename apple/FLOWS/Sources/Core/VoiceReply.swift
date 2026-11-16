@@ -10,7 +10,7 @@ import AVFoundation
 import FlowsBridge
 import Foundation
 
-#if os(iOS)
+#if canImport(Speech)
     import Speech
 #endif
 
@@ -345,22 +345,122 @@ enum VoicePick {
         }
     }
 #else
-    /// macOS: prompts stay on screen — no microphone reply loop.
+    /// macOS: FLOWS's own yes/no questions stay on screen (no reply loop).
+    /// The mic buttons do listen: a few seconds of words for a text box.
     @MainActor
     final class VoiceReply {
         static let shared = VoiceReply()
+
+        private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        private var audioEngine: AVAudioEngine?
+        private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+        private var recognitionTask: SFSpeechRecognitionTask?
+        private var onTranscript: (@MainActor (String?) -> Void)?
+        private var lastHeard = ""
+        /// Which listen is open: a late timeout or transcript from an earlier
+        /// one must not close or answer the one that replaced it.
+        private var session = 0
+
         func listenAfterSpeech(
             seconds: Double = 6.0,
             onAnswer: @escaping @MainActor (Bool?) -> Void
         ) {
             onAnswer(nil)
         }
+
+        /// Listen ~`seconds` and hand back what was said. nil = permission
+        /// refused, no microphone, or nothing heard.
         func listenForDictation(
             seconds: Double = 5.0,
             onTranscript: @escaping @MainActor (String?) -> Void
         ) {
-            onTranscript(nil)
+            SFSpeechRecognizer.requestAuthorization { @Sendable [weak self] auth in
+                Task { @MainActor in
+                    guard let self, auth == .authorized else {
+                        onTranscript(nil)
+                        return
+                    }
+                    guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                        onTranscript(nil)
+                        return
+                    }
+                    self.begin(seconds: seconds, onTranscript: onTranscript)
+                }
+            }
         }
+
+        private func begin(seconds: Double, onTranscript: @escaping @MainActor (String?) -> Void) {
+            guard let recognizer, recognizer.isAvailable else {
+                onTranscript(nil)
+                return
+            }
+            // A listen still open closes first with no answer, so its button
+            // stops showing "listening".
+            finish()
+            session += 1
+            let mine = session
+            self.onTranscript = onTranscript
+            lastHeard = ""
+            let engine = AVAudioEngine()
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            // On the device whenever the device can, as on the phone.
+            request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            // No microphone (0 Hz): installTap would raise an exception.
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                finish()
+                return
+            }
+            let feed = SpeechAudioFeed(request)
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
+                feed.append(buffer)
+            }
+            engine.prepare()
+            do {
+                try engine.start()
+            } catch {
+                input.removeTap(onBus: 0)
+                finish()
+                return
+            }
+            audioEngine = engine
+            recognitionRequest = request
+            recognitionTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, _ in
+                guard let result else { return }
+                let transcript = result.bestTranscription.formattedString
+                let isFinal = result.isFinal
+                Task { @MainActor in
+                    guard let self, self.session == mine, self.onTranscript != nil else { return }
+                    self.lastHeard = transcript
+                    if isFinal { self.finish() }
+                }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                await MainActor.run {
+                    guard let self, self.session == mine else { return }
+                    self.finish()
+                }
+            }
+        }
+
+        /// Close the microphone and hand back the words, once.
+        private func finish() {
+            audioEngine?.stop()
+            audioEngine?.inputNode.removeTap(onBus: 0)
+            audioEngine = nil
+            recognitionRequest?.endAudio()
+            recognitionRequest = nil
+            recognitionTask?.cancel()
+            recognitionTask = nil
+            guard let done = onTranscript else { return }
+            onTranscript = nil
+            let heard = lastHeard.trimmingCharacters(in: .whitespacesAndNewlines)
+            done(heard.isEmpty ? nil : heard)
+        }
+
         func closeForCheckIn() {}
     }
 #endif

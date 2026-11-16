@@ -20,6 +20,8 @@ struct FavouritePlace: Codable, Equatable, Sendable {
     var symbolRaw: String
     var latitude: Double
     var longitude: Double
+    /// The address as typed; a place no lookup matched has only this.
+    var address: String?
 }
 
 /// Everything the first-run walkthrough asks. No key or secret goes in here:
@@ -56,6 +58,11 @@ struct TripNeedDefault: Equatable, Sendable {
     let unit: String
     let min: Double
     let max: Double
+    /// Official break figures, in the slider's unit: at or under `advised`
+    /// is what safety agencies advise, past `limit` is over a legal driving
+    /// limit. `nil` where no official source gives a number.
+    var advised: Double? = nil
+    var limit: Double? = nil
 }
 
 /// The starting values of the trip-needs sliders. Settings uses the same
@@ -64,8 +71,23 @@ enum TripNeedsDefaults {
     static let restMinutes = 120.0
     static let foodMinutes = 210.0
 
+    /// A break about every two hours is the advice of the drowsy-driving tip
+    /// sheet in the CDC and NIOSH collection (Washington L&I, 2020), of state
+    /// driver manuals, and of the UK Highway Code (rule 91).
+    static let restAdvisedMinutes = 120.0
+    /// EU law (Regulation 561/2006, article 7) stops a professional driver
+    /// after four and a half hours at the wheel. US truck law (49 CFR 395.3)
+    /// allows eight, which no rest slider should offer.
+    static let restLimitMinutes = 270.0
+    static let restMaxMinutes = 300.0
+
+    /// Food has no line: no agency gives an interval. FMCSA only says not to
+    /// skip meals or eat at odd times.
     static let all: [TripNeedDefault] = [
-        TripNeedDefault(id: "rest", label: "Rest every", value: restMinutes, unit: "minutes", min: 60, max: 240),
+        TripNeedDefault(
+            id: "rest", label: "Rest every", value: restMinutes, unit: "minutes", min: 60,
+            max: restMaxMinutes,
+            advised: restAdvisedMinutes, limit: restLimitMinutes),
         TripNeedDefault(id: "food", label: "Food every", value: foodMinutes, unit: "minutes", min: 90, max: 360),
     ]
 }
@@ -160,7 +182,7 @@ enum Onboarding {
             model.favorites.add(
                 FavoriteAddress(
                     name: place.name, symbol: symbol,
-                    latitude: place.latitude, longitude: place.longitude))
+                    latitude: place.latitude, longitude: place.longitude, address: place.address))
         }
     }
 
@@ -181,6 +203,20 @@ enum Onboarding {
         FLOWS asks before it uses your location, your microphone or the other things on your phone. \
         You can say no and still use most of FLOWS.
 
+        Who owns FLOWS. FLOWS belongs to David B. Foster. Its code, pictures, sounds and words are \
+        protected by United States copyright law (Title 17 of the U.S. Code). The name FLOWS and \
+        its logo are protected by United States trademark law (the Lanham Act, Title 15 of the \
+        U.S. Code). Inventions in FLOWS are protected by United States patent law (Title 35 of \
+        the U.S. Code) wherever a patent is applied for or granted.
+
+        What you may do. You may use FLOWS for your own trips. You may not copy it, sell it, \
+        change it, take it apart to see how it works, or use its name or logo as your own, \
+        unless David B. Foster says yes in writing. Every right not given to you here stays \
+        with the owner.
+
+        Map data, alerts and brand names that come from others belong to their owners.
+
+        These terms follow the laws of the United States of America. \
         If you keep using FLOWS, you are saying yes to these words.
         """
 }

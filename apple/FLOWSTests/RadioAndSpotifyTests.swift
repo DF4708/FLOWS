@@ -320,14 +320,22 @@ final class RadioAndSpotifyTests: XCTestCase {
         XCTAssertEqual(
             TextScale.steps[TextScale.maxStepIndex(forWidthPoints: 375)],
             .xxxLarge)
-        // Mid widths (big phones, split view) allow the small accessibility
-        // sizes; only tablet/desktop widths offer the largest.
-        XCTAssertEqual(
-            TextScale.steps[TextScale.maxStepIndex(forWidthPoints: 650)],
-            .accessibility2)
-        XCTAssertEqual(
-            TextScale.steps[TextScale.maxStepIndex(forWidthPoints: 1200)],
-            .accessibility5)
+        // Every upright phone is phone-width: at 402 points the first
+        // accessibility step drew the planner wider than the screen.
+        for width in [402.0, 440.0] {
+            XCTAssertEqual(
+                TextScale.steps[TextScale.maxStepIndex(forWidthPoints: width)],
+                .xxxLarge)
+        }
+        // Wider screens hold the same step (owner, 2026-11-15: one rule
+        // for every screen, the slider only a small step from the ideal
+        // size). The accessibility tiers lost words on a 1200 x 800 Mac
+        // window, so the old 650 and 1200 answers were wrong.
+        for width in [650.0, 1200.0, 2560.0] {
+            XCTAssertEqual(
+                TextScale.steps[TextScale.maxStepIndex(forWidthPoints: width)],
+                .xxxLarge)
+        }
     }
 
     func testTextScaleRangePinsChoicesAndClampsTheSystem() {
@@ -1033,7 +1041,9 @@ final class RadioAndSpotifyTests: XCTestCase {
         // Each failure names the driver's next move, no jargon.
         XCTAssertEqual(
             SpotifyWebAPI.plainWords(status: 401),
-            "Spotify token expired or wrong. Paste a fresh one in Settings.")
+            // Owner round 2026-11-14 (F15): Spotify is a sign-in now, not a
+            // pasted token, so the fix named is to connect again.
+            "Spotify sign-in ran out. Connect Spotify again in Settings.")
         XCTAssertEqual(
             SpotifyWebAPI.plainWords(status: 403),
             "Spotify says no — remote control needs Spotify Premium.")

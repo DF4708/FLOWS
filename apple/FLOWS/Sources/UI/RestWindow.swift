@@ -13,9 +13,16 @@ import SwiftUI
 /// `collapsedPanels` remembers that. It breathes yellow when a rest is near
 /// and red when it is due, and while the trip-too-long pop-up shows.
 enum RestPresence {
-    /// There is something to say: a rest is near or due, or the trip runs long.
+    /// The window stands for the whole drive once the clock knows how far the
+    /// next rest is (owner, 2026-11-15); it only breathes when a rest is near.
     static func applies(_ state: RestState) -> Bool {
-        state.phase != .ok || state.tooLong != .none
+        state.phase != .ok || state.tooLong != .none || state.milesToRest != nil
+            || state.minutesToRest != nil
+    }
+
+    /// The edge breathes from the warning on; a far-off rest stays calm.
+    static func breathes(_ state: RestState, tooLongPopup: Bool) -> Bool {
+        state.phase != .ok || state.tooLong != .none || tooLongPopup
     }
 
     /// The words in the window.
@@ -41,22 +48,30 @@ enum RestPresence {
 /// The breathing colour edge shared by the window and the icon.
 private struct RestBreath: ViewModifier {
     let red: Bool
+    var on = true
     var circle = false
+
+    func body(content: Content) -> some View {
+        content.overlay(
+            Group {
+                // Its own view, so the breath starts when the edge first shows
+                // (the window is up long before a rest is near).
+                if on { RestBreathEdge(red: red, circle: circle) }
+            }
+            .allowsHitTesting(false)
+        )
+    }
+}
+
+private struct RestBreathEdge: View {
+    let red: Bool
+    let circle: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var up = false
 
-    func body(content: Content) -> some View {
-        content
-            .overlay(
-                Group {
-                    if reduceMotion {
-                        shape.stroke(colour, lineWidth: 3)
-                    } else {
-                        shape.stroke(colour, lineWidth: 3).opacity(up ? 1 : 0.3)
-                    }
-                }
-                .allowsHitTesting(false)
-            )
+    var body: some View {
+        shape.stroke(colour, lineWidth: 3)
+            .opacity(reduceMotion || up ? 1 : 0.3)
             .onAppear {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
@@ -66,14 +81,14 @@ private struct RestBreath: ViewModifier {
     }
 
     private var shape: AnyShape {
-        circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: GoldenLive.gap(16), style: .continuous))
     }
     private var colour: Color { red ? Theme.riskRed : Theme.riskYellow }
 }
 
 extension View {
-    fileprivate func restBreathing(red: Bool, circle: Bool = false) -> some View {
-        modifier(RestBreath(red: red, circle: circle))
+    fileprivate func restBreathing(red: Bool, on: Bool, circle: Bool = false) -> some View {
+        modifier(RestBreath(red: red, on: on, circle: circle))
     }
 }
 
@@ -82,7 +97,7 @@ struct RestWindow: View {
 
     var body: some View {
         let red = RestPresence.isRed(model.restState, tooLongPopup: model.tooLongPrompt != nil)
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: "bed.double.fill")
                 .scaledFont(size: 15, weight: .bold)
             Text(RestPresence.text(model.restState))
@@ -98,10 +113,17 @@ struct RestWindow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Tuck the rest window away")
         }
-        .padding(.leading, 12)
+        // A little air round the words, so it reads as a window like the
+        // chip above it and the X does not sit on the edge.
+        .goldenPadding(.leading, 12)
+        .goldenPadding(.trailing, 8)
+        .goldenPadding(.vertical, 6)
         .background(Theme.cardBackgroundSolid)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .restBreathing(red: red)
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(16), style: .continuous))
+        .restBreathing(
+            red: red,
+            on: RestPresence.breathes(model.restState, tooLongPopup: model.tooLongPrompt != nil)
+        )
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         .accessibilityElement(children: .combine)
     }
@@ -128,7 +150,12 @@ struct RestBedIcon: View {
             .frame(width: golden.iconCircle, height: golden.iconCircle)
             .background(Theme.cardBackground)
             .clipShape(Circle())
-            .restBreathing(red: red, circle: true)
+            .restBreathing(
+                red: red,
+                on: RestPresence.breathes(
+                    model.restState, tooLongPopup: model.tooLongPrompt != nil),
+                circle: true
+            )
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         }
         .buttonStyle(.plain)

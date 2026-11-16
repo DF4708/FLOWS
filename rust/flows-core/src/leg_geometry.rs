@@ -419,7 +419,12 @@ mod tests {
         // A road that bends back beside itself: the nearest point is on the
         // far stretch, but the car is on the long near one.
         let bend = Leg::new(
-            vec![(40.0, -90.0), (40.02, -90.0), (40.02, -89.999), (40.01, -89.999)],
+            vec![
+                (40.0, -90.0),
+                (40.02, -90.0),
+                (40.02, -89.999),
+                (40.01, -89.999),
+            ],
             &[4],
         )
         .expect("leg");

@@ -64,4 +64,42 @@ enum PixelScenes {
         guard reply.count == width * height + 1 else { return nil }
         return Picture(pixels: Array(reply.dropLast()), carBottomRow: Int(reply[reply.count - 1]))
     }
+
+    /// The picked vehicle alone on a see-through ground, facing right, for
+    /// the painted garage. The 18 wheeler is its cab alone.
+    struct VehicleLayer: Sendable {
+        /// `width * height` words, 0xAARRGGBB with the colour already
+        /// multiplied by the cover (0 is see-through).
+        let pixels: [UInt32]
+        /// The vehicle's left and right columns and its top row.
+        let left: Int
+        let right: Int
+        let top: Int
+        /// The row the tyres stand on.
+        let tyreRow: Int
+        /// The front wheel's middle column and radius, and the rear wheel's
+        /// middle column.
+        let frontWheel: Int
+        let wheelRadius: Int
+        let rearWheel: Int
+    }
+
+    /// Rust's scene number for the vehicle layer, and the words after its picture.
+    private static let vehicleLayerScene: Int64 = 4
+    private static let layerFacts = 8
+
+    static func vehicleLayer(seed: Int, picks: Picks) -> VehicleLayer? {
+        let slots: [Double] = [
+            Double(picks.shape ?? -1), Double(picks.colour ?? -1), Double(picks.fuel ?? -1),
+            Double(picks.extras),
+        ]
+        let reply = Array(slots.lent { flows_pixel_scene_frame(vehicleLayerScene, Int64(seed), $0, 0) })
+        let count = width * height
+        guard reply.count == count + layerFacts, reply[count + 7] == 1 else { return nil }
+        let fact = { (i: Int) in Int(reply[count + i]) }
+        guard fact(1) > fact(0), fact(3) > fact(2) else { return nil }
+        return VehicleLayer(
+            pixels: Array(reply.prefix(count)), left: fact(0), right: fact(1), top: fact(2),
+            tyreRow: fact(3), frontWheel: fact(4), wheelRadius: fact(5), rearWheel: fact(6))
+    }
 }

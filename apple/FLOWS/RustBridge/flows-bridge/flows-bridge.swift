@@ -936,6 +936,9 @@ public func flows_forecast_score(_ temperature_f: Double, _ has_temperature: Boo
 public func flows_forecast_predictor_families(_ temperature_f: Double, _ has_temperature: Bool, _ wind_mph: Double, _ has_wind: Bool, _ pop_percent: Double, _ has_pop: Bool, _ latitude: Double, _ longitude: Double, _ elevation_meters: Double, _ has_elevation: Bool) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_forecast_predictor_families(temperature_f, has_temperature, wind_mph, has_wind, pop_percent, has_pop, latitude, longitude, elevation_meters, has_elevation))
 }
+public func flows_wind_level(_ sustained_mph: Double, _ has_sustained: Bool, _ gust_mph: Double, _ has_gust: Bool) -> Double {
+    __swift_bridge__$flows_wind_level(sustained_mph, has_sustained, gust_mph, has_gust)
+}
 
 
 public func flows_geo_meters(_ a_lat: Double, _ a_lon: Double, _ b_lat: Double, _ b_lon: Double) -> Double {
@@ -949,6 +952,9 @@ public func flows_geo_ahead_cone_degrees() -> Double {
 }
 public func flows_geo_camera_is_ahead(_ target_lat: Double, _ target_lon: Double, _ position_lat: Double, _ position_lon: Double, _ heading_degrees: Double, _ has_heading: Bool) -> Bool {
     __swift_bridge__$flows_geo_camera_is_ahead(target_lat, target_lon, position_lat, position_lon, heading_degrees, has_heading)
+}
+public func flows_geo_boxes_cover(_ need: UnsafeBufferPointer<Double>, _ have: UnsafeBufferPointer<Double>) -> Bool {
+    __swift_bridge__$flows_geo_boxes_cover(need.toFfiSlice(), have.toFfiSlice())
 }
 public func flows_geo_fuel_corridor_meters() -> Double {
     __swift_bridge__$flows_geo_fuel_corridor_meters()
@@ -1348,6 +1354,9 @@ public func flows_learning_everyday_feature_count() -> Int64 {
 }
 public func flows_learning_everyday_quantile(_ values: UnsafeBufferPointer<Double>, _ q: Double) -> FlowsLearningOptional {
     __swift_bridge__$flows_learning_everyday_quantile(values.toFfiSlice(), q).intoSwiftRepr()
+}
+public func flows_preload_pick(_ counts: UnsafeBufferPointer<Double>) -> Int64 {
+    __swift_bridge__$flows_preload_pick(counts.toFfiSlice())
 }
 public func flows_learning_everyday_radius_miles(_ trip_miles: UnsafeBufferPointer<Double>) -> Double {
     __swift_bridge__$flows_learning_everyday_radius_miles(trip_miles.toFfiSlice())
@@ -3669,6 +3678,9 @@ public func flows_traffic_choose(_ through_s: Double, _ around_s: Double, _ arou
 public func flows_rest_evaluate(_ inputs: UnsafeBufferPointer<Double>) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_rest_evaluate(inputs.toFfiSlice()))
 }
+public func flows_rest_miles_shown(_ secs_to_due: Double, _ miles_to_due: Double, _ trip_meters: Double, _ trip_seconds: Double) -> Double {
+    __swift_bridge__$flows_rest_miles_shown(secs_to_due, miles_to_due, trip_meters, trip_seconds)
+}
 public func flows_spoken_expand<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr) -> RustString {
     return line.toRustStr({ lineAsRustStr in
         RustString(ptr: __swift_bridge__$flows_spoken_expand(lineAsRustStr))
@@ -3757,6 +3769,16 @@ public func flows_pixel_scene(_ scene: Int64, _ seed: Int64, _ picks: UnsafeBuff
 }
 public func flows_pixel_scene_frame(_ scene: Int64, _ seed: Int64, _ picks: UnsafeBufferPointer<Double>, _ frame: Int64) -> RustVec<UInt32> {
     RustVec(ptr: __swift_bridge__$flows_pixel_scene_frame(scene, seed, picks.toFfiSlice(), frame))
+}
+public func flows_tutorial_place(_ stage_w: Double, _ stage_h: Double, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ words_w: Double, _ words_h: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_tutorial_place(stage_w, stage_h, x, y, w, h, words_w, words_h))
+}
+public func flows_tutorial_rows<GenericToRustStr: ToRustStr>(_ table: GenericToRustStr, _ set: GenericToRustStr) -> RustVec<Double> {
+    return set.toRustStr({ setAsRustStr in
+        return table.toRustStr({ tableAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_tutorial_rows(tableAsRustStr, setAsRustStr))
+    })
+    })
 }
 
 
@@ -4297,6 +4319,15 @@ public func flows_tags_limits_on_route<GenericToRustStr: ToRustStr>(_ route_lats
         RustVec(ptr: __swift_bridge__$flows_tags_limits_on_route(route_lats.toFfiSlice(), route_lons.toFfiSlice(), way_point_counts.toFfiSlice(), way_lats.toFfiSlice(), way_lons.toFfiSlice(), way_tags_joinedAsRustStr, way_tag_lens.toFfiSlice()))
     })
 }
+public func flows_tags_toll_stretches(_ route_lats: UnsafeBufferPointer<Double>, _ route_lons: UnsafeBufferPointer<Double>, _ way_point_counts: UnsafeBufferPointer<Int64>, _ way_lats: UnsafeBufferPointer<Double>, _ way_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_tags_toll_stretches(route_lats.toFfiSlice(), route_lons.toFfiSlice(), way_point_counts.toFfiSlice(), way_lats.toFfiSlice(), way_lons.toFfiSlice()))
+}
+public func flows_tags_toll_estimate_usd(_ stretches: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_tags_toll_estimate_usd(stretches.toFfiSlice())
+}
+public func flows_tags_inspection_stops(_ route_lats: UnsafeBufferPointer<Double>, _ route_lons: UnsafeBufferPointer<Double>, _ post_lats: UnsafeBufferPointer<Double>, _ post_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_tags_inspection_stops(route_lats.toFfiSlice(), route_lons.toFfiSlice(), post_lats.toFfiSlice(), post_lons.toFfiSlice()))
+}
 public func flows_tags_parse_tpms<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr, _ has_name: Bool, _ data: UnsafeBufferPointer<UInt8>, _ data_count: Int64, _ has_data: Bool) -> RustVec<Double> {
     return name.toRustStr({ nameAsRustStr in
         RustVec(ptr: __swift_bridge__$flows_tags_parse_tpms(nameAsRustStr, has_name, data.toFfiSlice(), data_count, has_data))
@@ -4611,6 +4642,9 @@ public func flows_trip_vehicle_drive_fuel_cost_usd(_ miles: Double, _ miles_per_
 public func flows_trip_vehicle_drive_grams_co2_per_mile(_ fuel: UInt8, _ miles_per_unit: Double) -> TripVehicleOptional {
     __swift_bridge__$flows_trip_vehicle_drive_grams_co2_per_mile(fuel, miles_per_unit).intoSwiftRepr()
 }
+public func flows_trip_vehicle_route_fuel_units(_ miles: Double, _ eta_seconds: Double, _ has_highways: Bool, _ fuel: UInt8, _ rated_miles_per_unit: Double, _ city_miles_per_unit: Double, _ highway_miles_per_unit: Double, _ climb_feet: Double, _ descent_feet: Double, _ weight_lbs: Double, _ headwind_mph: Double) -> TripVehicleOptional {
+    __swift_bridge__$flows_trip_vehicle_route_fuel_units(miles, eta_seconds, has_highways, fuel, rated_miles_per_unit, city_miles_per_unit, highway_miles_per_unit, climb_feet, descent_feet, weight_lbs, headwind_mph).intoSwiftRepr()
+}
 public func flows_trip_vehicle_schedule(_ total_miles: Double, _ intervals: UnsafeBufferPointer<Double>, _ seed: UInt64) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_trip_vehicle_schedule(total_miles, intervals.toFfiSlice(), seed))
 }
@@ -4716,6 +4750,24 @@ public func flows_trip_vehicle_spec_index<GenericToRustStr: ToRustStr>(_ make: G
         __swift_bridge__$flows_trip_vehicle_spec_index(makeAsRustStr, modelAsRustStr)
     })
     })
+}
+public func flows_trip_vehicle_spec_empty_weights() -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_trip_vehicle_spec_empty_weights())
+}
+public func flows_trip_vehicle_estimated_empty_weight_lbs(_ gvwr_lbs: Double) -> Double {
+    __swift_bridge__$flows_trip_vehicle_estimated_empty_weight_lbs(gvwr_lbs)
+}
+public func flows_trip_vehicle_towing_slider_most(_ own_rating_lbs: Double, _ has_own_rating: Bool, _ combined_rating_lbs: Double, _ has_combined_rating: Bool, _ other_weight_lbs: Double) -> Double {
+    __swift_bridge__$flows_trip_vehicle_towing_slider_most(own_rating_lbs, has_own_rating, combined_rating_lbs, has_combined_rating, other_weight_lbs)
+}
+public func flows_trip_vehicle_box_truck_sizes() -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_trip_vehicle_box_truck_sizes())
+}
+public func flows_trip_vehicle_box_truck_size_for(_ length_ft: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_trip_vehicle_box_truck_size_for(length_ft))
+}
+public func flows_trip_vehicle_rig_height_feet(_ vehicle_height_ft: Double, _ trailer_height_ft: Double, _ towing: Bool) -> Double {
+    __swift_bridge__$flows_trip_vehicle_rig_height_feet(vehicle_height_ft, trailer_height_ft, towing)
 }
 public func flows_trip_vehicle_minimum_height_feet() -> Double {
     __swift_bridge__$flows_trip_vehicle_minimum_height_feet()

@@ -66,12 +66,18 @@ pub fn legal(facts: &[f64], n: usize, limits: &[f64]) -> Vec<f64> {
         .map(|i| {
             let f = &facts[i * FACT_SLOTS..(i + 1) * FACT_SLOTS];
             let clear = opt(f[0]);
-            let ok_clear = passes_clearances(limits[0], limits[1], clear.as_ref().map(std::slice::from_ref));
+            let ok_clear = passes_clearances(
+                limits[0],
+                limits[1],
+                clear.as_ref().map(std::slice::from_ref),
+            );
             let ok_grade = passes_grade(limits[3], opt(f[1]));
             let weight = opt(f[2]);
-            let ok_weight = passes_weight_limits(opt(limits[2]), weight.as_ref().map(std::slice::from_ref));
+            let ok_weight =
+                passes_weight_limits(opt(limits[2]), weight.as_ref().map(std::slice::from_ref));
             let ok_hw = limits[4] == 0.0 || f[3] == 0.0;
-            let ok = ok_clear && ok_grade && ok_weight && ok_hw && keeps_traffic(&ratios, &highways, i);
+            let ok =
+                ok_clear && ok_grade && ok_weight && ok_hw && keeps_traffic(&ratios, &highways, i);
             if ok {
                 1.0
             } else {
@@ -101,7 +107,14 @@ pub fn next(legal_count: i64, extra_used: i64, flavours_left: i64, dry_streak: i
 /// One via point `(lat, lon)`: the middle of the trip pushed sideways by 8,
 /// 15 or 25 percent of its length (never over 80 km), alternating sides.
 #[must_use]
-pub fn via(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64, attempt: i64, seed: u64) -> Vec<f64> {
+pub fn via(
+    from_lat: f64,
+    from_lon: f64,
+    to_lat: f64,
+    to_lon: f64,
+    attempt: i64,
+    seed: u64,
+) -> Vec<f64> {
     let len = geo::meters(from_lat, from_lon, to_lat, to_lon);
     let step = usize::try_from(attempt.max(0)).unwrap_or(0);
     let frac = VIA_OFFSETS[step % VIA_OFFSETS.len()];
@@ -121,7 +134,11 @@ pub fn via(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64, attempt: i64,
 #[must_use]
 pub fn draw_order(count: i64, selected: i64) -> Vec<f64> {
     let n = count.clamp(0, 1_000_000);
-    (0..n).filter(|i| *i != selected).chain((0..n).filter(|i| *i == selected)).map(|i| i as f64).collect()
+    (0..n)
+        .filter(|i| *i != selected)
+        .chain((0..n).filter(|i| *i == selected))
+        .map(|i| i as f64)
+        .collect()
 }
 
 /// `[lat, lon, bearing]` at `mile` along `route` (flat lat, lon pairs); NaNs
@@ -135,7 +152,12 @@ pub fn point_at_mile(route: &[f64], n: usize, mile: f64) -> Vec<f64> {
     let target = mile * METERS_PER_MILE;
     let mut acc = 0.0;
     for i in 0..n - 1 {
-        let (a_lat, a_lon, b_lat, b_lon) = (route[2 * i], route[2 * i + 1], route[2 * i + 2], route[2 * i + 3]);
+        let (a_lat, a_lon, b_lat, b_lon) = (
+            route[2 * i],
+            route[2 * i + 1],
+            route[2 * i + 2],
+            route[2 * i + 3],
+        );
         let seg = geo::meters(a_lat, a_lon, b_lat, b_lon);
         if seg > 0.0 && acc + seg >= target {
             let t = (target - acc) / seg;

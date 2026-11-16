@@ -33,7 +33,9 @@ impl Seed {
 /// `total_s`, all in one zone at `off_s`.
 fn drive(start_local_s: f64, total_s: f64, step_s: f64, off_s: f64) -> (Vec<f64>, Vec<f64>) {
     let n = (total_s / step_s) as usize + 1;
-    let eta: Vec<f64> = (0..n).map(|i| start_local_s - off_s + i as f64 * step_s).collect();
+    let eta: Vec<f64> = (0..n)
+        .map(|i| start_local_s - off_s + i as f64 * step_s)
+        .collect();
     (eta, vec![off_s; n])
 }
 
@@ -46,7 +48,10 @@ fn leaving_at_8_59_gives_no_breakfast_oval() {
     // One minute of breakfast window left, then ten hours on the road.
     let (eta, off) = drive(8.0 * HOUR + 59.0 * 60.0, 10.0 * HOUR, 300.0, -6.0 * HOUR);
     let out = windows(&eta, &off);
-    assert!(runs(&out).iter().all(|r| r[0] != 0.0), "breakfast oval at 8:59: {out:?}");
+    assert!(
+        runs(&out).iter().all(|r| r[0] != 0.0),
+        "breakfast oval at 8:59: {out:?}"
+    );
     // The same drive leaving at 8:00 does have one.
     let (eta, off) = drive(8.0 * HOUR, 10.0 * HOUR, 300.0, -6.0 * HOUR);
     assert!(runs(&windows(&eta, &off)).iter().any(|r| r[0] == 0.0));
@@ -86,11 +91,19 @@ fn a_time_zone_crossing_shifts_the_run() {
     let shifted: Vec<f64> = (0..n).map(|i| if i < 18 { 0.0 } else { HOUR }).collect();
     let a = windows(&eta, &flat);
     let b = windows(&eta, &shifted);
-    let lunch = |o: &[f64]| runs(o).into_iter().find(|r| r[0] == 1.0).map(|r| (r[1], r[2]));
+    let lunch = |o: &[f64]| {
+        runs(o)
+            .into_iter()
+            .find(|r| r[0] == 1.0)
+            .map(|r| (r[1], r[2]))
+    };
     let (a0, a1) = lunch(&a).expect("lunch without the crossing");
     let (b0, b1) = lunch(&b).expect("lunch with the crossing");
     assert_eq!(a0, b0);
-    assert!(b1 < a1, "the clock jump ends the lunch run sooner: {a1} vs {b1}");
+    assert!(
+        b1 < a1,
+        "the clock jump ends the lunch run sooner: {a1} vs {b1}"
+    );
 }
 
 #[test]
@@ -104,7 +117,9 @@ fn seeded_random_drives_hold_the_meal_rules() {
         let off0 = seed.range(-8.0, -4.0).round() * HOUR;
         let jump_at = (seed.next() % n as u64) as usize;
         let eta: Vec<f64> = (0..n).map(|i| start + i as f64 * step).collect();
-        let off: Vec<f64> = (0..n).map(|i| if i < jump_at { off0 } else { off0 + HOUR }).collect();
+        let off: Vec<f64> = (0..n)
+            .map(|i| if i < jump_at { off0 } else { off0 + HOUR })
+            .collect();
         let out = windows(&eta, &off);
         assert_eq!(out.len() % RUN_STRIDE, 0);
         let mut last_end = vec![-1.0_f64; MEALS.len()];
@@ -118,9 +133,16 @@ fn seeded_random_drives_hold_the_meal_rules() {
                 assert!(local >= MEALS[m].0 && local <= MEALS[m].1);
             }
             // The sample before and after are outside it (the run is whole).
-            for i in [a.checked_sub(1), Some(b + 1)].into_iter().flatten().filter(|i| *i < n) {
+            for i in [a.checked_sub(1), Some(b + 1)]
+                .into_iter()
+                .flatten()
+                .filter(|i| *i < n)
+            {
                 let local = (eta[i] + off[i]).rem_euclid(DAY);
-                assert!(!(local >= MEALS[m].0 && local <= MEALS[m].1), "run not whole");
+                assert!(
+                    !(local >= MEALS[m].0 && local <= MEALS[m].1),
+                    "run not whole"
+                );
             }
             // Runs of one meal are in order and apart.
             assert!(a as f64 > last_end[m]);
@@ -140,7 +162,7 @@ impl Seed {
         (self.next() % n as u64) as usize
     }
     fn flip(&mut self) -> bool {
-        self.next() % 2 == 0
+        self.next().is_multiple_of(2)
     }
 }
 
@@ -149,8 +171,18 @@ fn near(a: f64, b: f64, tol: f64) -> bool {
 }
 
 /// The fuel plan worked out the plain way: `(covered, shortfall, marks)`.
-fn fuel_by_hand(trip: f64, beyond: f64, full: f64, cur: f64, stops: &[f64]) -> (bool, f64, Vec<[f64; 3]>) {
-    let mut sorted: Vec<f64> = stops.iter().copied().filter(|m| *m > 0.0 && *m < trip).collect();
+fn fuel_by_hand(
+    trip: f64,
+    beyond: f64,
+    full: f64,
+    cur: f64,
+    stops: &[f64],
+) -> (bool, f64, Vec<[f64; 3]>) {
+    let mut sorted: Vec<f64> = stops
+        .iter()
+        .copied()
+        .filter(|m| *m > 0.0 && *m < trip)
+        .collect();
     sorted.sort_by(f64::total_cmp);
     let (mut start, mut range, mut marks) = (0.0, cur, Vec::new());
     for (leg, stop) in sorted.iter().map(Some).chain([None]).enumerate() {
@@ -163,7 +195,9 @@ fn fuel_by_hand(trip: f64, beyond: f64, full: f64, cur: f64, stops: &[f64]) -> (
         }
         match stop {
             // A stop must be reached with the red reserve still in the tank.
-            Some(m) if *m > start + range - full * RED => return (false, (m - start - range).max(0.0), marks),
+            Some(m) if *m > start + range - full * RED => {
+                return (false, (m - start - range).max(0.0), marks)
+            }
             Some(m) => {
                 start = *m;
                 range = full;
@@ -185,11 +219,24 @@ fn seeded_fuel_plans_cover_the_trip_and_the_drive_after_it() {
         let trip = seed.range(10.0, 1_500.0);
         let full = seed.range(60.0, 700.0);
         let cur = seed.range(0.0, full);
-        let beyond = if seed.flip() { 0.0 } else { seed.range(0.0, 40.0) };
-        let stops: Vec<f64> = (0..seed.pick(8)).map(|_| seed.range(-20.0, trip + 20.0)).collect();
+        let beyond = if seed.flip() {
+            0.0
+        } else {
+            seed.range(0.0, 40.0)
+        };
+        let stops: Vec<f64> = (0..seed.pick(8))
+            .map(|_| seed.range(-20.0, trip + 20.0))
+            .collect();
         let out = fuel_points::points(trip, beyond, full, cur, &stops);
         let (covered, shortfall, marks) = fuel_by_hand(trip, beyond, full, cur, &stops);
-        assert_eq!(out[0], if covered { STATUS_COVERED } else { STATUS_SHORT });
+        assert_eq!(
+            out[0],
+            if covered {
+                STATUS_COVERED
+            } else {
+                STATUS_SHORT
+            }
+        );
         assert!(near(out[1], shortfall, 1e-9), "{} {}", out[1], shortfall);
         assert_eq!(out[2] as usize, marks.len());
         assert_eq!(out.len(), 3 + 3 * marks.len());
@@ -206,21 +253,36 @@ fn seeded_fuel_plans_cover_the_trip_and_the_drive_after_it() {
         } else {
             short_seen += 1;
             // A plan short of the trip is short of the trip and the drive after it.
-            assert_eq!(fuel_points::points(trip, beyond + 25.0, full, cur, &stops)[0], STATUS_SHORT);
+            assert_eq!(
+                fuel_points::points(trip, beyond + 25.0, full, cur, &stops)[0],
+                STATUS_SHORT
+            );
         }
     }
     assert!(covered_seen > 200 && short_seen > 200);
     // The drive after the trip decides it alone: 100 miles of range, a
     // 95 mile trip, the nearest station 10 miles past the end.
-    assert_eq!(fuel_points::points(95.0, 0.0, 300.0, 100.0, &[])[0], STATUS_COVERED);
+    assert_eq!(
+        fuel_points::points(95.0, 0.0, 300.0, 100.0, &[])[0],
+        STATUS_COVERED
+    );
     let short = fuel_points::points(95.0, 10.0, 300.0, 100.0, &[]);
     assert_eq!((short[0], short[1]), (STATUS_SHORT, 5.0));
     // Nothing known is never a guess.
     for bad in [f64::NAN, 0.0, -5.0, f64::INFINITY] {
-        assert_eq!(fuel_points::points(100.0, 0.0, bad, 50.0, &[])[0], STATUS_UNKNOWN);
-        assert_eq!(fuel_points::points(bad, 0.0, 300.0, 50.0, &[])[0], STATUS_UNKNOWN);
+        assert_eq!(
+            fuel_points::points(100.0, 0.0, bad, 50.0, &[])[0],
+            STATUS_UNKNOWN
+        );
+        assert_eq!(
+            fuel_points::points(bad, 0.0, 300.0, 50.0, &[])[0],
+            STATUS_UNKNOWN
+        );
     }
-    assert_eq!(fuel_points::points(100.0, 0.0, 300.0, f64::NAN, &[])[0], STATUS_UNKNOWN);
+    assert_eq!(
+        fuel_points::points(100.0, 0.0, 300.0, f64::NAN, &[])[0],
+        STATUS_UNKNOWN
+    );
 }
 
 #[test]
@@ -228,11 +290,29 @@ fn seeded_fuel_range_and_lines() {
     let mut seed = Seed(0x1357_9BDF_2468_ACE0);
     let nan = f64::NAN;
     // tank, level, maker range, highway, city, learned, highway share, loss, reserve
-    assert_eq!(fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 1.0, 0.0, 0.0]), 300.0);
-    assert!(near(fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 0.0, 0.0, 0.0]), 200.0, 1e-12));
-    assert!(near(fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 0.5, 0.0, 0.0]), 240.0, 1e-12));
-    assert_eq!(fuel_points::range_miles(&[nan, nan, 300.0, nan, nan, nan, nan, nan, 0.0]), 300.0);
-    assert!(near(fuel_points::range_miles(&[nan, 0.5, 300.0, nan, nan, 0.8, nan, 0.25, 30.0]), 60.0, 1e-12));
+    assert_eq!(
+        fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 1.0, 0.0, 0.0]),
+        300.0
+    );
+    assert!(near(
+        fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 0.0, 0.0, 0.0]),
+        200.0,
+        1e-12
+    ));
+    assert!(near(
+        fuel_points::range_miles(&[10.0, 1.0, nan, 30.0, 20.0, nan, 0.5, 0.0, 0.0]),
+        240.0,
+        1e-12
+    ));
+    assert_eq!(
+        fuel_points::range_miles(&[nan, nan, 300.0, nan, nan, nan, nan, nan, 0.0]),
+        300.0
+    );
+    assert!(near(
+        fuel_points::range_miles(&[nan, 0.5, 300.0, nan, nan, 0.8, nan, 0.25, 30.0]),
+        60.0,
+        1e-12
+    ));
     assert!(fuel_points::range_miles(&[nan, 0.5, nan, nan, nan, nan, nan, nan, 0.0]).is_nan());
     assert!(fuel_points::range_miles(&[10.0, 1.0, 300.0]).is_nan());
     for _ in 0..2_000 {
@@ -240,7 +320,9 @@ fn seeded_fuel_range_and_lines() {
         let (a, b) = (seed.range(0.0, 1.0), seed.range(0.0, 1.0));
         let reserve = seed.range(0.0, 60.0);
         let loss = seed.range(0.0, 1.2);
-        let at = |level: f64| fuel_points::range_miles(&[nan, level, maker, nan, nan, nan, nan, loss, reserve]);
+        let at = |level: f64| {
+            fuel_points::range_miles(&[nan, level, maker, nan, nan, nan, nan, loss, reserve])
+        };
         // Never under zero; more in the tank never reaches less; a jam never adds range.
         assert!(at(a) >= 0.0 && at(a) <= maker);
         assert!(at(a.min(b)) <= at(a.max(b)));
@@ -253,19 +335,30 @@ fn seeded_fuel_range_and_lines() {
 
         // The first unhandled line crossed.
         let marks: Vec<f64> = (0..seed.pick(6)).map(|_| seed.range(0.0, 500.0)).collect();
-        let handled: Vec<f64> = (0..seed.pick(7)).map(|_| if seed.flip() { 1.0 } else { 0.0 }).collect();
+        let handled: Vec<f64> = (0..seed.pick(7))
+            .map(|_| if seed.flip() { 1.0 } else { 0.0 })
+            .collect();
         let prev = seed.range(0.0, 500.0);
         let cur = prev + seed.range(0.0, 200.0);
-        let want = marks.iter().enumerate().position(|(i, m)| {
-            handled.get(i).is_none_or(|h| *h == 0.0) && *m > prev && *m <= cur
-        });
-        assert_eq!(fuel_points::crossed(prev, cur, &marks, &handled), want.map_or(-1, |i| i as i64));
+        let want = marks
+            .iter()
+            .enumerate()
+            .position(|(i, m)| handled.get(i).is_none_or(|h| *h == 0.0) && *m > prev && *m <= cur);
+        assert_eq!(
+            fuel_points::crossed(prev, cur, &marks, &handled),
+            want.map_or(-1, |i| i as i64)
+        );
 
         // The drive from the trip's end to the nearest station.
         let trip = seed.range(5.0, 900.0);
-        let stations: Vec<(f64, f64)> = (0..seed.pick(9)).map(|_| (seed.range(0.0, trip + 30.0), seed.range(-1.0, 6.0))).collect();
+        let stations: Vec<(f64, f64)> = (0..seed.pick(9))
+            .map(|_| (seed.range(0.0, trip + 30.0), seed.range(-1.0, 6.0)))
+            .collect();
         let mut flat: Vec<f64> = stations.iter().flat_map(|s| [s.0, s.1]).collect();
-        let want = stations.iter().map(|s| (trip - s.0).max(0.0) + s.1.max(0.0)).fold(f64::INFINITY, f64::min);
+        let want = stations
+            .iter()
+            .map(|s| (trip - s.0).max(0.0) + s.1.max(0.0))
+            .fold(f64::INFINITY, f64::min);
         let got = fuel_points::miles_past_end(trip, &flat);
         assert_eq!(got, if stations.is_empty() { 0.0 } else { want });
         assert!(got >= 0.0);
@@ -275,7 +368,10 @@ fn seeded_fuel_range_and_lines() {
     }
     assert_eq!(fuel_points::crossed(10.0, 20.0, &[20.0], &[]), 0);
     assert_eq!(fuel_points::crossed(10.0, 20.0, &[10.0], &[]), -1);
-    assert_eq!(fuel_points::miles_past_end(100.0, &[90.0, 2.0, 120.0, 4.0]), 4.0);
+    assert_eq!(
+        fuel_points::miles_past_end(100.0, &[90.0, 2.0, 120.0, 4.0]),
+        4.0
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -294,17 +390,33 @@ fn the_charge_question_is_asked_only_when_it_should_be() {
         assert_eq!(charge_ask::should_ask(ev, readable, dwell, asked), want);
         let (from, now) = (seed.range(0.0, 1e6), seed.range(0.0, 1e6));
         let home = seed.flip();
-        assert_eq!(charge_ask::dwell(from, now, home), if home && now > from { now - from } else { 0.0 });
+        assert_eq!(
+            charge_ask::dwell(from, now, home),
+            if home && now > from { now - from } else { 0.0 }
+        );
         let level = seed.range(0.0, 1.0);
         let after = charge_ask::level_after_yes(level);
-        assert!(after >= level && after >= charge_ask::CHARGED_LEVEL && after <= 1.0);
+        assert!(after >= level && (charge_ask::CHARGED_LEVEL..=1.0).contains(&after));
         assert!(after == level || after == charge_ask::CHARGED_LEVEL);
     }
-    assert!(!charge_ask::should_ask(true, false, charge_ask::HOME_DWELL_ASK_S, false));
-    assert!(charge_ask::should_ask(true, false, charge_ask::HOME_DWELL_ASK_S + 1.0, false));
+    assert!(!charge_ask::should_ask(
+        true,
+        false,
+        charge_ask::HOME_DWELL_ASK_S,
+        false
+    ));
+    assert!(charge_ask::should_ask(
+        true,
+        false,
+        charge_ask::HOME_DWELL_ASK_S + 1.0,
+        false
+    ));
     assert!(!charge_ask::should_ask(true, false, f64::NAN, false));
     assert_eq!(charge_ask::dwell(f64::NAN, 10.0, true), 0.0);
-    assert_eq!(charge_ask::level_after_yes(f64::NAN), charge_ask::CHARGED_LEVEL);
+    assert_eq!(
+        charge_ask::level_after_yes(f64::NAN),
+        charge_ask::CHARGED_LEVEL
+    );
 }
 
 #[test]
@@ -314,7 +426,11 @@ fn seeded_traffic_ahead_rules() {
         let typical = seed.range(300.0, 20_000.0);
         let expected = typical * seed.range(0.6, 4.0);
         let meters = seed.range(1_000.0, 500_000.0);
-        let learned = if seed.flip() { 0.0 } else { seed.range(1.0, 3_000.0) };
+        let learned = if seed.flip() {
+            0.0
+        } else {
+            seed.range(1.0, 3_000.0)
+        };
         let j = traffic_ahead::jam(expected, typical, meters, learned);
         // The jam speed is the road over the time it takes now.
         assert!(near(j[0], meters / expected / 0.447_04, 1e-9));
@@ -324,8 +440,16 @@ fn seeded_traffic_ahead_rules() {
 
         // When it clears: the first quarter-hour mark under a quarter of now.
         let now = seed.range(1.0, 60.0);
-        let delays: Vec<f64> = std::iter::once(now).chain((0..seed.pick(12)).map(|_| seed.range(0.0, now))).collect();
-        let want = delays.iter().enumerate().skip(1).take(8).find(|(_, d)| **d < now * 0.25).map(|(i, _)| i as f64 * 15.0);
+        let delays: Vec<f64> = std::iter::once(now)
+            .chain((0..seed.pick(12)).map(|_| seed.range(0.0, now)))
+            .collect();
+        let want = delays
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(8)
+            .find(|(_, d)| **d < now * 0.25)
+            .map(|(i, _)| i as f64 * 15.0);
         let got = traffic_ahead::clear_minutes(&delays);
         match want {
             Some(w) => assert_eq!(got, w),
@@ -336,12 +460,19 @@ fn seeded_traffic_ahead_rules() {
         let through = seed.range(300.0, 9_000.0);
         let around = seed.range(300.0, 9_000.0);
         let legal = seed.flip();
-        let clear = if seed.flip() { f64::NAN } else { seed.range(0.0, 7_200.0) };
+        let clear = if seed.flip() {
+            f64::NAN
+        } else {
+            seed.range(0.0, 7_200.0)
+        };
         let to_jam = seed.range(0.0, 7_200.0);
         let save = seed.range(0.0, 900.0);
         let gone = clear < to_jam;
         let want = legal && !gone && around + save < through;
-        assert_eq!(traffic_ahead::choose(through, around, legal, clear, to_jam, save), i64::from(want));
+        assert_eq!(
+            traffic_ahead::choose(through, around, legal, clear, to_jam, save),
+            i64::from(want)
+        );
     }
     let unknown = traffic_ahead::jam(f64::NAN, 600.0, 1_000.0, 120.0);
     assert!(unknown[0].is_nan() && unknown[1] == 2.0);
@@ -352,8 +483,14 @@ fn seeded_traffic_ahead_rules() {
     let mut late = vec![40.0; 9];
     late.push(0.0);
     assert!(traffic_ahead::clear_minutes(&late).is_nan());
-    assert_eq!(traffic_ahead::choose(f64::NAN, 100.0, true, f64::NAN, 0.0, 0.0), 0);
-    assert_eq!(traffic_ahead::choose(1_000.0, 900.0, true, f64::NAN, 10.0, -500.0), 1);
+    assert_eq!(
+        traffic_ahead::choose(f64::NAN, 100.0, true, f64::NAN, 0.0, 0.0),
+        0
+    );
+    assert_eq!(
+        traffic_ahead::choose(1_000.0, 900.0, true, f64::NAN, 10.0, -500.0),
+        1
+    );
 }
 
 /// The rest clock worked out the plain way.
@@ -368,7 +505,10 @@ fn rest_by_hand(inp: &[f64; 7]) -> [f64; 5] {
             (5.0, inp[4], rest_clock::TRUCK_WINDOW_S, true),
         ]
     } else {
-        vec![(1.0, inp[1], interval, true), (2.0, inp[2], rest_clock::CAR_BREAK_MILES, false)]
+        vec![
+            (1.0, inp[1], interval, true),
+            (2.0, inp[2], rest_clock::CAR_BREAK_MILES, false),
+        ]
     };
     let mut worst = (0.0, -1.0);
     for r in &rules {
@@ -376,7 +516,11 @@ fn rest_by_hand(inp: &[f64; 7]) -> [f64; 5] {
             worst = (r.0, r.1 / r.2);
         }
     }
-    let secs = rules.iter().filter(|r| r.3).map(|r| (r.2 - r.1).max(0.0)).fold(f64::INFINITY, f64::min);
+    let secs = rules
+        .iter()
+        .filter(|r| r.3)
+        .map(|r| (r.2 - r.1).max(0.0))
+        .fold(f64::INFINITY, f64::min);
     let phase = if worst.1 >= 1.0 {
         2.0
     } else if worst.1 >= rest_clock::WARN_FRACTION {
@@ -400,7 +544,11 @@ fn rest_by_hand(inp: &[f64; 7]) -> [f64; 5] {
     } else {
         0.0
     };
-    let miles = if truck { f64::NAN } else { (rest_clock::CAR_BREAK_MILES - inp[2]).max(0.0) };
+    let miles = if truck {
+        f64::NAN
+    } else {
+        (rest_clock::CAR_BREAK_MILES - inp[2]).max(0.0)
+    };
     [phase, worst.0, secs, miles, long]
 }
 
@@ -420,7 +568,10 @@ fn seeded_rest_clocks_hold_the_break_rules() {
         let got = rest_clock::evaluate(&inp);
         let want = rest_by_hand(&inp);
         for k in [0, 1, 2, 4] {
-            assert!(near(got[k], want[k], 1e-12), "slot {k}: {got:?} {want:?} {inp:?}");
+            assert!(
+                near(got[k], want[k], 1e-12),
+                "slot {k}: {got:?} {want:?} {inp:?}"
+            );
         }
         assert!(got[3].is_nan() == want[3].is_nan() && (got[3].is_nan() || got[3] == want[3]));
         // A break is never later than two hours of driving, whatever the slider.
@@ -429,7 +580,9 @@ fn seeded_rest_clocks_hold_the_break_rules() {
         }
         assert!(got[2] >= 0.0 && got[2] <= rest_clock::BREAK_INTERVAL_S);
     }
-    let car = |drive: f64, miles: f64, road: f64| rest_clock::evaluate(&[0.0, drive, miles, 0.0, 0.0, road, 7_200.0]);
+    let car = |drive: f64, miles: f64, road: f64| {
+        rest_clock::evaluate(&[0.0, drive, miles, 0.0, 0.0, road, 7_200.0])
+    };
     // The warning starts at 75 percent, that mark included.
     assert_eq!(car(5_400.0, 0.0, 0.0)[0], 1.0);
     assert_eq!(car(5_399.0, 0.0, 0.0)[0], 0.0);
@@ -440,7 +593,9 @@ fn seeded_rest_clocks_hold_the_break_rules() {
     assert_eq!(car(0.0, 0.0, 34_199.0)[4], 0.0);
     assert_eq!(car(0.0, 0.0, 34_200.0)[4], 1.0);
     assert_eq!(car(0.0, 0.0, 36_000.0)[4], 2.0);
-    let truck = |drive: f64, off10: f64, window: f64| rest_clock::evaluate(&[1.0, drive, 0.0, off10, window, 0.0, 7_200.0]);
+    let truck = |drive: f64, off10: f64, window: f64| {
+        rest_clock::evaluate(&[1.0, drive, 0.0, off10, window, 0.0, 7_200.0])
+    };
     assert_eq!(truck(0.0, 39_600.0, 0.0)[..2], [2.0, 4.0]);
     assert_eq!(truck(0.0, 0.0, 50_400.0)[..2], [2.0, 5.0]);
     assert_eq!(truck(0.0, 37_800.0, 0.0)[4], 1.0);
@@ -448,7 +603,10 @@ fn seeded_rest_clocks_hold_the_break_rules() {
     assert_eq!(truck(0.0, 0.0, 48_600.0)[4], 1.0);
     assert!(truck(0.0, 0.0, 0.0)[3].is_nan());
     // A slider that is not a number falls back to two hours; too few inputs say "ok".
-    assert_eq!(rest_clock::evaluate(&[0.0, 7_200.0, 0.0, 0.0, 0.0, 0.0, f64::NAN])[0], 2.0);
+    assert_eq!(
+        rest_clock::evaluate(&[0.0, 7_200.0, 0.0, 0.0, 0.0, 0.0, f64::NAN])[0],
+        2.0
+    );
     assert_eq!(rest_clock::evaluate(&[0.0, 9_000.0])[0], 0.0);
 }
 
@@ -478,7 +636,10 @@ fn key_boxes_radio_and_the_plan_run() {
     assert_eq!(walkthrough_radio::pick("FR", &table), -1);
     assert_eq!(walkthrough_radio::pick("", &table), -1);
     for barred in ["RU", "ru", "CN", "IR", "KP", " kp "] {
-        assert_eq!(walkthrough_radio::pick(barred, &["RU", "CN", "IR", "KP"]), -1);
+        assert_eq!(
+            walkthrough_radio::pick(barred, &["RU", "CN", "IR", "KP"]),
+            -1
+        );
         assert_eq!(walkthrough_radio::pick(barred, &table), -1);
     }
 
@@ -539,9 +700,13 @@ fn seeded_places_along_a_road() {
     for _ in 0..600 {
         // A road straight north from 40 to 41 degrees, cut in n points.
         let n = 2 + seed.pick(30);
-        let route: Vec<f64> = (0..n).flat_map(|i| [40.0 + i as f64 / (n - 1) as f64, -90.0]).collect();
+        let route: Vec<f64> = (0..n)
+            .flat_map(|i| [40.0 + i as f64 / (n - 1) as f64, -90.0])
+            .collect();
         let m = seed.pick(40);
-        let cand: Vec<f64> = (0..m).flat_map(|_| [seed.range(39.9, 41.1), -90.0 + seed.range(-0.12, 0.12)]).collect();
+        let cand: Vec<f64> = (0..m)
+            .flat_map(|_| [seed.range(39.9, 41.1), -90.0 + seed.range(-0.12, 0.12)])
+            .collect();
         let reach = seed.range(0.0, 5.0);
         let out = places_along::corridor(&route, n, &cand, m, reach);
         assert_eq!(out.len() % 3, 0);
@@ -553,7 +718,12 @@ fn seeded_places_along_a_road() {
             let on = lat.clamp(40.0, 41.0);
             let east = (lon + 90.0) * DEGREE_M * lat.to_radians().cos();
             let off = ((lat - on) * DEGREE_M).hypot(east) / MILE_M;
-            assert!(near(row[1], off, 1e-2) && row[1] <= reach, "{} {}", row[1], off);
+            assert!(
+                near(row[1], off, 1e-2) && row[1] <= reach,
+                "{} {}",
+                row[1],
+                off
+            );
             assert!(near(row[2], (on - 40.0) * DEGREE_M / MILE_M, 1e-2));
             // In order along the road, ties by the place's own order.
             assert!((row[2], row[0]) > last);
@@ -575,10 +745,16 @@ fn seeded_places_along_a_road() {
         assert!(at[2].abs() < 1e-6 || (at[2] - 360.0).abs() < 1e-6);
     }
     let road = [40.0, -90.0, 41.0, -90.0];
-    assert!(places_along::corridor(&road, 2, &[f64::NAN, -90.0, 40.5, f64::INFINITY], 2, 5.0).is_empty());
+    assert!(
+        places_along::corridor(&road, 2, &[f64::NAN, -90.0, 40.5, f64::INFINITY], 2, 5.0)
+            .is_empty()
+    );
     assert!(places_along::corridor(&road, 1, &[40.5, -90.0], 1, 5.0).is_empty());
     assert!(places_along::corridor(&road, 2, &[40.5, -90.0], 1, f64::NAN).is_empty());
-    assert_eq!(places_along::corridor(&road, 2, &[40.5, -90.0], 1, 0.0).len(), 3);
+    assert_eq!(
+        places_along::corridor(&road, 2, &[40.5, -90.0], 1, 0.0).len(),
+        3
+    );
     assert!(route_variety::point_at_mile(&road, 2, 70.0)[0].is_nan());
     assert!(route_variety::point_at_mile(&road, 2, -1.0)[0].is_nan());
     assert!(route_variety::point_at_mile(&road, 1, 1.0)[0].is_nan());
@@ -591,11 +767,21 @@ fn seeded_routes_never_break_a_limit() {
     let (mut legal_seen, mut barred_seen) = (0, 0);
     for _ in 0..4_000 {
         let n = 1 + seed.pick(6);
-        let maybe = |seed: &mut Seed, lo: f64, hi: f64| if seed.pick(4) == 0 { nan } else { seed.range(lo, hi) };
+        let maybe = |seed: &mut Seed, lo: f64, hi: f64| {
+            if seed.pick(4) == 0 {
+                nan
+            } else {
+                seed.range(lo, hi)
+            }
+        };
         let limits = [
             seed.range(1.2, 4.5),
             seed.range(0.0, 0.5),
-            if seed.pick(3) == 0 { nan } else { seed.range(0.0, 80_000.0) },
+            if seed.pick(3) == 0 {
+                nan
+            } else {
+                seed.range(0.0, 80_000.0)
+            },
             seed.range(3.0, 20.0),
             if seed.flip() { 1.0 } else { 0.0 },
             0.0,
@@ -618,15 +804,22 @@ fn seeded_routes_never_break_a_limit() {
         for i in 0..n {
             let f = &facts[i * 8..i * 8 + 8];
             // The calmest road of the same kind (highway or not).
-            let calmest = (0..n).filter(|j| facts[j * 8 + 3] == f[3]).map(|j| facts[j * 8 + 5]).fold(f64::INFINITY, f64::min);
+            let calmest = (0..n)
+                .filter(|j| facts[j * 8 + 3] == f[3])
+                .map(|j| facts[j * 8 + 5])
+                .fold(f64::INFINITY, f64::min);
             let breaks = [
-                f[0] <= limits[0] + limits[1],                     // a bridge too low (unknown never bars)
-                f[1] >= limits[3],                                 // too steep
-                limits[2] > 0.0 && f[2] < limits[2],               // a bridge too weak
-                limits[4] == 1.0 && f[3] == 1.0,                   // a highway when avoided
+                f[0] <= limits[0] + limits[1], // a bridge too low (unknown never bars)
+                f[1] >= limits[3],             // too steep
+                limits[2] > 0.0 && f[2] < limits[2], // a bridge too weak
+                limits[4] == 1.0 && f[3] == 1.0, // a highway when avoided
                 f[5] > calmest + route_variety::TRAFFIC_ALLOWANCE, // far busier than the calmest
             ];
-            assert_eq!(got[i] == 1.0, !breaks.iter().any(|b| *b), "{f:?} {limits:?} {breaks:?}");
+            assert_eq!(
+                got[i] == 1.0,
+                !breaks.iter().any(|b| *b),
+                "{f:?} {limits:?} {breaks:?}"
+            );
             if got[i] == 1.0 {
                 legal_seen += 1;
             } else {
@@ -637,16 +830,24 @@ fn seeded_routes_never_break_a_limit() {
             assert_eq!(route_variety::keeps_traffic(&ratios, &kinds, i), !breaks[4]);
         }
         // Too little told is never a pass.
-        assert!(route_variety::legal(&facts[..facts.len() - 1], n, &limits).iter().all(|x| *x == 0.0));
-        assert!(route_variety::legal(&facts, n, &limits[..5]).iter().all(|x| *x == 0.0));
+        assert!(route_variety::legal(&facts[..facts.len() - 1], n, &limits)
+            .iter()
+            .all(|x| *x == 0.0));
+        assert!(route_variety::legal(&facts, n, &limits[..5])
+            .iter()
+            .all(|x| *x == 0.0));
 
         // The search for three roads always ends, with enough or a reason.
-        let (mut legal, mut extra, mut flavours, mut dry) = (seed.pick(3) as i64, 0i64, seed.pick(4) as i64, 0i64);
+        let (mut legal, mut extra, mut flavours, mut dry) =
+            (seed.pick(3) as i64, 0i64, seed.pick(4) as i64, 0i64);
         let mut steps = 0;
         let end = loop {
             let step = route_variety::next(legal, extra, flavours, dry);
             steps += 1;
-            assert!(steps <= 4 + route_variety::MAX_EXTRA + 1, "the search never ended");
+            assert!(
+                steps <= 4 + route_variety::MAX_EXTRA + 1,
+                "the search never ended"
+            );
             match step {
                 1 => {
                     assert!(flavours > 0 && legal < route_variety::WANT);
@@ -654,7 +855,11 @@ fn seeded_routes_never_break_a_limit() {
                     legal += i64::from(seed.pick(3) == 0);
                 }
                 2 => {
-                    assert!(flavours == 0 && extra < route_variety::MAX_EXTRA && dry < route_variety::DRY_STREAK_STOP);
+                    assert!(
+                        flavours == 0
+                            && extra < route_variety::MAX_EXTRA
+                            && dry < route_variety::DRY_STREAK_STOP
+                    );
                     extra += 1;
                     if seed.pick(3) == 0 {
                         legal += 1;
@@ -674,15 +879,26 @@ fn seeded_routes_never_break_a_limit() {
         }
 
         // A way-around point: pushed sideways from the middle, sides taking turns.
-        let (a, b) = ((seed.range(30.0, 48.0), seed.range(-120.0, -75.0)), (seed.range(30.0, 48.0), seed.range(-120.0, -75.0)));
+        let (a, b) = (
+            (seed.range(30.0, 48.0), seed.range(-120.0, -75.0)),
+            (seed.range(30.0, 48.0), seed.range(-120.0, -75.0)),
+        );
         let len = flows_core::geo::meters(a.0, a.1, b.0, b.1);
         let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
         let salt = seed.next();
         let mut sides = Vec::new();
         for attempt in 0..6 {
             let v = route_variety::via(a.0, a.1, b.0, b.1, attempt, salt);
-            let push = (len * route_variety::VIA_OFFSETS[attempt as usize % 3]).min(route_variety::VIA_CAP_M);
-            assert!(near(flows_core::geo::meters(mid.0, mid.1, v[0], v[1]), push, 0.02), "push");
+            let push = (len * route_variety::VIA_OFFSETS[attempt as usize % 3])
+                .min(route_variety::VIA_CAP_M);
+            assert!(
+                near(
+                    flows_core::geo::meters(mid.0, mid.1, v[0], v[1]),
+                    push,
+                    0.02
+                ),
+                "push"
+            );
             let scale = mid.0.to_radians().cos();
             let cross = (b.1 - a.1) * scale * (v[0] - mid.0) - (b.0 - a.0) * (v[1] - mid.1) * scale;
             sides.push(cross > 0.0);
@@ -692,7 +908,10 @@ fn seeded_routes_never_break_a_limit() {
         // The picked road is drawn last, the others in order.
         let count = seed.pick(7) as i64;
         let picked = seed.pick(9) as i64 - 1;
-        let order: Vec<i64> = route_variety::draw_order(count, picked).iter().map(|x| *x as i64).collect();
+        let order: Vec<i64> = route_variety::draw_order(count, picked)
+            .iter()
+            .map(|x| *x as i64)
+            .collect();
         let mut want: Vec<i64> = (0..count).filter(|i| *i != picked).collect();
         if (0..count).contains(&picked) {
             want.push(picked);
@@ -702,12 +921,28 @@ fn seeded_routes_never_break_a_limit() {
     assert!(legal_seen > 500 && barred_seen > 500);
     // A limit met exactly: the bridge at the rig's height bars, the weight limit at the rig's weight carries.
     let limits = [4.0, 0.3, 30_000.0, 10.0, 0.0, 0.0];
-    let fact = |clear: f64, grade: f64, weight: f64| [clear, grade, weight, 0.0, 0.0, 1.0, 600.0, 9_000.0];
-    assert_eq!(route_variety::legal(&fact(4.3, 5.0, 40_000.0), 1, &limits), [0.0]);
-    assert_eq!(route_variety::legal(&fact(4.31, 5.0, 30_000.0), 1, &limits), [1.0]);
-    assert_eq!(route_variety::legal(&fact(4.31, 10.0, 30_000.0), 1, &limits), [0.0]);
-    assert_eq!(route_variety::legal(&fact(4.31, 9.9, 29_999.0), 1, &limits), [0.0]);
-    assert_eq!(route_variety::legal(&fact(nan, nan, nan), 1, &limits), [1.0]);
+    let fact =
+        |clear: f64, grade: f64, weight: f64| [clear, grade, weight, 0.0, 0.0, 1.0, 600.0, 9_000.0];
+    assert_eq!(
+        route_variety::legal(&fact(4.3, 5.0, 40_000.0), 1, &limits),
+        [0.0]
+    );
+    assert_eq!(
+        route_variety::legal(&fact(4.31, 5.0, 30_000.0), 1, &limits),
+        [1.0]
+    );
+    assert_eq!(
+        route_variety::legal(&fact(4.31, 10.0, 30_000.0), 1, &limits),
+        [0.0]
+    );
+    assert_eq!(
+        route_variety::legal(&fact(4.31, 9.9, 29_999.0), 1, &limits),
+        [0.0]
+    );
+    assert_eq!(
+        route_variety::legal(&fact(nan, nan, nan), 1, &limits),
+        [1.0]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -716,7 +951,18 @@ fn seeded_routes_never_break_a_limit() {
 
 use flows_core::share_link::{self, HEAD, MAX_LEN, MAX_NAME_CHARS, MAX_STOPS};
 
-const NAME_BITS: [&str; 10] = ["Home", "Mom & Dad", "Café 9", "a;b=c", "100%", "東京", "Rest stop #2", "", "O'Hare", "x y z"];
+const NAME_BITS: [&str; 10] = [
+    "Home",
+    "Mom & Dad",
+    "Café 9",
+    "a;b=c",
+    "100%",
+    "東京",
+    "Rest stop #2",
+    "",
+    "O'Hare",
+    "x y z",
+];
 const BENT: &[u8] = b" &=;,%_-.0123456789abcxyz";
 
 fn same(a: f64, b: f64, tol: f64) -> bool {
@@ -726,15 +972,21 @@ fn same(a: f64, b: f64, tol: f64) -> bool {
 /// Whatever opens holds only numbers a plan can have.
 fn plan_in_range(plan: &share_link::Decoded) {
     let n = &plan.nums;
-    assert!(n.len() >= HEAD && (n.len() - HEAD) % 2 == 0 && (n.len() - HEAD) / 2 <= MAX_STOPS);
-    let place = |lat: f64, lon: f64| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
+    assert!(
+        n.len() >= HEAD && (n.len() - HEAD).is_multiple_of(2) && (n.len() - HEAD) / 2 <= MAX_STOPS
+    );
+    let place =
+        |lat: f64, lon: f64| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
     assert!((n[0].is_nan() && n[1].is_nan()) || place(n[0], n[1]));
     assert!(place(n[2], n[3]));
     for (slot, top) in [(4, 30.0), (5, 200_000.0), (6, 100.0), (7, 1.0), (8, 99.0)] {
         assert!(n[slot].is_nan() || (0.0..=top).contains(&n[slot]));
     }
     assert!(n[HEAD..].chunks(2).all(|p| place(p[0], p[1])));
-    assert!(plan.names.iter().all(|s| s.chars().count() <= MAX_NAME_CHARS && !s.contains('\u{1f}')));
+    assert!(plan
+        .names
+        .iter()
+        .all(|s| s.chars().count() <= MAX_NAME_CHARS && !s.contains('\u{1f}')));
 }
 
 #[test]
@@ -749,11 +1001,31 @@ fn seeded_share_links_rebuild_the_same_plan() {
             seed.range(-179.0, 179.0),
             seed.range(-89.0, 89.0),
             seed.range(-179.0, 179.0),
-            if seed.flip() { nan } else { seed.range(0.0, 30.0) },
-            if seed.flip() { nan } else { seed.range(0.0, 200_000.0) },
-            if seed.flip() { nan } else { seed.range(0.0, 100.0) },
-            if seed.flip() { nan } else { seed.pick(2) as f64 },
-            if seed.flip() { nan } else { seed.pick(100) as f64 },
+            if seed.flip() {
+                nan
+            } else {
+                seed.range(0.0, 30.0)
+            },
+            if seed.flip() {
+                nan
+            } else {
+                seed.range(0.0, 200_000.0)
+            },
+            if seed.flip() {
+                nan
+            } else {
+                seed.range(0.0, 100.0)
+            },
+            if seed.flip() {
+                nan
+            } else {
+                seed.pick(2) as f64
+            },
+            if seed.flip() {
+                nan
+            } else {
+                seed.pick(100) as f64
+            },
         ];
         if seed.pick(4) == 0 {
             nums[0] = nan;
@@ -766,11 +1038,18 @@ fn seeded_share_links_rebuild_the_same_plan() {
         let long = seed.pick(12) == 0;
         let mut names: Vec<String> = Vec::new();
         for _ in 0..count + 2 {
-            names.push(if long && seed.flip() { "東".repeat(100) } else { NAME_BITS[seed.pick(NAME_BITS.len())].to_string() });
+            names.push(if long && seed.flip() {
+                "東".repeat(100)
+            } else {
+                NAME_BITS[seed.pick(NAME_BITS.len())].to_string()
+            });
         }
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let link = share_link::encode(&nums, &refs, count);
-        assert!(link.starts_with("flows://plan?v=1&") && link.len() <= MAX_LEN && link.is_ascii(), "{link}");
+        assert!(
+            link.starts_with("flows://plan?v=1&") && link.len() <= MAX_LEN && link.is_ascii(),
+            "{link}"
+        );
         let plan = share_link::decode(&link).expect("a made link opens");
         plan_in_range(&plan);
 
@@ -781,6 +1060,7 @@ fn seeded_share_links_rebuild_the_same_plan() {
             dropped += 1;
             assert!(long);
         }
+        #[allow(clippy::needless_range_loop)] // both sides are indexed, so a short list still fails
         for k in 0..4 {
             assert!(same(plan.nums[k], nums[k], 5.1e-6));
         }
@@ -788,6 +1068,7 @@ fn seeded_share_links_rebuild_the_same_plan() {
         assert!(same(plan.nums[5], nums[5], 0.51));
         assert!(same(plan.nums[6], nums[6], 0.051));
         assert!(same(plan.nums[7], nums[7], 0.0) && same(plan.nums[8], nums[8], 0.0));
+        #[allow(clippy::needless_range_loop)] // both sides are indexed, so a short list still fails
         for k in HEAD..HEAD + 2 * kept {
             assert!(same(plan.nums[k], nums[k], 5.1e-6));
         }
@@ -802,7 +1083,10 @@ fn seeded_share_links_rebuild_the_same_plan() {
         let flat = share_link::decode_flat(&link);
         assert_eq!(flat.len(), 1 + HEAD + 1 + 2 * kept);
         assert_eq!((flat[0], flat[1 + HEAD]), (share_link::OK, kept as f64));
-        assert!(flat[1..=HEAD].iter().zip(&plan.nums).all(|(a, b)| same(*a, *b, 0.0)));
+        assert!(flat[1..=HEAD]
+            .iter()
+            .zip(&plan.nums)
+            .all(|(a, b)| same(*a, *b, 0.0)));
         assert_eq!(flat[2 + HEAD..], plan.nums[HEAD..]);
         assert_eq!(share_link::names_joined(&link), plan.names.join("\u{1f}"));
 
@@ -861,8 +1145,14 @@ fn share_links_refuse_what_is_not_a_plan() {
         (format!("{base}&n=%zz"), MALFORMED),
         (format!("{base}&n=%4"), MALFORMED),
         (format!("{base}&n=%FF"), MALFORMED),
-        (format!("{base}&n={}", "a".repeat(MAX_NAME_CHARS + 1)), MALFORMED),
-        (format!("{base}&w={}", vec!["1,1"; MAX_STOPS + 1].join(";")), TOO_MANY_STOPS),
+        (
+            format!("{base}&n={}", "a".repeat(MAX_NAME_CHARS + 1)),
+            MALFORMED,
+        ),
+        (
+            format!("{base}&w={}", vec!["1,1"; MAX_STOPS + 1].join(";")),
+            TOO_MANY_STOPS,
+        ),
     ] {
         assert_eq!(refused(&link), Some(why), "{link}");
     }
@@ -924,10 +1214,16 @@ fn digits(s: &str) -> String {
 #[test]
 fn seeded_spoken_lines_keep_no_short_forms() {
     const NUMBERS: [&str; 7] = ["1", "2", "12", "65", "0.5", "1,200", "300"];
-    const PLAIN: [&str; 10] = ["Turn", "left", "onto", "Main", "then", "keep", "Louis", "Paul", "for", "the"];
+    const PLAIN: [&str; 10] = [
+        "Turn", "left", "onto", "Main", "then", "keep", "Louis", "Paul", "for", "the",
+    ];
     const TAILS: [&str; 6] = ["", "", ".", ",", "!", ")"];
     let mut seed = Seed(0x9E37_79B9_7F4A_7C15);
-    let numeric = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',');
+    let numeric = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    };
     for _ in 0..3_000 {
         let mut words: Vec<String> = Vec::new();
         for _ in 0..1 + seed.pick(8) {
@@ -937,12 +1233,25 @@ fn seeded_spoken_lines_keep_no_short_forms() {
             match seed.pick(9) {
                 0 => words.extend([number.to_string(), format!("{unit}{tail}")]),
                 1 => words.push(format!("{number}{unit}{tail}")),
-                2 => words.extend(["Main".to_string(), format!("{}{tail}", ROAD_WORDS[seed.pick(ROAD_WORDS.len())].0)]),
+                2 => words.extend([
+                    "Main".to_string(),
+                    format!("{}{tail}", ROAD_WORDS[seed.pick(ROAD_WORDS.len())].0),
+                ]),
                 3 => words.extend(["St".to_string(), format!("Paul{tail}")]),
                 4 => words.extend(["Main".to_string(), format!("St{tail}")]),
-                5 => words.push(format!("{}-{}{tail}", ROUTE_PREFIXES[seed.pick(ROUTE_PREFIXES.len())].0, 1 + seed.pick(400))),
-                6 => words.push(format!("{number}°{}{tail}", if seed.flip() { 'F' } else { 'C' })),
-                7 => words.extend([number.to_string(), format!("°{}{tail}", if seed.flip() { 'F' } else { 'C' })]),
+                5 => words.push(format!(
+                    "{}-{}{tail}",
+                    ROUTE_PREFIXES[seed.pick(ROUTE_PREFIXES.len())].0,
+                    1 + seed.pick(400)
+                )),
+                6 => words.push(format!(
+                    "{number}°{}{tail}",
+                    if seed.flip() { 'F' } else { 'C' }
+                )),
+                7 => words.extend([
+                    number.to_string(),
+                    format!("°{}{tail}", if seed.flip() { 'F' } else { 'C' }),
+                ]),
                 _ => words.push(format!("{}{tail}", PLAIN[seed.pick(PLAIN.len())])),
             }
         }
@@ -955,9 +1264,22 @@ fn seeded_spoken_lines_keep_no_short_forms() {
         for word in said.split(' ') {
             let core = word.trim_end_matches(['.', ',', '!', ')']);
             assert!(!UNITS.iter().any(|u| u.0 == core), "{line} -> {said}");
-            assert!(!UNITS.iter().any(|u| core.strip_suffix(u.0).is_some_and(numeric)), "{line} -> {said}");
-            assert!(!ROAD_WORDS.iter().any(|r| r.0 == core) && core != "St", "{line} -> {said}");
-            assert!(!ROUTE_PREFIXES.iter().any(|p| core.starts_with(&format!("{}-", p.0))), "{line} -> {said}");
+            assert!(
+                !UNITS
+                    .iter()
+                    .any(|u| core.strip_suffix(u.0).is_some_and(numeric)),
+                "{line} -> {said}"
+            );
+            assert!(
+                !ROAD_WORDS.iter().any(|r| r.0 == core) && core != "St",
+                "{line} -> {said}"
+            );
+            assert!(
+                !ROUTE_PREFIXES
+                    .iter()
+                    .any(|p| core.starts_with(&format!("{}-", p.0))),
+                "{line} -> {said}"
+            );
             assert!(!core.contains('°'), "{line} -> {said}");
         }
     }
@@ -965,10 +1287,16 @@ fn seeded_spoken_lines_keep_no_short_forms() {
         ("Turn left on Main St.", "Turn left on Main Street."),
         ("St Louis", "Saint Louis"),
         ("5th St", "5th Street"),
-        ("Take I-90 for 12 mi, then US-12.", "Take Interstate 90 for 12 miles, then U S 12."),
+        (
+            "Take I-90 for 12 mi, then US-12.",
+            "Take Interstate 90 for 12 miles, then U S 12.",
+        ),
         ("SR-20", "State Route 20"),
         ("Oak Ave, then Elm Blvd.", "Oak Avenue, then Elm Boulevard."),
-        ("Hwy 9 to the Pkwy and Rd.", "Highway 9 to the Parkway and Road."),
+        (
+            "Hwy 9 to the Pkwy and Rd.",
+            "Highway 9 to the Parkway and Road.",
+        ),
         ("1 mi", "1 mile"),
         ("2 mi", "2 miles"),
         ("0.5 mi", "0.5 miles"),
@@ -1010,13 +1338,21 @@ fn seeded_voice_picks_and_the_radio_rule() {
         let (mut names, mut langs, mut quality) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..n {
             let (name, lang) = ROSTER[seed.pick(ROSTER.len())];
-            let name = if seed.pick(4) == 0 { OTHERS[seed.pick(OTHERS.len())] } else { name };
+            let name = if seed.pick(4) == 0 {
+                OTHERS[seed.pick(OTHERS.len())]
+            } else {
+                name
+            };
             names.push(match seed.pick(3) {
                 0 => name.to_uppercase(),
                 1 => name.to_lowercase(),
                 _ => name.to_string(),
             });
-            let lang = if seed.pick(5) == 0 { ROSTER[seed.pick(ROSTER.len())].1 } else { lang };
+            let lang = if seed.pick(5) == 0 {
+                ROSTER[seed.pick(ROSTER.len())].1
+            } else {
+                lang
+            };
             langs.push(match seed.pick(3) {
                 0 => lang.replace('-', "_"),
                 1 => lang.to_lowercase(),
@@ -1025,13 +1361,18 @@ fn seeded_voice_picks_and_the_radio_rule() {
             quality.push(1.0 + seed.pick(3) as f64);
         }
         let want = seed.pick(9) as i64 - 2;
-        let start = if (0..ROSTER.len() as i64).contains(&want) { want as usize } else { 0 };
+        let start = if (0..ROSTER.len() as i64).contains(&want) {
+            want as usize
+        } else {
+            0
+        };
         let mut expect = (-1i64, -1i64);
         for step in 0..ROSTER.len() {
             let slot = (start + step) % ROSTER.len();
             let mut best: Option<usize> = None;
             for i in 0..n {
-                let fits = names[i].to_lowercase() == ROSTER[slot].0.to_lowercase() && norm(&langs[i]) == norm(ROSTER[slot].1);
+                let fits = names[i].to_lowercase() == ROSTER[slot].0.to_lowercase()
+                    && norm(&langs[i]) == norm(ROSTER[slot].1);
                 if fits && best.is_none_or(|b| quality[i] > quality[b]) {
                     best = Some(i);
                 }
@@ -1043,8 +1384,14 @@ fn seeded_voice_picks_and_the_radio_rule() {
         }
         let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let lang_refs: Vec<&str> = langs.iter().map(String::as_str).collect();
-        assert_eq!(voice_rules::pick(&name_refs, &lang_refs, &quality, want), expect.0);
-        assert_eq!(voice_rules::slot_in_use(&name_refs, &lang_refs, want), expect.1);
+        assert_eq!(
+            voice_rules::pick(&name_refs, &lang_refs, &quality, want),
+            expect.0
+        );
+        assert_eq!(
+            voice_rules::slot_in_use(&name_refs, &lang_refs, want),
+            expect.1
+        );
         if expect.0 < 0 {
             none += 1;
         } else {
@@ -1072,7 +1419,10 @@ fn seeded_voice_picks_and_the_radio_rule() {
                 1 => !paused && !pinned,
                 _ => !paused && !pinned && monitoring,
             };
-            assert_eq!(voice_rules::radio_follow_may(playing, paused, pinned, monitoring), may);
+            assert_eq!(
+                voice_rules::radio_follow_may(playing, paused, pinned, monitoring),
+                may
+            );
         }
     }
 }
@@ -1084,7 +1434,11 @@ fn wake_by_hand(state: i64, event: i64) -> i64 {
         return OFF;
     }
     if state == OFF {
-        return if event == EV_FOREGROUND { LISTENING } else { OFF };
+        return if event == EV_FOREGROUND {
+            LISTENING
+        } else {
+            OFF
+        };
     }
     if [EV_DENIED, EV_UNSUPPORTED, EV_MIC_TAKEN].contains(&event) {
         return SUSPENDED;
@@ -1097,14 +1451,31 @@ fn wake_by_hand(state: i64, event: i64) -> i64 {
         (COOLDOWN, EV_COOLDOWN_END, IDLE),
         (SUSPENDED, EV_MIC_FREE, IDLE),
     ];
-    moves.iter().find(|m| m.0 == state && m.1 == event).map_or(state, |m| m.2)
+    moves
+        .iter()
+        .find(|m| m.0 == state && m.1 == event)
+        .map_or(state, |m| m.2)
 }
 
 #[test]
 fn seeded_wake_phrase_and_listener() {
     use wake_phrase::*;
-    const BEFORE: [&str; 6] = ["", "ok so ", "they said, ", "é ü — ", "hey there ", "heyflows "];
-    const CALLS: [&str; 6] = ["hey flows", "Hey, Flows", "HEY FLOW", "hey   flow's", "Hey\u{2019} flows", "hey flow"];
+    const BEFORE: [&str; 6] = [
+        "",
+        "ok so ",
+        "they said, ",
+        "é ü — ",
+        "hey there ",
+        "heyflows ",
+    ];
+    const CALLS: [&str; 6] = [
+        "hey flows",
+        "Hey, Flows",
+        "HEY FLOW",
+        "hey   flow's",
+        "Hey\u{2019} flows",
+        "hey flow",
+    ];
     const AFTER: [&str; 5] = ["", ".", " take me home", "! now", ", please"];
     for before in BEFORE {
         for call in CALLS {
@@ -1117,7 +1488,18 @@ fn seeded_wake_phrase_and_listener() {
             }
         }
     }
-    for text in ["", "hey", "flows hey", "hey flowers", "heyflows", "hey, there flows", "they flows", "hey flo ws", "say flows", "hey flowz"] {
+    for text in [
+        "",
+        "hey",
+        "flows hey",
+        "hey flowers",
+        "heyflows",
+        "hey, there flows",
+        "they flows",
+        "hey flo ws",
+        "say flows",
+        "hey flowz",
+    ] {
         assert_eq!(wake_match(text), -1, "{text}");
     }
     for name in ["Flows", "flow", "FLOW'S", " flows. ", "Flow\u{2019}s"] {
@@ -1129,7 +1511,13 @@ fn seeded_wake_phrase_and_listener() {
 
     for state in -1..8 {
         for event in -1..14 {
-            let want = if (OFF..=SUSPENDED).contains(&state) { wake_by_hand(state, event) } else if event == EV_BACKGROUND { OFF } else { next(state, event) };
+            let want = if (OFF..=SUSPENDED).contains(&state) {
+                wake_by_hand(state, event)
+            } else if event == EV_BACKGROUND {
+                OFF
+            } else {
+                next(state, event)
+            };
             assert_eq!(next(state, event), want, "{state} {event}");
         }
     }
@@ -1156,7 +1544,10 @@ fn seeded_wake_phrase_and_listener() {
             }
             // The mic is opened only from closed (coming to the front) or from idle (a restart).
             if state == LISTENING && before != LISTENING {
-                assert!((before == OFF && event == EV_FOREGROUND) || (before == IDLE && event == EV_RESTART));
+                assert!(
+                    (before == OFF && event == EV_FOREGROUND)
+                        || (before == IDLE && event == EV_RESTART)
+                );
             }
             if state == MATCHED && before != MATCHED {
                 assert!(before == LISTENING && event == EV_MATCHED);
@@ -1174,21 +1565,36 @@ use flows_core::wiki_text;
 
 #[test]
 fn seeded_summaries_end_on_whole_sentences() {
-    const WORDS: [&str; 12] = ["the", "river", "runs", "north", "past", "old", "mills", "and", "farms", "near", "town", "here"];
-    const NAMES: [&str; 5] = ["Mt. Hood", "St. Paul", "U.S. Route 12", "Dr. J. Smith", "Lt. Col. Day"];
+    const WORDS: [&str; 12] = [
+        "the", "river", "runs", "north", "past", "old", "mills", "and", "farms", "near", "town",
+        "here",
+    ];
+    const NAMES: [&str; 5] = [
+        "Mt. Hood",
+        "St. Paul",
+        "U.S. Route 12",
+        "Dr. J. Smith",
+        "Lt. Col. Day",
+    ];
     let mut seed = Seed(0xFACE_FEED_0BAD_F00D);
     let (mut cut_short, mut whole) = (0, 0);
     for _ in 0..3_000 {
         let total = 1 + seed.pick(7);
         let mut sentences: Vec<String> = Vec::new();
         for _ in 0..total {
-            let mut words: Vec<&str> = (0..2 + seed.pick(7)).map(|_| WORDS[seed.pick(WORDS.len())]).collect();
+            let mut words: Vec<&str> = (0..2 + seed.pick(7))
+                .map(|_| WORDS[seed.pick(WORDS.len())])
+                .collect();
             if seed.pick(3) == 0 {
                 // A name with a dot inside, never as the last word.
                 let at = seed.pick(words.len());
                 words.insert(at, NAMES[seed.pick(NAMES.len())]);
             }
-            sentences.push(format!("{}{}", words.join(" "), [".", "!", "?"][seed.pick(3)]));
+            sentences.push(format!(
+                "{}{}",
+                words.join(" "),
+                [".", "!", "?"][seed.pick(3)]
+            ));
         }
         let text = sentences.join(" ");
         let max = 20 + seed.pick(400);
@@ -1206,7 +1612,9 @@ fn seeded_summaries_end_on_whole_sentences() {
         }
 
         // Text with no sentence end: whole when it fits, else cut at a word.
-        let run: Vec<&str> = (0..2 + seed.pick(40)).map(|_| WORDS[seed.pick(WORDS.len())]).collect();
+        let run: Vec<&str> = (0..2 + seed.pick(40))
+            .map(|_| WORDS[seed.pick(WORDS.len())])
+            .collect();
         let run = run.join(" ");
         let max = 8 + seed.pick(120);
         let got = wiki_text::trim(&run, max);
@@ -1215,15 +1623,28 @@ fn seeded_summaries_end_on_whole_sentences() {
         } else {
             let body = got.strip_suffix('\u{2026}').expect("a cut is marked");
             assert!(got.chars().count() <= max && !body.is_empty() && !body.ends_with(' '));
-            assert!(run.strip_prefix(body).is_some_and(|rest| rest.starts_with(' ')), "{body} | {run}");
+            assert!(
+                run.strip_prefix(body)
+                    .is_some_and(|rest| rest.starts_with(' ')),
+                "{body} | {run}"
+            );
         }
     }
     assert!(cut_short > 300 && whole > 300);
-    assert_eq!(wiki_text::trim("He climbed Mt. Hood. Then he went home.", 12), "He climbed Mt. Hood.");
-    assert_eq!(wiki_text::trim("One. Two. Three. Four. Five. Six.", 1_000), "One. Two. Three. Four.");
+    assert_eq!(
+        wiki_text::trim("He climbed Mt. Hood. Then he went home.", 12),
+        "He climbed Mt. Hood."
+    );
+    assert_eq!(
+        wiki_text::trim("One. Two. Three. Four. Five. Six.", 1_000),
+        "One. Two. Three. Four."
+    );
     assert_eq!(wiki_text::trim("One. Two. Three.", 9), "One. Two.");
     assert_eq!(wiki_text::trim("One. Two. Three.", 8), "One.");
-    assert_eq!(wiki_text::trim("Version 2.5 is out. Next.", 5), "Version 2.5 is out.");
+    assert_eq!(
+        wiki_text::trim("Version 2.5 is out. Next.", 5),
+        "Version 2.5 is out."
+    );
     assert_eq!(wiki_text::trim("", 100), "-");
     assert_eq!(wiki_text::trim("   ", 100), "-");
     assert_eq!(wiki_text::trim("Some text.", 0), "-");
@@ -1264,10 +1685,15 @@ fn seeded_time_zone_tables() {
         for _ in 0..400 {
             let (col, row) = (seed.pick(10), seed.pick(6));
             let (fx, fy) = (seed.range(0.02, 9.98), seed.range(0.02, 7.98));
-            if [3.0, 7.0].iter().any(|edge| (fx - edge).abs() < 0.02) || [3.0, 5.0].iter().any(|edge| (fy - edge).abs() < 0.02) {
+            if [3.0, 7.0].iter().any(|edge| (fx - edge).abs() < 0.02)
+                || [3.0, 5.0].iter().any(|edge| (fy - edge).abs() < 0.02)
+            {
                 continue;
             }
-            let (lon, lat) = (-160.0 + 10.0 * col as f64 + fx, 20.0 + 8.0 * row as f64 + fy);
+            let (lon, lat) = (
+                -160.0 + 10.0 * col as f64 + fx,
+                20.0 + 8.0 * row as f64 + fy,
+            );
             let in_hole = (3.0..7.0).contains(&fx) && (3.0..5.0).contains(&fy);
             let want = cells[col][row].filter(|c| !(c.1 && in_hole)).map(|c| c.0);
             assert_eq!(table.standard_minutes(lat, lon), want, "{lat} {lon}");
@@ -1287,30 +1713,61 @@ fn seeded_time_zone_tables() {
         assert!(Table::open(&bytes[..seed.pick(16)]).is_none());
     }
     // Outside the covered box there is no answer, even inside a zone.
-    let wide = time_zones::pack(&[Zone { minutes: -300, rings: vec![rect(-179.0, 0.0, -30.0, 89.0)] }]).expect("packs");
+    let wide = time_zones::pack(&[Zone {
+        minutes: -300,
+        rings: vec![rect(-179.0, 0.0, -30.0, 89.0)],
+    }])
+    .expect("packs");
     let table = Table::open(&wide).expect("opens");
     assert_eq!(table.standard_minutes(40.0, -90.0), Some(-300));
-    for (lat, lon) in [(40.0, -170.5), (40.0, -49.5), (13.5, -90.0), (72.5, -90.0), (f64::NAN, -90.0), (40.0, f64::INFINITY)] {
+    for (lat, lon) in [
+        (40.0, -170.5),
+        (40.0, -49.5),
+        (13.5, -90.0),
+        (72.5, -90.0),
+        (f64::NAN, -90.0),
+        (40.0, f64::INFINITY),
+    ] {
         assert_eq!(table.standard_minutes(lat, lon), None);
         assert_eq!(table.offset_s(lat, lon, 0.0), None);
     }
     // Where two zones overlap the first one answers.
     let two = time_zones::pack(&[
-        Zone { minutes: -360, rings: vec![rect(-100.0, 30.0, -80.0, 50.0)] },
-        Zone { minutes: -300, rings: vec![rect(-90.0, 30.0, -70.0, 50.0)] },
+        Zone {
+            minutes: -360,
+            rings: vec![rect(-100.0, 30.0, -80.0, 50.0)],
+        },
+        Zone {
+            minutes: -300,
+            rings: vec![rect(-90.0, 30.0, -70.0, 50.0)],
+        },
     ])
     .expect("packs");
     let table = Table::open(&two).expect("opens");
     assert_eq!(table.standard_minutes(40.0, -85.0), Some(-360));
     assert_eq!(table.standard_minutes(40.0, -75.0), Some(-300));
-    assert!(time_zones::pack(&[Zone { minutes: 0, rings: vec![vec![(0.0, 0.0), (1.0, 1.0)]] }]).is_err());
-    assert!(time_zones::pack(&[Zone { minutes: 0, rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (f64::NAN, 0.0)]] }]).is_err());
+    assert!(time_zones::pack(&[Zone {
+        minutes: 0,
+        rings: vec![vec![(0.0, 0.0), (1.0, 1.0)]]
+    }])
+    .is_err());
+    assert!(time_zones::pack(&[Zone {
+        minutes: 0,
+        rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (f64::NAN, 0.0)]]
+    }])
+    .is_err());
 
     // Daylight time: one hour more from the second Sunday of March (2 a.m.)
     // to the first Sunday of November, where the place keeps it.
     let land = time_zones::pack(&[
-        Zone { minutes: -420, rings: vec![rect(-115.0, 15.0, -105.0, 60.0)] },
-        Zone { minutes: -360, rings: vec![rect(-105.0, 15.0, -85.0, 60.0)] },
+        Zone {
+            minutes: -420,
+            rings: vec![rect(-115.0, 15.0, -105.0, 60.0)],
+        },
+        Zone {
+            minutes: -360,
+            rings: vec![rect(-105.0, 15.0, -85.0, 60.0)],
+        },
     ])
     .expect("packs");
     let table = Table::open(&land).expect("opens");
@@ -1336,10 +1793,20 @@ fn seeded_pronunciation_marks() {
     let table = pronounce::pack(WORD_LIST).expect("packs");
     assert_eq!(pronounce::check(&table), 1);
     let open = pronounce::Table::open(&table).expect("opens");
-    let ipa_of = |word: &str| open.find(word).and_then(|hit| hit.ipa()).expect("in the table");
+    let ipa_of = |word: &str| {
+        open.find(word)
+            .and_then(|hit| hit.ipa())
+            .expect("in the table")
+    };
     assert_eq!(ipa_of("madison"), "ˈmædəsən");
-    assert!(open.find("madison").is_some_and(|h| h.name_tag) && open.find("tucson").is_some_and(|h| h.name_tag));
-    assert!(open.find("zorbly").is_some_and(|h| !h.name_tag) && open.find("table").is_some_and(|h| !h.name_tag));
+    assert!(
+        open.find("madison").is_some_and(|h| h.name_tag)
+            && open.find("tucson").is_some_and(|h| h.name_tag)
+    );
+    assert!(
+        open.find("zorbly").is_some_and(|h| !h.name_tag)
+            && open.find("table").is_some_and(|h| !h.name_tag)
+    );
     // The first way to say a word is kept; the second is dropped.
     assert_eq!(ipa_of("zorbly").matches('ˈ').count(), 1);
     assert!(ipa_of("tucson").starts_with('ˈ') && ipa_of("tucson").contains("ˌs"));
@@ -1348,7 +1815,10 @@ fn seeded_pronunciation_marks() {
     }
     assert_eq!(pronounce::phone_ipa(4).as_deref(), Some("ˈæ"));
     assert_eq!(pronounce::phone_ipa(-1), None);
-    assert_eq!(pronounce::phone_ipa(pronounce::PHONES.len() as i64 * 3), None);
+    assert_eq!(
+        pronounce::phone_ipa(pronounce::PHONES.len() as i64 * 3),
+        None
+    );
     for bad in ["word X Y1", "word M1", "word AE", "word", "word AE3"] {
         assert!(pronounce::pack(bad).is_err(), "{bad}");
     }
@@ -1373,7 +1843,11 @@ fn seeded_pronunciation_marks() {
         ("Tucson", &[(0, 6, "tucson")], false),
         ("Zorbly", &[(0, 6, "zorbly")], true),
         ("Verona", &[(0, 6, "verona")], false),
-        ("Madison-Tucson", &[(0, 7, "madison"), (8, 6, "tucson")], false),
+        (
+            "Madison-Tucson",
+            &[(0, 7, "madison"), (8, 6, "tucson")],
+            false,
+        ),
         ("(Tucson", &[(1, 6, "tucson")], false),
         ("Zorbly-Qqq", &[], false),
         ("madison", &[], false),
@@ -1413,9 +1887,21 @@ fn seeded_pronunciation_marks() {
         for (mark, (start, len, word)) in got.iter().zip(&want) {
             assert_eq!((mark.start, mark.len), (*start, *len), "{line}");
             // The range is the word itself, in UTF-16 units.
-            assert_eq!(String::from_utf16(&units[mark.start..mark.start + mark.len]).expect("text").to_lowercase(), *word);
+            assert_eq!(
+                String::from_utf16(&units[mark.start..mark.start + mark.len])
+                    .expect("text")
+                    .to_lowercase(),
+                *word
+            );
             assert_eq!(mark.from_hand, *word == "verona");
-            assert_eq!(mark.ipa, if *word == "verona" { ipa_of("madison") } else { ipa_of(word) });
+            assert_eq!(
+                mark.ipa,
+                if *word == "verona" {
+                    ipa_of("madison")
+                } else {
+                    ipa_of(word)
+                }
+            );
         }
         marked += got.len();
         let ranges = pronounce::line_ranges(&line, &table, &hand);
@@ -1426,7 +1912,11 @@ fn seeded_pronunciation_marks() {
             assert_eq!(ranges.len(), 1 + 3 * got.len());
             assert_eq!(ranges[0], got.len() as f64);
             for (row, mark) in ranges[1..].chunks(3).zip(&got) {
-                let source = if mark.from_hand { pronounce::SOURCE_HAND } else { pronounce::SOURCE_CMU };
+                let source = if mark.from_hand {
+                    pronounce::SOURCE_HAND
+                } else {
+                    pronounce::SOURCE_CMU
+                };
                 assert_eq!(row, [mark.start as f64, mark.len as f64, source]);
             }
             assert_eq!(said.split(pronounce::IPA_JOIN).count(), got.len());
@@ -1457,7 +1947,10 @@ fn seeded_fixes_on_the_road_are_never_off_it() {
             heading += seed.range(-15.0, 15.0_f64).to_radians();
             let step = seed.range(300.0, 3_000.0);
             let (lat, lon): (f64, f64) = *points.last().expect("a point");
-            points.push((lat + step * heading.cos() / 111_195.0, lon + step * heading.sin() / (111_195.0 * lat.to_radians().cos())));
+            points.push((
+                lat + step * heading.cos() / 111_195.0,
+                lon + step * heading.sin() / (111_195.0 * lat.to_radians().cos()),
+            ));
         }
         let count = points.len();
         let leg = Leg::new(points.clone(), &[count]).expect("a leg");
@@ -1483,11 +1976,17 @@ fn seeded_fixes_on_the_road_are_never_off_it() {
                 let east = (b.1 - a.1) * 111_195.0 * a.0.to_radians().cos() / length;
                 // Mid-stretch only, so the nearest road is this stretch.
                 let mid = (a.0 + (b.0 - a.0) * 0.5, a.1 + (b.1 - a.1) * 0.5);
-                let beside = (mid.0 - east * side / 111_195.0, mid.1 + north * side / (111_195.0 * mid.0.to_radians().cos()));
+                let beside = (
+                    mid.0 - east * side / 111_195.0,
+                    mid.1 + north * side / (111_195.0 * mid.0.to_radians().cos()),
+                );
                 if side < length / 4.0 {
                     let (index, _) = leg.match_fix(last, beside).expect("a match");
                     let off = leg.off_road_meters(index, beside).expect("a distance");
-                    assert!((off - side).abs() < 1.0 + side * 0.02, "{off} for {side} m beside");
+                    assert!(
+                        (off - side).abs() < 1.0 + side * 0.02,
+                        "{off} for {side} m beside"
+                    );
                 }
             }
         }
@@ -1510,53 +2009,162 @@ fn seeded_fixes_on_the_road_are_never_off_it() {
 /// The numbers Swift and saved data count on. Changing one is a new format.
 #[test]
 fn the_fixed_numbers_stay_fixed() {
-    assert_eq!((link_setup::GREY, link_setup::GREEN, link_setup::RED), (0, 1, 2));
-    assert_eq!((charge_ask::HOME_DWELL_ASK_S, charge_ask::HOME_RADIUS_M, charge_ask::CHARGED_LEVEL), (21_600.0, 150.0, 0.8));
+    assert_eq!(
+        (link_setup::GREY, link_setup::GREEN, link_setup::RED),
+        (0, 1, 2)
+    );
+    assert_eq!(
+        (
+            charge_ask::HOME_DWELL_ASK_S,
+            charge_ask::HOME_RADIUS_M,
+            charge_ask::CHARGED_LEVEL
+        ),
+        (21_600.0, 150.0, 0.8)
+    );
     {
         use plan_run::*;
-        assert_eq!([IDLE, RESOLVING, ROUTING, PRESENTING, DONE, FAILED, TIMED_OUT], [0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!([EV_START, EV_RESOLVED, EV_ROUTED, EV_PRESENTED, EV_FAILED, EV_TICK], [0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            [IDLE, RESOLVING, ROUTING, PRESENTING, DONE, FAILED, TIMED_OUT],
+            [0, 1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(
+            [
+                EV_START,
+                EV_RESOLVED,
+                EV_ROUTED,
+                EV_PRESENTED,
+                EV_FAILED,
+                EV_TICK
+            ],
+            [0, 1, 2, 3, 4, 5]
+        );
         assert_eq!(PLAN_BOUND_MS, 30_000.0);
     }
-    assert_eq!((traffic_ahead::CLEAR_FRACTION, traffic_ahead::CLEAR_STEP_MIN, traffic_ahead::CLEAR_CAP_MIN), (0.25, 15.0, 120.0));
-    assert_eq!((voice_rules::QUALITY_PREMIUM, voice_rules::QUALITY_ENHANCED, voice_rules::QUALITY_DEFAULT), (3.0, 2.0, 1.0));
+    assert_eq!(
+        (
+            traffic_ahead::CLEAR_FRACTION,
+            traffic_ahead::CLEAR_STEP_MIN,
+            traffic_ahead::CLEAR_CAP_MIN
+        ),
+        (0.25, 15.0, 120.0)
+    );
+    assert_eq!(
+        (
+            voice_rules::QUALITY_PREMIUM,
+            voice_rules::QUALITY_ENHANCED,
+            voice_rules::QUALITY_DEFAULT
+        ),
+        (3.0, 2.0, 1.0)
+    );
     {
         use rest_clock::*;
-        assert_eq!((BREAK_INTERVAL_S, CAR_BREAK_MILES, TRUCK_BREAK_S, TRUCK_DRIVING_S, TRUCK_WINDOW_S), (7_200.0, 100.0, 28_800.0, 39_600.0, 50_400.0));
-        assert_eq!((TRUCK_BREAK_RESET_S, CAR_TOO_LONG_WARN_S, CAR_TOO_LONG_HARD_S, CAR_RESET_REST_S), (1_800.0, 34_200.0, 36_000.0, 28_800.0));
+        assert_eq!(
+            (
+                BREAK_INTERVAL_S,
+                CAR_BREAK_MILES,
+                TRUCK_BREAK_S,
+                TRUCK_DRIVING_S,
+                TRUCK_WINDOW_S
+            ),
+            (7_200.0, 100.0, 28_800.0, 39_600.0, 50_400.0)
+        );
+        assert_eq!(
+            (
+                TRUCK_BREAK_RESET_S,
+                CAR_TOO_LONG_WARN_S,
+                CAR_TOO_LONG_HARD_S,
+                CAR_RESET_REST_S
+            ),
+            (1_800.0, 34_200.0, 36_000.0, 28_800.0)
+        );
         assert_eq!((WARN_FRACTION, TRUCK_TOO_LONG_WARN_S), (0.75, 1_800.0));
     }
-    assert_eq!(MEALS, [(25_200.0, 32_400.0), (41_400.0, 48_600.0), (63_000.0, 70_200.0)]);
+    assert_eq!(
+        MEALS,
+        [
+            (25_200.0, 32_400.0),
+            (41_400.0, 48_600.0),
+            (63_000.0, 70_200.0)
+        ]
+    );
     assert_eq!((MIN_RUN_S, RUN_STRIDE), (600.0, 5));
     {
         use wake_phrase::*;
         assert_eq!(SEGMENT_SECONDS, 55.0);
-        assert_eq!([OFF, IDLE, LISTENING, MATCHED, COOLDOWN, SUSPENDED], [0, 1, 2, 3, 4, 5]);
         assert_eq!(
-            [EV_FOREGROUND, EV_BACKGROUND, EV_DENIED, EV_SEGMENT_END, EV_TRANSCRIPT, EV_MATCHED, EV_MIC_TAKEN, EV_RESTART, EV_COOLDOWN_END, EV_MIC_FREE, EV_UNSUPPORTED, EV_HANDLED],
+            [OFF, IDLE, LISTENING, MATCHED, COOLDOWN, SUSPENDED],
+            [0, 1, 2, 3, 4, 5]
+        );
+        assert_eq!(
+            [
+                EV_FOREGROUND,
+                EV_BACKGROUND,
+                EV_DENIED,
+                EV_SEGMENT_END,
+                EV_TRANSCRIPT,
+                EV_MATCHED,
+                EV_MIC_TAKEN,
+                EV_RESTART,
+                EV_COOLDOWN_END,
+                EV_MIC_FREE,
+                EV_UNSUPPORTED,
+                EV_HANDLED
+            ],
             [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         );
     }
-    assert_eq!((fuel_points::YELLOW, fuel_points::RED, fuel_points::TRAFFIC_IDLE_RATIO), (1.0 / 3.0, 0.1, 0.4));
-    assert_eq!((STATUS_COVERED, STATUS_SHORT, STATUS_UNKNOWN), (0.0, 1.0, 2.0));
+    assert_eq!(
+        (
+            fuel_points::YELLOW,
+            fuel_points::RED,
+            fuel_points::TRAFFIC_IDLE_RATIO
+        ),
+        (1.0 / 3.0, 0.1, 0.4)
+    );
+    assert_eq!(
+        (STATUS_COVERED, STATUS_SHORT, STATUS_UNKNOWN),
+        (0.0, 1.0, 2.0)
+    );
     {
         use route_variety::*;
         assert_eq!((WANT, MAX_EXTRA, SHOW_CAP, DRY_STREAK_STOP), (3, 6, 5, 3));
-        assert_eq!((TRAFFIC_ALLOWANCE, VIA_CAP_M, VIA_OFFSETS), (0.3, 80_000.0, [0.08, 0.15, 0.25]));
+        assert_eq!(
+            (TRAFFIC_ALLOWANCE, VIA_CAP_M, VIA_OFFSETS),
+            (0.3, 80_000.0, [0.08, 0.15, 0.25])
+        );
         assert_eq!((FACT_SLOTS, LIMIT_SLOTS), (8, 6));
     }
     {
         use share_link::*;
-        assert_eq!((VERSION, MAX_STOPS, MAX_LEN, DECIMALS, MAX_NAME_CHARS, HEAD), ("1", 20, 2_000, 5, 80, 9));
-        assert_eq!([OK, BAD_VERSION, TOO_LONG, BAD_NUMBER, TOO_MANY_STOPS, MALFORMED], [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(
+            (VERSION, MAX_STOPS, MAX_LEN, DECIMALS, MAX_NAME_CHARS, HEAD),
+            ("1", 20, 2_000, 5, 80, 9)
+        );
+        assert_eq!(
+            [
+                OK,
+                BAD_VERSION,
+                TOO_LONG,
+                BAD_NUMBER,
+                TOO_MANY_STOPS,
+                MALFORMED
+            ],
+            [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+        );
     }
     {
         use time_zones::*;
-        assert_eq!((COVER_WEST, COVER_EAST, COVER_SOUTH, COVER_NORTH), (-170.0, -50.0, 14.0, 72.0));
+        assert_eq!(
+            (COVER_WEST, COVER_EAST, COVER_SOUTH, COVER_NORTH),
+            (-170.0, -50.0, 14.0, 72.0)
+        );
     }
     {
         use pronounce::*;
-        assert_eq!((VERSION, HEADER_LEN, FLAG_NAME, MAX_LINE_BYTES), (1, 16, 1, 4_096));
+        assert_eq!(
+            (VERSION, HEADER_LEN, FLAG_NAME, MAX_LINE_BYTES),
+            (1, 16, 1, 4_096)
+        );
         assert_eq!((SOURCE_HAND, SOURCE_CMU, IPA_JOIN), (0.0, 1.0, '\u{1f}'));
     }
 }
@@ -1570,7 +2178,10 @@ fn edges_of_the_small_rules() {
 
     // Traffic: a learned delay stands in when the feed shows none at all.
     assert_eq!(traffic_ahead::jam(600.0, 600.0, 10_000.0, 300.0)[1], 5.0);
-    assert_eq!(traffic_ahead::jam(700.0, 600.0, 10_000.0, 300.0)[1], 100.0 / 60.0);
+    assert_eq!(
+        traffic_ahead::jam(700.0, 600.0, 10_000.0, 300.0)[1],
+        100.0 / 60.0
+    );
     // A jam has cleared once it is under a quarter, not at a quarter.
     assert!(traffic_ahead::clear_minutes(&[100.0, 25.0]).is_nan());
     assert_eq!(traffic_ahead::clear_minutes(&[100.0, 24.9]), 15.0);
@@ -1581,33 +2192,64 @@ fn edges_of_the_small_rules() {
     later[9] = 0.0;
     assert!(traffic_ahead::clear_minutes(&later).is_nan());
     // A jam that clears just as the driver gets there has not cleared in time.
-    assert_eq!(traffic_ahead::choose(1_000.0, 500.0, true, 600.0, 600.0, 0.0), 1);
-    assert_eq!(traffic_ahead::choose(1_000.0, 500.0, true, 599.0, 600.0, 0.0), 0);
+    assert_eq!(
+        traffic_ahead::choose(1_000.0, 500.0, true, 600.0, 600.0, 0.0),
+        1
+    );
+    assert_eq!(
+        traffic_ahead::choose(1_000.0, 500.0, true, 599.0, 600.0, 0.0),
+        0
+    );
     // The way around must save more than the least worth it.
-    assert_eq!(traffic_ahead::choose(1_000.0, 700.0, true, nan, nan, 300.0), 0);
-    assert_eq!(traffic_ahead::choose(1_000.0, 699.0, true, nan, nan, 300.0), 1);
+    assert_eq!(
+        traffic_ahead::choose(1_000.0, 700.0, true, nan, nan, 300.0),
+        0
+    );
+    assert_eq!(
+        traffic_ahead::choose(1_000.0, 699.0, true, nan, nan, 300.0),
+        1
+    );
 
     // Rest clock: [truck, drive, miles, off10, window, road, slider] gives [phase, rule, secs, miles_to, too_long].
     let rest = |inp: [f64; 7]| rest_clock::evaluate(&inp);
     assert_eq!(rest([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 7_200.0])[1], 1.0);
     assert_eq!(rest([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 7_200.0])[1], 1.0);
     assert_eq!(rest([0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 7_200.0])[2], 7_200.0);
-    assert_eq!(rest([0.0, f64::INFINITY, 0.0, 0.0, 0.0, 0.0, 7_200.0])[2], 7_200.0);
+    assert_eq!(
+        rest([0.0, f64::INFINITY, 0.0, 0.0, 0.0, 0.0, 7_200.0])[2],
+        7_200.0
+    );
     for slider in [0.0, -5.0, f64::INFINITY, nan] {
-        assert_eq!(rest([0.0, 100.0, 0.0, 0.0, 0.0, 0.0, slider])[2], 7_100.0, "{slider}");
+        assert_eq!(
+            rest([0.0, 100.0, 0.0, 0.0, 0.0, 0.0, slider])[2],
+            7_100.0,
+            "{slider}"
+        );
     }
     assert!(rest([0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 7_200.0])[3].is_nan());
     assert_eq!(rest([0.49, 0.0, 0.0, 0.0, 0.0, 0.0, 7_200.0])[3], 100.0);
     assert_eq!(rest([1.0, 0.0, 0.0, 39_600.0, 0.0, 0.0, 7_200.0])[4], 2.0);
     assert_eq!(rest([1.0, 0.0, 0.0, 0.0, 50_400.0, 0.0, 7_200.0])[4], 2.0);
-    assert_eq!(rest([1.0, 0.0, 0.0, 39_599.0, 50_399.0, 0.0, 7_200.0])[4], 1.0);
+    assert_eq!(
+        rest([1.0, 0.0, 0.0, 39_599.0, 50_399.0, 0.0, 7_200.0])[4],
+        1.0
+    );
     assert_eq!(rest([1.0, 0.0, 0.0, 37_800.0, 0.0, 0.0, 7_200.0])[4], 1.0);
     assert_eq!(rest([1.0, 0.0, 0.0, 0.0, 48_600.0, 0.0, 7_200.0])[4], 1.0);
-    assert_eq!(rest([1.0, 0.0, 0.0, 37_799.0, 48_599.0, 0.0, 7_200.0])[4], 0.0);
+    assert_eq!(
+        rest([1.0, 0.0, 0.0, 37_799.0, 48_599.0, 0.0, 7_200.0])[4],
+        0.0
+    );
 
     // Meals: the first and last second of a window count, and ten minutes is enough.
-    assert_eq!(windows(&[25_200.0, 25_500.0, 25_800.0], &[0.0; 3]), [0.0, 0.0, 2.0, 25_200.0, 25_800.0]);
-    assert_eq!(windows(&[31_800.0, 32_100.0, 32_400.0, 32_700.0], &[0.0; 4]), [0.0, 0.0, 2.0, 31_800.0, 32_400.0]);
+    assert_eq!(
+        windows(&[25_200.0, 25_500.0, 25_800.0], &[0.0; 3]),
+        [0.0, 0.0, 2.0, 25_200.0, 25_800.0]
+    );
+    assert_eq!(
+        windows(&[31_800.0, 32_100.0, 32_400.0, 32_700.0], &[0.0; 4]),
+        [0.0, 0.0, 2.0, 31_800.0, 32_400.0]
+    );
     assert!(windows(&[25_201.0, 25_500.0, 25_800.0, 25_800.5], &[0.0; 4]).is_empty());
 
     // Spoken lines.
@@ -1626,25 +2268,56 @@ fn edges_of_the_small_rules() {
     }
 
     // Fuel: one known mileage is not enough to blend; the rated range stands in.
-    assert_eq!(fuel_points::range_miles(&[15.0, 1.0, 400.0, nan, nan, nan, nan, 0.0, 0.0]), 400.0);
-    assert_eq!(fuel_points::range_miles(&[15.0, 1.0, 400.0, 30.0, nan, nan, nan, 0.0, 0.0]), 400.0);
-    assert_eq!(fuel_points::range_miles(&[15.0, 1.0, 400.0, nan, 20.0, nan, nan, 0.0, 0.0]), 400.0);
-    assert_eq!(fuel_points::range_miles(&[nan, 1.0, 400.0, 30.0, 20.0, nan, nan, 0.0, 0.0]), 400.0);
+    assert_eq!(
+        fuel_points::range_miles(&[15.0, 1.0, 400.0, nan, nan, nan, nan, 0.0, 0.0]),
+        400.0
+    );
+    assert_eq!(
+        fuel_points::range_miles(&[15.0, 1.0, 400.0, 30.0, nan, nan, nan, 0.0, 0.0]),
+        400.0
+    );
+    assert_eq!(
+        fuel_points::range_miles(&[15.0, 1.0, 400.0, nan, 20.0, nan, nan, 0.0, 0.0]),
+        400.0
+    );
+    assert_eq!(
+        fuel_points::range_miles(&[nan, 1.0, 400.0, 30.0, 20.0, nan, nan, 0.0, 0.0]),
+        400.0
+    );
     // A stop at the very start or the very end of the trip is no stop.
-    assert_eq!(fuel_points::points(100.0, 50.0, 400.0, 120.0, &[100.0]), [1.0, 30.0, 1.0, 80.0, 1.0, 0.0]);
-    assert_eq!(fuel_points::points(100.0, 0.0, 400.0, 50.0, &[0.0]), [1.0, 50.0, 1.0, 10.0, 1.0, 0.0]);
+    assert_eq!(
+        fuel_points::points(100.0, 50.0, 400.0, 120.0, &[100.0]),
+        [1.0, 30.0, 1.0, 80.0, 1.0, 0.0]
+    );
+    assert_eq!(
+        fuel_points::points(100.0, 0.0, 400.0, 50.0, &[0.0]),
+        [1.0, 50.0, 1.0, 10.0, 1.0, 0.0]
+    );
     // A stop right on the red line is still reached in time.
-    assert_eq!(fuel_points::points(100.0, 0.0, 400.0, 90.0, &[50.0]), [0.0, 0.0, 0.0]);
-    assert_eq!(fuel_points::points(100.0, 0.0, 400.0, 90.0, &[50.5])[0], 1.0);
+    assert_eq!(
+        fuel_points::points(100.0, 0.0, 400.0, 90.0, &[50.0]),
+        [0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        fuel_points::points(100.0, 0.0, 400.0, 90.0, &[50.5])[0],
+        1.0
+    );
     // A tank that lasts exactly to the end covers the trip.
-    assert_eq!(fuel_points::points(100.0, 0.0, 400.0, 100.0, &[]), [0.0, 0.0, 1.0, 60.0, 1.0, 0.0]);
+    assert_eq!(
+        fuel_points::points(100.0, 0.0, 400.0, 100.0, &[]),
+        [0.0, 0.0, 1.0, 60.0, 1.0, 0.0]
+    );
     // A line that falls right on the end of the trip is not drawn.
     let at_end = fuel_points::points(100.0, 0.0, 400.0, 140.0, &[]);
     assert_eq!((at_end[0], at_end[2], at_end[4]), (0.0, 1.0, 0.0));
 
     // Routes.
     assert!(route_variety::keeps_traffic(&[], &[], 0));
-    assert!(route_variety::keeps_traffic(&[1.0, 1.0 + route_variety::TRAFFIC_ALLOWANCE], &[0.0, 0.0], 1));
+    assert!(route_variety::keeps_traffic(
+        &[1.0, 1.0 + route_variety::TRAFFIC_ALLOWANCE],
+        &[0.0, 0.0],
+        1
+    ));
     assert!(!route_variety::keeps_traffic(&[1.0, 1.31], &[0.0, 0.0], 1));
 }
 
@@ -1662,19 +2335,32 @@ fn seeded_roads_that_run_east_and_turn() {
             cumulative.push(cumulative[i] + meters(40.0, lon_at(i), 40.0, lon_at(i + 1)));
         }
         let m = 1 + seed.pick(20);
-        let cand: Vec<f64> = (0..m).flat_map(|_| [40.0 + seed.range(-0.1, 0.1), seed.range(-90.1, -88.9)]).collect();
+        let cand: Vec<f64> = (0..m)
+            .flat_map(|_| [40.0 + seed.range(-0.1, 0.1), seed.range(-90.1, -88.9)])
+            .collect();
         let out = places_along::corridor(&route, n, &cand, m, 1_000.0);
         assert_eq!(out.len(), 3 * m);
         for row in out.chunks(3) {
             let c = row[0] as usize;
             let (lat, lon) = (cand[2 * c], cand[2 * c + 1]);
             let on = lon.clamp(-90.0, -89.0);
-            let off = ((lat - 40.0) * DEGREE_M).hypot((lon - on) * DEGREE_M * lat.to_radians().cos()) / MILE_M;
-            assert!((row[1] - off).abs() <= 1e-6 * (1.0 + off), "{} {off}", row[1]);
+            let off = ((lat - 40.0) * DEGREE_M)
+                .hypot((lon - on) * DEGREE_M * lat.to_radians().cos())
+                / MILE_M;
+            assert!(
+                (row[1] - off).abs() <= 1e-6 * (1.0 + off),
+                "{} {off}",
+                row[1]
+            );
             let pos = (on + 90.0) * (n - 1) as f64;
             let i = (pos.floor() as usize).min(n - 2);
-            let along = (cumulative[i] + (pos - i as f64) * (cumulative[i + 1] - cumulative[i])) / MILE_M;
-            assert!((row[2] - along).abs() <= 1e-6 * (1.0 + along), "{} {along}", row[2]);
+            let along =
+                (cumulative[i] + (pos - i as f64) * (cumulative[i + 1] - cumulative[i])) / MILE_M;
+            assert!(
+                (row[2] - along).abs() <= 1e-6 * (1.0 + along),
+                "{} {along}",
+                row[2]
+            );
         }
 
         // A road north, then east: a point on the second part.
@@ -1683,7 +2369,10 @@ fn seeded_roads_that_run_east_and_turn() {
         let f = seed.range(0.05, 0.95);
         let turn = [a.0, a.1, b.0, b.1, c.0, c.1];
         let at = route_variety::point_at_mile(&turn, 3, (s1 + f * s2) / MILE_M);
-        assert!(at[0] == 40.5 && (at[1] - (-90.0 + 0.5 * f)).abs() < 1e-9, "{at:?}");
+        assert!(
+            at[0] == 40.5 && (at[1] - (-90.0 + 0.5 * f)).abs() < 1e-9,
+            "{at:?}"
+        );
         assert!((89.0..90.01).contains(&at[2]), "{at:?}");
     }
     let road = [40.0, -90.0, 41.0, -90.0];
@@ -1698,15 +2387,24 @@ fn seeded_roads_that_run_east_and_turn() {
     assert_eq!((before.len(), before[2]), (3, 0.0));
     let start = route_variety::point_at_mile(&twice, 3, 0.0);
     assert_eq!((start[0], start[1]), (40.0, -90.0));
-    assert_eq!(route_variety::point_at_mile(&road, 2, 0.0)[..2], [40.0, -90.0]);
+    assert_eq!(
+        route_variety::point_at_mile(&road, 2, 0.0)[..2],
+        [40.0, -90.0]
+    );
 
     // The first way around goes to the right of travel on an even seed, left on an odd one.
     let right = route_variety::via(40.0, -90.0, 41.0, -90.0, 0, 0);
-    assert!(right[1] > -90.0 && (right[0] - 40.5).abs() < 1e-6, "{right:?}");
+    assert!(
+        right[1] > -90.0 && (right[0] - 40.5).abs() < 1e-6,
+        "{right:?}"
+    );
     assert!(route_variety::via(40.0, -90.0, 41.0, -90.0, 0, 1)[1] < -90.0);
     assert!(route_variety::via(40.0, -90.0, 41.0, -90.0, 1, 0)[1] < -90.0);
     let south = route_variety::via(40.0, -90.0, 40.0, -89.0, 0, 0);
-    assert!(south[0] < 40.0 && (south[1] + 89.5).abs() < 0.01, "{south:?}");
+    assert!(
+        south[0] < 40.0 && (south[1] + 89.5).abs() < 0.01,
+        "{south:?}"
+    );
     assert!(route_variety::via(40.0, -90.0, 40.0, -89.0, 0, 1)[0] > 40.0);
 }
 
@@ -1717,7 +2415,10 @@ fn share_link_text_and_the_longest_link() {
     // Letters, digits and - . _ ~ are written as they are; the rest by code.
     let link = share_link::encode(&plan, &["a-b.c_d~e Z9", "é"], 0);
     assert!(link.contains("n=a-b.c_d~e%20Z9;%C3%A9"), "{link}");
-    assert!(link.contains("&s=1.00000,2.00000&e=3.00000,4.00000"), "{link}");
+    assert!(
+        link.contains("&s=1.00000,2.00000&e=3.00000,4.00000"),
+        "{link}"
+    );
     // Half a start is no start.
     for half in [[nan, 2.0], [1.0, nan]] {
         let mut nums = plan;
@@ -1753,7 +2454,11 @@ fn share_link_text_and_the_longest_link() {
     assert_eq!((link.len(), stops_in(&link)), (MAX_LEN, MAX_STOPS));
     lens[slot + 1] += 1;
     let over = make(&lens);
-    assert!(over.len() <= MAX_LEN && stops_in(&over) < MAX_STOPS, "{}", over.len());
+    assert!(
+        over.len() <= MAX_LEN && stops_in(&over) < MAX_STOPS,
+        "{}",
+        over.len()
+    );
 }
 
 /// Whether a point is inside a polygon, by the angles its corners turn through.
@@ -1774,7 +2479,11 @@ fn to_nearest_edge(ring: &[(f64, f64)], x: f64, y: f64) -> f64 {
         let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len2 = dx * dx + dy * dy;
-        let t = if len2 > 0.0 { (((x - a.0) * dx + (y - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let t = if len2 > 0.0 {
+            (((x - a.0) * dx + (y - a.1) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         best = best.min((a.0 + t * dx - x).hypot(a.1 + t * dy - y));
     }
     best
@@ -1793,22 +2502,38 @@ fn seeded_time_zone_shapes_and_edges() {
         let corners = 3 + seed.pick(6);
         let ring: Vec<(f64, f64)> = (0..corners)
             .map(|k| {
-                let angle = std::f64::consts::TAU * (k as f64 + seed.range(0.0, 0.8)) / corners as f64;
+                let angle =
+                    std::f64::consts::TAU * (k as f64 + seed.range(0.0, 0.8)) / corners as f64;
                 let reach = seed.range(0.5, 3.0);
-                (round4(cx + reach * angle.cos()), round4(cy + reach * angle.sin()))
+                (
+                    round4(cx + reach * angle.cos()),
+                    round4(cy + reach * angle.sin()),
+                )
             })
             .collect();
-        let bytes = time_zones::pack(&[Zone { minutes: -300, rings: vec![ring.clone()] }]).expect("packs");
+        let bytes = time_zones::pack(&[Zone {
+            minutes: -300,
+            rings: vec![ring.clone()],
+        }])
+        .expect("packs");
         let table = Table::open(&bytes).expect("opens");
         for _ in 0..60 {
             let x = round4(cx + seed.range(-3.5, 3.5));
             // Half the points sit level with a corner, where a careless count goes wrong.
-            let y = if seed.flip() { ring[seed.pick(corners)].1 } else { round4(cy + seed.range(-3.5, 3.5)) };
+            let y = if seed.flip() {
+                ring[seed.pick(corners)].1
+            } else {
+                round4(cy + seed.range(-3.5, 3.5))
+            };
             if to_nearest_edge(&ring, x, y) < 0.001 {
                 continue;
             }
             let inside = inside_by_angles(&ring, x, y);
-            assert_eq!(table.standard_minutes(y, x), inside.then_some(-300), "{x} {y} in {ring:?}");
+            assert_eq!(
+                table.standard_minutes(y, x),
+                inside.then_some(-300),
+                "{x} {y} in {ring:?}"
+            );
             if inside {
                 inside_seen += 1;
             } else {
@@ -1816,23 +2541,51 @@ fn seeded_time_zone_shapes_and_edges() {
             }
         }
     }
-    assert!(inside_seen > 2_000 && outside_seen > 2_000, "{inside_seen} {outside_seen}");
+    assert!(
+        inside_seen > 2_000 && outside_seen > 2_000,
+        "{inside_seen} {outside_seen}"
+    );
 
     // The table's bytes: name, version, count, then the zone in whole degrees times 10,000.
-    let one = time_zones::pack(&[Zone { minutes: -300, rings: vec![vec![(-100.0, 30.0), (-90.0, 30.0), (-95.0, 40.0)]] }]).expect("a triangle packs");
+    let one = time_zones::pack(&[Zone {
+        minutes: -300,
+        rings: vec![vec![(-100.0, 30.0), (-90.0, 30.0), (-95.0, 40.0)]],
+    }])
+    .expect("a triangle packs");
     let word = |at: usize| i32::from_le_bytes(one[at..at + 4].try_into().expect("four bytes"));
     assert_eq!(&one[..4], b"FTZN");
     assert_eq!((word(4), word(8)), (1, 1));
-    assert_eq!((i16::from_le_bytes([one[16], one[17]]), u16::from_le_bytes([one[18], one[19]])), (-300, 1));
-    assert_eq!([word(20), word(24), word(28), word(32)], [-1_000_000, 300_000, -900_000, 400_000]);
+    assert_eq!(
+        (
+            i16::from_le_bytes([one[16], one[17]]),
+            u16::from_le_bytes([one[18], one[19]])
+        ),
+        (-300, 1)
+    );
+    assert_eq!(
+        [word(20), word(24), word(28), word(32)],
+        [-1_000_000, 300_000, -900_000, 400_000]
+    );
     assert_eq!([word(36), word(40), word(44)], [3, -1_000_000, 300_000]);
     assert_eq!(one.len(), 16 + 20 + 4 + 24);
     // A coordinate too big to store is refused.
-    assert!(time_zones::pack(&[Zone { minutes: 0, rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (300_000.0, 0.0)]] }]).is_err());
-    assert!(time_zones::pack(&[Zone { minutes: 0, rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (f64::INFINITY, 0.0)]] }]).is_err());
+    assert!(time_zones::pack(&[Zone {
+        minutes: 0,
+        rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (300_000.0, 0.0)]]
+    }])
+    .is_err());
+    assert!(time_zones::pack(&[Zone {
+        minutes: 0,
+        rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (f64::INFINITY, 0.0)]]
+    }])
+    .is_err());
 
     // The west and south edges of a zone belong to it; the east and north edges do not.
-    let square = time_zones::pack(&[Zone { minutes: -360, rings: vec![rect(-100.0, 30.0, -90.0, 40.0)] }]).expect("packs");
+    let square = time_zones::pack(&[Zone {
+        minutes: -360,
+        rings: vec![rect(-100.0, 30.0, -90.0, 40.0)],
+    }])
+    .expect("packs");
     let table = Table::open(&square).expect("opens");
     assert_eq!(table.standard_minutes(35.0, -100.0), Some(-360));
     assert_eq!(table.standard_minutes(30.0, -95.0), Some(-360));
@@ -1840,7 +2593,13 @@ fn seeded_time_zone_shapes_and_edges() {
     assert_eq!(table.standard_minutes(40.0, -95.0), None);
 
     // The covered box includes its own edges.
-    let all = |minutes: i16| time_zones::pack(&[Zone { minutes, rings: vec![rect(-179.0, 0.0, -30.0, 89.0)] }]).expect("packs");
+    let all = |minutes: i16| {
+        time_zones::pack(&[Zone {
+            minutes,
+            rings: vec![rect(-179.0, 0.0, -30.0, 89.0)],
+        }])
+        .expect("packs")
+    };
     let wide = all(-360);
     let table = Table::open(&wide).expect("opens");
     for (lat, lon, held) in [
@@ -1853,7 +2612,11 @@ fn seeded_time_zone_shapes_and_edges() {
         (40.0, -50.0, true),
         (40.0, -49.99, false),
     ] {
-        assert_eq!(table.standard_minutes(lat, lon).is_some(), held, "{lat} {lon}");
+        assert_eq!(
+            table.standard_minutes(lat, lon).is_some(),
+            held,
+            "{lat} {lon}"
+        );
     }
 
     // Who keeps daylight time, in July.
@@ -1898,9 +2661,19 @@ fn seeded_time_zone_shapes_and_edges() {
     }
     // Zones east of the Atlantic zone keep standard time.
     let east = all(-150);
-    assert_eq!(Table::open(&east).expect("opens").offset_s(40.0, -90.0, july), Some(-9_000.0));
+    assert_eq!(
+        Table::open(&east)
+            .expect("opens")
+            .offset_s(40.0, -90.0, july),
+        Some(-9_000.0)
+    );
     let nearly = all(-151);
-    assert_eq!(Table::open(&nearly).expect("opens").offset_s(40.0, -90.0, july), Some(-9_060.0 + 3_600.0));
+    assert_eq!(
+        Table::open(&nearly)
+            .expect("opens")
+            .offset_s(40.0, -90.0, july),
+        Some(-9_060.0 + 3_600.0)
+    );
     // A moment that is no number is standard time.
     assert_eq!(table.offset_s(41.9, -87.7, f64::NAN), Some(-21_600.0));
     assert_eq!(table.offset_s(41.9, -87.7, f64::INFINITY), Some(-21_600.0));
@@ -1927,7 +2700,13 @@ fn seeded_time_zone_shapes_and_edges() {
         // 2:00 standard on the second Sunday of March; 1:00 standard on the first Sunday of November.
         let start = (sunday_from(march1) + 7) as f64 * 86_400.0 + 7_200.0 + 21_600.0;
         let end = sunday_from(november1) as f64 * 86_400.0 + 3_600.0 + 21_600.0;
-        let want = |utc: f64| if utc >= start && utc < end { -18_000.0 } else { -21_600.0 };
+        let want = |utc: f64| {
+            if utc >= start && utc < end {
+                -18_000.0
+            } else {
+                -21_600.0
+            }
+        };
         assert_eq!(chicago(start - 1.0), -21_600.0, "{year}");
         assert_eq!(chicago(start), -18_000.0, "{year}");
         assert_eq!(chicago(end - 1.0), -18_000.0, "{year}");
@@ -1977,10 +2756,22 @@ tucson T UW1 S AA2 N # place
     let table = pronounce::pack(list).expect("packs");
     let open = pronounce::Table::open(&table).expect("opens");
     let before_mark = |word: &str| {
-        let ipa = open.find(word).and_then(|hit| hit.ipa()).expect("in the table");
+        let ipa = open
+            .find(word)
+            .and_then(|hit| hit.ipa())
+            .expect("in the table");
         ipa.chars().take_while(|c| *c != 'ˈ').count()
     };
-    for (word, sounds_before) in [("aplay", 1), ("aptay", 2), ("astay", 1), ("asday", 2), ("astray", 1), ("asdray", 2), ("antray", 2), ("paris", 0)] {
+    for (word, sounds_before) in [
+        ("aplay", 1),
+        ("aptay", 2),
+        ("astay", 1),
+        ("asday", 2),
+        ("astray", 1),
+        ("asdray", 2),
+        ("antray", 2),
+        ("paris", 0),
+    ] {
         assert_eq!(before_mark(word), sounds_before, "{word}");
     }
 
@@ -1995,10 +2786,14 @@ tucson T UW1 S AA2 N # place
     }
     // A table with no words is still a table.
     let empty = pronounce::pack(";;; nothing here\n").expect("packs");
-    assert_eq!((empty.len(), pronounce::check(&empty)), (pronounce::HEADER_LEN, 1));
+    assert_eq!(
+        (empty.len(), pronounce::check(&empty)),
+        (pronounce::HEADER_LEN, 1)
+    );
     assert!(pronounce::Table::open(&empty).is_some_and(|t| t.find("a").is_none()));
     // The longest word and the longest run of sounds that fit.
-    let long = |letters: usize, sounds: usize| format!("{}{}", "w".repeat(letters), " AH0".repeat(sounds));
+    let long =
+        |letters: usize, sounds: usize| format!("{}{}", "w".repeat(letters), " AH0".repeat(sounds));
     assert!(pronounce::pack(&long(255, 1)).is_ok());
     assert!(pronounce::pack(&long(256, 1)).is_err());
     assert!(pronounce::pack(&long(3, 255)).is_ok());
@@ -2016,7 +2811,10 @@ tucson T UW1 S AA2 N # place
     // Two letters can be a name; one letter never is.
     let good = "ˈmædəsən";
     let bo = said("Ask Bo now", &[&format!("bo\t{good}")]);
-    assert_eq!((bo.len(), bo[0].start, bo[0].len, bo[0].from_hand), (1, 4, 2, true));
+    assert_eq!(
+        (bo.len(), bo[0].start, bo[0].len, bo[0].from_hand),
+        (1, 4, 2, true)
+    );
     assert!(said("Take X now", &[&format!("x\t{good}")]).is_empty());
     // Only the first 4,096 bytes of a line are read.
     let filler = "the ".repeat(1_100);
@@ -2030,11 +2828,17 @@ fn edges_of_the_road_measures() {
     // A road whose first point is given twice still measures to it.
     let leg = Leg::new(vec![(40.0, -90.0), (40.0, -90.0), (40.01, -90.0)], &[3]).expect("a leg");
     let off = leg.off_road_meters(0, (40.0, -90.001)).expect("a distance");
-    assert!((off - 0.001 * DEGREE_M * 40.0_f64.to_radians().cos()).abs() < 0.5, "{off}");
+    assert!(
+        (off - 0.001 * DEGREE_M * 40.0_f64.to_radians().cos()).abs() < 0.5,
+        "{off}"
+    );
     // At the start, the whole road is still ahead.
     let at_start = leg.progress(0, 0).expect("progress");
     let total = *leg.cumulative().last().expect("a length");
-    assert!(total > 1_000.0 && at_start.remaining == total && at_start.to_maneuver == total, "{at_start:?}");
+    assert!(
+        total > 1_000.0 && at_start.remaining == total && at_start.to_maneuver == total,
+        "{at_start:?}"
+    );
     let at_end = leg.progress(2, 0).expect("progress");
     assert_eq!((at_end.remaining, at_end.to_maneuver), (0.0, 0.0));
 
@@ -2055,12 +2859,436 @@ fn edges_of_the_road_measures() {
 
     // The largest number a table can hold is one too many.
     use time_zones::Zone;
-    assert!(time_zones::pack(&[Zone { minutes: 0, rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (214_748.3647, 0.0)]] }]).is_err());
+    assert!(time_zones::pack(&[Zone {
+        minutes: 0,
+        rings: vec![vec![(0.0, 0.0), (1.0, 1.0), (214_748.364_7, 0.0)]]
+    }])
+    .is_err());
 }
 
 #[test]
 fn a_road_of_one_spot_still_measures() {
     let spot = Leg::new(vec![(40.0, -90.0), (40.0, -90.0)], &[2]).expect("a leg");
-    let off = spot.off_road_meters(0, (40.001, -90.0)).expect("a distance");
+    let off = spot
+        .off_road_meters(0, (40.001, -90.0))
+        .expect("a distance");
     assert!((off - 0.001 * DEGREE_M).abs() < 0.5, "{off}");
+}
+
+// ---------------------------------------------------------------------------
+// The tutorial's words and arrow (H1).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn seeded_tutorial_words_and_arrows() {
+    use flows_core::tutorial::{self, ABOVE, AIR, ARROW, BELOW, LEFT, MARGIN, RIGHT};
+    let mut seed = Seed(0x7075_7469);
+    let (mut below, mut above, mut beside, mut tight) = (0, 0, 0, 0);
+    for _ in 0..4_000 {
+        let stage = [seed.range(320.0, 1_500.0), seed.range(300.0, 900.0)];
+        let w = seed.range(20.0, stage[0] * 0.9);
+        let h = seed.range(20.0, stage[1] * 0.9);
+        let target = [
+            seed.range(0.0, stage[0] - w),
+            seed.range(0.0, stage[1] - h),
+            w,
+            h,
+        ];
+        let words = [seed.range(120.0, 300.0), seed.range(50.0, 160.0)];
+        let out = tutorial::place(stage, target, words);
+        assert_eq!(out.len(), 7, "{stage:?} {target:?} {words:?}");
+        let (x, y, tail, head, side) = (out[0], out[1], [out[2], out[3]], [out[4], out[5]], out[6]);
+        // The words stay inside the picture.
+        assert!(
+            x >= MARGIN - 1e-9 && x + words[0] <= stage[0] - MARGIN + 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            y >= MARGIN - 1e-9 && y + words[1] <= stage[1] - MARGIN + 1e-9,
+            "{out:?}"
+        );
+        // The arrow starts on the words and ends just off the box.
+        assert!(
+            tail[0] >= x - 1e-9 && tail[0] <= x + words[0] + 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            tail[1] >= y - 1e-9 && tail[1] <= y + words[1] + 1e-9,
+            "{out:?}"
+        );
+        let (right, bottom) = (target[0] + w, target[1] + h);
+        let fits_tall = words[1] + ARROW + AIR + MARGIN;
+        let fits_wide = words[0] + ARROW + AIR + MARGIN;
+        let rooms = [stage[1] - bottom, target[1], stage[0] - right, target[0]];
+        let apart = |gap: f64| assert!(gap >= ARROW - 1e-9, "arrow too short: {gap} {out:?}");
+        if side == BELOW {
+            assert_eq!(head[1], bottom + AIR);
+            assert!(rooms[0] >= rooms[1]);
+            if rooms[0] >= fits_tall {
+                apart(y - head[1]);
+                below += 1;
+            } else {
+                tight += 1;
+            }
+        } else if side == ABOVE {
+            assert_eq!(head[1], target[1] - AIR);
+            assert!(rooms[1] > rooms[0]);
+            if rooms[1] >= fits_tall {
+                apart(head[1] - (y + words[1]));
+                above += 1;
+            } else {
+                tight += 1;
+            }
+        } else {
+            // Beside only when neither above nor below holds the words.
+            assert!(rooms[0].max(rooms[1]) < fits_tall, "{out:?}");
+            assert!(rooms[2].max(rooms[3]) >= fits_wide, "{out:?}");
+            if side == RIGHT {
+                assert!(rooms[2] >= rooms[3]);
+                assert_eq!(head[0], right + AIR);
+                apart(x - head[0]);
+            } else {
+                assert_eq!(side, LEFT);
+                assert_eq!(head[0], target[0] - AIR);
+                apart(head[0] - (x + words[0]));
+            }
+            beside += 1;
+        }
+        // A tight step (no side holds the words) never goes beside when
+        // beside does not fit either.
+        if rooms[0].max(rooms[1]) < fits_tall && rooms[2].max(rooms[3]) < fits_wide {
+            assert!(side == BELOW || side == ABOVE, "{out:?}");
+        }
+    }
+    assert!(
+        below > 200 && above > 200 && beside > 20 && tight > 20,
+        "{below} {above} {beside} {tight}"
+    );
+
+    // Sizes that cannot be used answer nothing, never a guess.
+    for bad in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+        assert!(tutorial::place([bad, 400.0], [10.0, 10.0, 40.0, 40.0], [100.0, 60.0]).is_empty());
+        assert!(tutorial::place([400.0, 400.0], [10.0, 10.0, bad, 40.0], [100.0, 60.0]).is_empty());
+        assert!(tutorial::place([400.0, 400.0], [10.0, 10.0, 40.0, 40.0], [100.0, bad]).is_empty());
+    }
+
+    // The table: good rows kept in order, bad rows left out.
+    let table = "set\tpicture\tx\ty\tw\th\ttitle\twords\n\
+        phone\ttut_a\t0.1\t0.2\t0.3\t0.1\tSearch\tType where you want to go.\n\
+        wide\ttut_b\t0.5\t0.5\t0.2\t0.2\tRoutes\tPick a road.\n\
+        phone\ttut_c\t0.9\t0.2\t0.3\t0.1\tOff the edge\tLeft out.\n\
+        phone\t\t0.1\t0.2\t0.3\t0.1\tNo picture\tLeft out.\n\
+        phone\ttut_d\tx\t0.2\t0.3\t0.1\tBad number\tLeft out.\n\
+        phone\ttut_e\t0.1\t0.2\t0\t0.1\tNo width\tLeft out.\n\
+        phone\ttut_f\t0.1\t0.2\t0.3\t0.1\t\tNo title, left out.\n\
+        phone\ttut_g\t0\t0\t1\t1\tWhole screen\tKept.\n";
+    let steps = tutorial::parse(table);
+    assert_eq!(
+        steps.iter().map(|s| s.picture.as_str()).collect::<Vec<_>>(),
+        ["tut_a", "tut_b", "tut_g"]
+    );
+    assert_eq!(steps.iter().map(|s| s.line).collect::<Vec<_>>(), [1, 2, 8]);
+    assert_eq!(tutorial::rows_of(&steps, "phone"), [0, 2]);
+    assert_eq!(tutorial::rows_of(&steps, "wide"), [1]);
+    assert!(tutorial::rows_of(&steps, "watch").is_empty());
+    assert_eq!(steps[0].boxed, [0.1, 0.2, 0.3, 0.1]);
+    assert!(tutorial::parse("").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Wind and a tall vehicle (owner, 2026-11-15): gusts count beside the steady
+// wind, and a wind nobody measured is never called calm.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn seeded_winds_weigh_the_gust_and_the_steady_wind() {
+    use flows_core::wind_stability::{
+        wind_level, GUST_DANGER_MPH, GUST_HARD_MPH, LEVEL_CALM, LEVEL_DANGER, LEVEL_HARD,
+    };
+    // The steady cuts are the forecast scorer's own (28 and 45 mph).
+    let by_hand = |steady: Option<f64>, gust: Option<f64>| -> Option<f64> {
+        if steady.is_none() && gust.is_none() {
+            return None;
+        }
+        let s = steady.map_or(0.0, |v| {
+            if v >= 45.0 {
+                2.0
+            } else if v >= 28.0 {
+                1.0
+            } else {
+                0.0
+            }
+        });
+        let g = gust.map_or(0.0, |v| {
+            if v >= 58.0 {
+                2.0
+            } else if v >= 46.0 {
+                1.0
+            } else {
+                0.0
+            }
+        });
+        Some(if s > g { s } else { g })
+    };
+    let mut seed = Seed(0x57A8_1E00_0000_2026);
+    let (mut calm, mut hard, mut danger, mut unknown) = (0, 0, 0, 0);
+    for _ in 0..4_000 {
+        let steady = (!seed.next().is_multiple_of(4)).then(|| seed.range(0.0, 70.0));
+        let gust = (!seed.next().is_multiple_of(4)).then(|| seed.range(0.0, 90.0));
+        let got = wind_level(steady, gust);
+        assert_eq!(got, by_hand(steady, gust), "{steady:?} {gust:?}");
+        match got {
+            None => unknown += 1,
+            Some(v) if v == LEVEL_CALM => calm += 1,
+            Some(v) if v == LEVEL_HARD => hard += 1,
+            Some(v) => {
+                assert_eq!(v, LEVEL_DANGER);
+                danger += 1;
+            }
+        }
+        // More wind never reads calmer.
+        if let (Some(s), Some(g)) = (steady, gust) {
+            let more = wind_level(
+                Some(s + seed.range(0.0, 20.0)),
+                Some(g + seed.range(0.0, 20.0)),
+            );
+            assert!(more >= got);
+        }
+    }
+    assert!(
+        calm > 200 && hard > 200 && danger > 200 && unknown > 100,
+        "{calm} {hard} {danger} {unknown}"
+    );
+
+    // The edges, to the mile per hour.
+    assert_eq!(wind_level(Some(27.9), None), Some(LEVEL_CALM));
+    assert_eq!(wind_level(Some(28.0), None), Some(LEVEL_HARD));
+    assert_eq!(wind_level(Some(45.0), None), Some(LEVEL_DANGER));
+    assert_eq!(
+        wind_level(None, Some(GUST_HARD_MPH - 0.1)),
+        Some(LEVEL_CALM)
+    );
+    assert_eq!(wind_level(None, Some(GUST_HARD_MPH)), Some(LEVEL_HARD));
+    assert_eq!(wind_level(None, Some(GUST_DANGER_MPH)), Some(LEVEL_DANGER));
+    // A light steady wind does not hide a hard gust, nor the other way round.
+    assert_eq!(wind_level(Some(10.0), Some(50.0)), Some(LEVEL_HARD));
+    assert_eq!(wind_level(Some(30.0), Some(31.0)), Some(LEVEL_HARD));
+    // Not a number says nothing; with nothing left the answer is "not known".
+    assert_eq!(wind_level(Some(f64::NAN), Some(f64::INFINITY)), None);
+    assert_eq!(wind_level(Some(f64::NAN), Some(60.0)), Some(LEVEL_DANGER));
+    assert_eq!(wind_level(None, None), None);
+}
+
+// ---------------------------------------------------------------------------
+// Loading a list ahead (owner, 2026-11-15): only a real habit starts it.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn seeded_preload_picks_need_a_real_habit() {
+    use flows_core::preload::{preload_pick, share_low_end, PRELOAD_CONFIDENCE, PRELOAD_MIN_PICKS};
+    let mut seed = Seed(0x0FEE_D000_2026_1115);
+    let (mut some, mut none) = (0, 0);
+    for _ in 0..4_000 {
+        let n = 1 + (seed.next() % 9) as usize;
+        let lean = seed.next().is_multiple_of(3);
+        let counts: Vec<f64> = (0..n)
+            .map(|i| {
+                if lean && i == 0 {
+                    seed.range(0.0, 40.0).floor()
+                } else {
+                    seed.range(0.0, 6.0).floor()
+                }
+            })
+            .collect();
+        let total: f64 = counts.iter().sum();
+        match preload_pick(&counts) {
+            Some(i) => {
+                some += 1;
+                // The pick is the most-picked button, with enough picks behind it.
+                assert!(counts.iter().all(|c| *c <= counts[i]));
+                assert!(total >= PRELOAD_MIN_PICKS);
+                assert!(share_low_end(counts[i], total) >= PRELOAD_CONFIDENCE);
+                // The low end never claims more than the plain share.
+                assert!(share_low_end(counts[i], total) <= counts[i] / total);
+                // One more pick of the same button never loses the pick.
+                let mut more = counts.clone();
+                more[i] += 1.0;
+                assert_eq!(preload_pick(&more), Some(i));
+            }
+            None => {
+                none += 1;
+                let top = counts.iter().cloned().fold(0.0, f64::max);
+                assert!(
+                    total < PRELOAD_MIN_PICKS || share_low_end(top, total) < PRELOAD_CONFIDENCE
+                );
+            }
+        }
+    }
+    assert!(some > 200 && none > 200, "{some} {none}");
+
+    // The edges by hand.
+    assert_eq!(preload_pick(&[3.0, 0.0]), None); // too few picks
+    assert_eq!(preload_pick(&[4.0, 0.0]), Some(0)); // four of four
+    assert_eq!(preload_pick(&[4.0, 1.0]), None); // four of five
+    assert_eq!(preload_pick(&[1.0, 5.0]), Some(1)); // five of six
+    assert_eq!(preload_pick(&[10.0, 10.0]), None); // no favourite
+    assert_eq!(preload_pick(&[]), None);
+    assert_eq!(preload_pick(&[9.0, f64::NAN]), None);
+    assert_eq!(preload_pick(&[9.0, -1.0]), None);
+    assert_eq!(share_low_end(5.0, 0.0), 0.0);
+    assert_eq!(share_low_end(6.0, 5.0), 0.0);
+    assert!((share_low_end(4.0, 4.0) - 0.8).abs() < 1e-12);
+}
+
+// ---------------------------------------------------------------------------
+// Map boxes already looked at (owner, 2026-11-15: Add took over a minute)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn seeded_held_boxes_cover_only_what_they_really_hold() {
+    use flows_core::box_cover::boxes_cover;
+    let mut seed = Seed(0x0B0C_5000_2026_1115);
+    for _ in 0..2_000 {
+        let s = seed.range(-60.0, 60.0);
+        let w = seed.range(-170.0, 170.0);
+        let n = s + seed.range(0.05, 2.0);
+        let e = w + seed.range(0.05, 2.0);
+        let need = [s, w, n, e];
+        // Tiles that together hold the needed box, each a little wider than
+        // its share so the tiles overlap.
+        let rows = 1 + (seed.next() % 4) as usize;
+        let cols = 1 + (seed.next() % 4) as usize;
+        let (dh, dw) = ((n - s) / rows as f64, (e - w) / cols as f64);
+        let mut tiles: Vec<[f64; 4]> = Vec::new();
+        for r in 0..rows {
+            for c in 0..cols {
+                let pad = seed.range(0.0, 0.01);
+                tiles.push([
+                    s + dh * r as f64 - pad,
+                    w + dw * c as f64 - pad,
+                    s + dh * (r + 1) as f64 + pad,
+                    w + dw * (c + 1) as f64 + pad,
+                ]);
+            }
+        }
+        // The last tile reaches the far edges whatever the rounding did.
+        let last = tiles.len() - 1;
+        tiles[last][2] = tiles[last][2].max(n);
+        tiles[last][3] = tiles[last][3].max(e);
+        for t in tiles.iter_mut() {
+            if (t[2] - n).abs() < 0.02 {
+                t[2] = t[2].max(n);
+            }
+            if (t[3] - e).abs() < 0.02 {
+                t[3] = t[3].max(e);
+            }
+        }
+        let flat: Vec<f64> = tiles.iter().flatten().copied().collect();
+        assert!(boxes_cover(&need, &flat), "tiles hold the box");
+
+        // A point inside the box is inside some tile (the claim, sampled).
+        let (plat, plon) = (seed.range(s, n), seed.range(w, e));
+        assert!(tiles
+            .iter()
+            .any(|t| plat >= t[0] && plat <= t[2] && plon >= t[1] && plon <= t[3]));
+
+        // One tile taken away leaves a hole (its middle is in no other tile
+        // when the pad is small against the tile).
+        if dh > 0.05 && dw > 0.05 {
+            let gone = (seed.next() as usize) % tiles.len();
+            let rest: Vec<f64> = tiles
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != gone)
+                .flat_map(|(_, t)| t.iter().copied())
+                .collect();
+            assert!(!boxes_cover(&need, &rest), "a missing tile is a hole");
+        }
+
+        // A needed box that reaches past what is held is not covered.
+        let wider = [s, w, n, e + 0.5];
+        assert!(!boxes_cover(&wider, &flat));
+        // Two needed boxes: both must be held.
+        let both: Vec<f64> = need.iter().chain(wider.iter()).copied().collect();
+        assert!(!boxes_cover(&both, &flat));
+    }
+
+    // The edges by hand.
+    assert!(boxes_cover(&[], &[]));
+    assert!(boxes_cover(&[], &[0.0, 0.0, 1.0, 1.0]));
+    assert!(!boxes_cover(&[0.0, 0.0, 1.0, 1.0], &[]));
+    assert!(boxes_cover(&[0.0, 0.0, 1.0, 1.0], &[0.0, 0.0, 1.0, 1.0]));
+    // Two halves that only touch still hold the whole.
+    assert!(boxes_cover(
+        &[0.0, 0.0, 1.0, 1.0],
+        &[0.0, 0.0, 1.0, 0.5, 0.0, 0.5, 1.0, 1.0]
+    ));
+    // A sliver between the halves is a hole.
+    assert!(!boxes_cover(
+        &[0.0, 0.0, 1.0, 1.0],
+        &[0.0, 0.0, 1.0, 0.49, 0.0, 0.5, 1.0, 1.0]
+    ));
+    // What cannot be read is not covered.
+    assert!(!boxes_cover(&[0.0, 0.0, 1.0], &[0.0, 0.0, 1.0, 1.0]));
+    assert!(!boxes_cover(
+        &[0.0, 0.0, f64::NAN, 1.0],
+        &[0.0, 0.0, 1.0, 1.0]
+    ));
+    assert!(!boxes_cover(
+        &[0.0, 0.0, 1.0, 1.0],
+        &[0.0, 0.0, f64::INFINITY, 1.0]
+    ));
+    assert!(!boxes_cover(&[1.0, 0.0, 0.0, 1.0], &[0.0, 0.0, 1.0, 1.0]));
+}
+
+/// "Rest in X mi" (owner, W11): the miles shown are the nearer of the miles
+/// rule and the time left at the trip's own pace; nothing known shows no
+/// miles at all.
+#[test]
+fn seeded_rest_miles_are_the_nearer_of_time_and_miles() {
+    use flows_core::rest_clock::miles_shown;
+    let mut seed = Seed(0x0E57_2026_1115_0001);
+    for _ in 0..4_000 {
+        let secs = seed.range(0.0, 7_200.0);
+        let miles = seed.range(0.0, 100.0);
+        let pace = seed.range(1.5, 44.0);
+        let trip_s = seed.range(600.0, 40_000.0);
+        let trip_m = pace * trip_s;
+        let by_time = secs * (trip_m / trip_s) / 1_609.344;
+
+        // A truck has no miles rule: the time left at the trip's pace.
+        let truck = miles_shown(secs, f64::NAN, trip_m, trip_s);
+        assert!((truck - by_time).abs() < 1e-9, "truck miles come from time");
+
+        // A car shows whichever comes first, never more than either.
+        let car = miles_shown(secs, miles, trip_m, trip_s);
+        assert!((car - by_time.min(miles)).abs() < 1e-9);
+        assert!(car <= miles && car <= by_time + 1e-9);
+
+        // More time left shows more miles; a faster trip never fewer.
+        assert!(miles_shown(secs + 60.0, f64::NAN, trip_m, trip_s) > truck);
+        if pace < 40.0 {
+            assert!(miles_shown(secs, f64::NAN, trip_m * 1.1, trip_s) >= truck);
+        }
+
+        // No trip, or a pace nobody drives: the miles rule alone, or nothing.
+        for (m, s) in [
+            (f64::NAN, trip_s),
+            (trip_m, 0.0),
+            (0.0, trip_s),
+            (trip_s * 60.0, trip_s),
+            (-trip_m, trip_s),
+        ] {
+            assert_eq!(miles_shown(secs, miles, m, s).to_bits(), miles.to_bits());
+            assert!(miles_shown(secs, f64::NAN, m, s).is_nan());
+        }
+        // A broken clock or a broken odometer is left out, not shown.
+        assert!(miles_shown(f64::NAN, f64::NAN, trip_m, trip_s).is_nan());
+        assert!(miles_shown(-1.0, f64::NAN, trip_m, trip_s).is_nan());
+        assert_eq!(
+            miles_shown(f64::INFINITY, miles, trip_m, trip_s).to_bits(),
+            miles.to_bits()
+        );
+        assert!((miles_shown(secs, -5.0, trip_m, trip_s) - by_time).abs() < 1e-9);
+    }
 }

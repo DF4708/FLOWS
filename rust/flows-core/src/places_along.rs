@@ -19,14 +19,24 @@ const METERS_PER_DEGREE: f64 = 111_320.0;
 /// sorted by along (ties by index). Non-finite points are skipped.
 #[must_use]
 pub fn corridor(route: &[f64], n: usize, cand: &[f64], m: usize, max_off_mi: f64) -> Vec<f64> {
-    if n < 2 || route.len() < n.saturating_mul(2) || cand.len() < m.saturating_mul(2) || max_off_mi.is_nan() || max_off_mi < 0.0 {
+    if n < 2
+        || route.len() < n.saturating_mul(2)
+        || cand.len() < m.saturating_mul(2)
+        || max_off_mi.is_nan()
+        || max_off_mi < 0.0
+    {
         return Vec::new();
     }
     let mut cumulative = Vec::with_capacity(n);
     let mut acc = 0.0;
     cumulative.push(0.0);
     for i in 0..n - 1 {
-        acc += geo::meters(route[2 * i], route[2 * i + 1], route[2 * i + 2], route[2 * i + 3]);
+        acc += geo::meters(
+            route[2 * i],
+            route[2 * i + 1],
+            route[2 * i + 2],
+            route[2 * i + 3],
+        );
         cumulative.push(acc);
     }
     let mut found: Vec<(f64, usize, f64)> = Vec::new();
@@ -39,8 +49,14 @@ pub fn corridor(route: &[f64], n: usize, cand: &[f64], m: usize, max_off_mi: f64
         let mut best = f64::INFINITY;
         let mut along = 0.0;
         for i in 0..n - 1 {
-            let (a_lat, a_lon, b_lat, b_lon) = (route[2 * i], route[2 * i + 1], route[2 * i + 2], route[2 * i + 3]);
-            let d = geo::distance_to_segment_meters_scaled(lat, lon, a_lat, a_lon, b_lat, b_lon, scale);
+            let (a_lat, a_lon, b_lat, b_lon) = (
+                route[2 * i],
+                route[2 * i + 1],
+                route[2 * i + 2],
+                route[2 * i + 3],
+            );
+            let d =
+                geo::distance_to_segment_meters_scaled(lat, lon, a_lat, a_lon, b_lat, b_lon, scale);
             if d < best {
                 best = d;
                 let ax = (a_lon - lon) * scale;
@@ -48,7 +64,11 @@ pub fn corridor(route: &[f64], n: usize, cand: &[f64], m: usize, max_off_mi: f64
                 let dx = (b_lon - a_lon) * scale;
                 let dy = (b_lat - a_lat) * METERS_PER_DEGREE;
                 let len2 = dx * dx + dy * dy;
-                let t = if len2 > 0.0 { (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let t = if len2 > 0.0 {
+                    (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 along = cumulative[i] + t * (cumulative[i + 1] - cumulative[i]);
             }
         }

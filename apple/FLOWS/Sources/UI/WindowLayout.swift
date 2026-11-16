@@ -24,7 +24,7 @@ import Foundation
 enum WindowSlot: String, CaseIterable, Hashable, Sendable {
     case banners, popup, iconColumn, leftMenu, settings, vehicleLimits, risk
     case tripPill, infoCard, directions, bottomBar, cards, instruments, rest
-    case checkIn
+    case checkIn, call
 }
 
 /// The four screens the windows are placed for.
@@ -39,7 +39,9 @@ enum WindowClass: String, Hashable, Sendable {
 
     static func of(_ screen: CGSize) -> WindowClass {
         let short = min(screen.width, screen.height)
-        if short < 500 { return .phone }
+        // The small-screen rule (`GoldenScale.small`): text's golden share
+        // of the screen is too small to read, so menus take the screen.
+        if GoldenScale(size: screen).small { return .phone }
         return short < 900 ? .medium : .wide
     }
 }
@@ -72,6 +74,8 @@ struct WindowLayoutInput: Equatable, Sendable {
     /// Mac and iPad: the right-side items in their one fixed order (empty =
     /// the older strip-then-cards layout, which phones and driving keep).
     var column: [ColumnEntry] = []
+    /// The drive bar's drawn width (nil = as wide as the screen allows).
+    var barWidth: CGFloat?
 }
 
 /// One right-side item: its icon key, and the window that replaces the icon
@@ -97,27 +101,45 @@ struct WindowLayoutResult: Equatable, Sendable {
     /// the whole column above the bottom, so a menu that grows is never
     /// clamped to the height it had when it was measured.
     var menuRender: CGRect = .zero
+    /// Driving: how tall the instruments wall may stand. Its frame is only
+    /// as tall as what it shows.
+    var instrumentRoom: CGFloat = 0
 
     func frame(_ slot: WindowSlot) -> CGRect? { frames[slot] }
 }
 
 enum WindowLayout {
+    // Every length below is written in points beside 17 pt body text and
+    // multiplied by `GoldenScale.unit`, so it is one share of the screen on
+    // any screen (owner, 2026-11-15) and the points as written on a phone.
+
     /// Smallest a window may be before it collapses to its icon.
     static let minWindowHeight: CGFloat = 120
     /// The trip pill is a slender strip by design (W4): its floor is its own
     /// small height, not the card floor.
-    static func minHeight(for slot: WindowSlot) -> CGFloat {
-        slot == .tripPill ? 40 : minWindowHeight
+    static func minHeight(for slot: WindowSlot, unit: CGFloat) -> CGFloat {
+        (slot == .tripPill ? 40 : minWindowHeight) * unit
+    }
+    /// The least room a column window takes before it turns into its icon. A
+    /// window whose whole content is shorter than the floor fits as it is: the
+    /// map key with few rows measured under 120 and was sent to its icon with
+    /// the whole column free, where it could never be measured again.
+    static func floorHeight(_ slot: WindowSlot, natural: CGFloat, unit: CGFloat) -> CGFloat {
+        let floor: CGFloat = slot == .vehicleLimits ? 60 * unit : minHeight(for: slot, unit: unit)
+        return natural > 0.5 ? min(floor, natural) : floor
     }
     /// Width of the right wall of driving instruments.
-    static let instrumentWidth: CGFloat = 96
-    static let popupMaxWidth: CGFloat = 480
+    static func instrumentWidth(_ golden: GoldenScale) -> CGFloat { golden.points(96) }
+    /// The least width a banner or pop-up needs for its words.
+    static let popupLeastWidth: CGFloat = 480
+    /// The least width a card needs for its words.
+    static let cardLeastWidth: CGFloat = 340
 
     /// Used when a window has not been measured yet.
     static let defaultHeights: [WindowSlot: CGFloat] = [
         .vehicleLimits: 220, .tripPill: 64, .risk: 180, .infoCard: 220,
         .rest: 64, .cards: 300, .directions: 96, .bottomBar: 120,
-        .checkIn: 96, .leftMenu: 260,
+        .checkIn: 96, .leftMenu: 260, .call: 64,
     ]
 
     /// The shared widths: `g` pad, `I` icon, `c` card, `m` left menu.
@@ -128,23 +150,33 @@ enum WindowLayout {
         var menu: CGFloat
         var cardMax: CGFloat
         var choicesHeight: CGFloat
+        /// `GoldenScale.unit`: what a length written in points is drawn at.
+        var unit: CGFloat
+        /// Width of the driving instruments wall.
+        var instrument: CGFloat
+        /// Widest a banner or pop-up draws.
+        var popupMax: CGFloat
     }
 
     static func metrics(_ screen: CGSize) -> Metrics {
         let golden = GoldenScale(size: screen)
-        let cls = WindowClass.of(screen)
+        let unit = golden.unit
         let card: CGFloat
         let menu: CGFloat
-        if cls == .phone {
+        if golden.small {
+            // A small screen: a menu takes the whole width.
             card = screen.width - 2 * golden.pad
             menu = card
         } else {
-            card = max(golden.sideColumn, 340)
+            // The width's golden share, and never less than its words need.
+            card = max(golden.sideColumn, cardLeastWidth * unit)
             menu = golden.sidePanel
         }
         return Metrics(
             g: golden.pad, icon: golden.iconCircle, card: card, menu: menu,
-            cardMax: golden.cardMax, choicesHeight: golden.choicesPanelHeight)
+            cardMax: golden.cardMax, choicesHeight: golden.choicesPanelHeight,
+            unit: unit, instrument: instrumentWidth(golden),
+            popupMax: max(golden.sidePanel, popupLeastWidth * unit))
     }
 
     // MARK: - Layout
@@ -163,17 +195,21 @@ enum WindowLayout {
         let landscape = basis.width > basis.height
         let phonePortrait = cls == .phone && !landscape
         func height(_ slot: WindowSlot) -> CGFloat {
-            input.contentHeights[slot] ?? defaultHeights[slot] ?? 100
+            input.contentHeights[slot] ?? (defaultHeights[slot] ?? 100) * m.unit
         }
         let isOpen = { (slot: WindowSlot) in input.open.contains(slot) }
 
         // Banners, then the pop-up, share one band at the top.
-        var cursor = bounds.minY
+        // While driving the directions window stands still at the top centre
+        // and nothing is ever placed above it: banners and pop-ups come
+        // under it (owner, 2026-11-15).
+        let driving = input.state == .driving
+        var cursor = bounds.minY + (driving ? height(.directions) + m.g : 0)
         let bandWidth: CGFloat
         if phonePortrait {
             bandWidth = bounds.width
         } else {
-            bandWidth = min(popupMaxWidth, max(bounds.width - 2 * (m.icon + m.g), 0))
+            bandWidth = min(m.popupMax, max(bounds.width - 2 * (m.icon + m.g), 0))
         }
         result.bandWidth = bandWidth
         if input.bannersHeight > 0 {
@@ -192,7 +228,7 @@ enum WindowLayout {
         if input.state == .driving {
             layoutDriving(
                 input: input, metrics: m, bounds: bounds, cls: cls,
-                columnTop: columnTop, height: height, result: &result)
+                columnTop: bounds.minY, bandBottom: columnTop, height: height, result: &result)
         } else {
             layoutPlanning(
                 input: input, metrics: m, bounds: bounds, cls: cls,
@@ -206,6 +242,13 @@ enum WindowLayout {
             result.frames[.settings] = settingsFrame(
                 input: input, metrics: m, bounds: bounds, safe: safe, cls: cls,
                 columnTop: columnTop, result: result)
+        }
+        // While driving, Settings takes the right wall: the gauge under it
+        // waits (as it does on the phone) so the two never lie over each other.
+        if input.state == .driving, let settings = result.frames[.settings],
+            let gauge = result.frames[.instruments], settings.intersects(gauge)
+        {
+            result.frames[.instruments] = nil
         }
         // Every frame stays inside the screen minus the padding.
         for (slot, rect) in result.frames {
@@ -249,12 +292,15 @@ enum WindowLayout {
     /// the windows go in a column to the LEFT of them, never over them.
     private static func layoutColumn(
         input: WindowLayoutInput, metrics m: Metrics, bounds: CGRect, leftUsed: CGFloat,
-        infoOnLeft: Bool, isOpen: (WindowSlot) -> Bool, height: (WindowSlot) -> CGFloat,
+        infoOnLeft: Bool, placed done: Set<WindowSlot> = [], bottom: CGFloat? = nil,
+        isOpen: (WindowSlot) -> Bool, height: (WindowSlot) -> CGFloat,
         result: inout WindowLayoutResult
     ) {
-        let bottom = bounds.maxY
+        let bottom = bottom ?? bounds.maxY
         let stackWidth = min(m.card, max(bounds.maxX - (bounds.minX + leftUsed), 0))
-        let entries = input.column.filter { !($0.slot == .infoCard && infoOnLeft) }
+        let entries = input.column.filter {
+            !($0.slot == .infoCard && infoOnLeft) && !($0.slot.map(done.contains) ?? false)
+        }
         result.iconFrames = []
         result.entryIcons = [:]
         var y = bounds.minY
@@ -262,7 +308,7 @@ enum WindowLayout {
         var overflow: [String] = []
         var placed: [CGRect] = []
         for (index, entry) in entries.enumerated() {
-            if let slot = entry.slot, isOpen(slot) {
+            if let slot = entry.slot, isOpen(slot), !result.collapsed.contains(slot) {
                 let isSettings = slot == .settings
                 // Room is kept for the icons that follow, so a tall window never
                 // pushes them out (Settings is the owner's full height).
@@ -273,7 +319,7 @@ enum WindowLayout {
                 // fit, the window above it shrinks too.
                 let laterMinimums = entries[(index + 1)...].reduce(CGFloat(0)) { sum, later in
                     guard let s = later.slot, isOpen(s) else { return sum }
-                    return sum + (s == .vehicleLimits ? 60 : minHeight(for: s)) + m.g
+                    return sum + floorHeight(s, natural: height(s), unit: m.unit) + m.g
                 }
                 let reserve = isSettings ? 0 : CGFloat(icons) * (m.icon + m.g) + laterMinimums
                 let width = isSettings ? m.card : stackWidth
@@ -288,10 +334,10 @@ enum WindowLayout {
                 }
                 let room = max(bottom - top - reserve, 0)
                 let h = isSettings ? room : min(height(slot), room)
-                let floor = slot == .vehicleLimits ? 60 : minHeight(for: slot)
+                let floor = floorHeight(slot, natural: height(slot), unit: m.unit)
                 // Half a point of slack: the window above leaves exactly this
                 // minimum, and the sums can land a hair under it.
-                if h >= floor - 0.5, isSettings || slot == .vehicleLimits || stackWidth >= 200 {
+                if h >= floor - 0.5, isSettings || slot == .vehicleLimits || stackWidth >= 200 * m.unit {
                     let rect = CGRect(x: bounds.maxX - width, y: top, width: width, height: h)
                     result.frames[slot] = rect
                     windowLeft = min(windowLeft, rect.minX)
@@ -361,38 +407,101 @@ enum WindowLayout {
         }
 
         let wanted = Set(cards)
+        // Planning (the main screen, as at 3efb08a): the planner hangs from the
+        // bottom centre with the info card directly above it, and the map key
+        // sits in the bottom-left corner. Routes and Trip Options keep the
+        // menu down the left.
+        let planning = input.state == .planning
+        let menuX = planning ? bounds.midX - m.menu / 2 : bounds.minX
         // Left menu (M/W), with the info card above it when there is room.
         var menuTop = columnTop
         var infoOnLeft = false
+        var infoH: CGFloat = 0
         if wanted.contains(.infoCard) {
-            let infoH = height(.infoCard)
-            if menuOpen, avail - infoH - m.g >= 240 {
+            infoH = height(.infoCard)
+            if menuOpen, avail - infoH - m.g >= 240 * m.unit {
                 result.frames[.infoCard] = CGRect(
-                    x: bounds.minX, y: columnTop, width: m.menu, height: infoH)
+                    x: menuX, y: columnTop, width: m.menu, height: infoH)
                 menuTop = columnTop + infoH + m.g
                 infoOnLeft = true
             } else if !menuOpen, infoH <= avail {
                 result.frames[.infoCard] = CGRect(
-                    x: bounds.minX, y: columnTop, width: m.menu, height: infoH)
+                    x: menuX, y: planning ? columnBottom - infoH : columnTop, width: m.menu,
+                    height: infoH)
                 infoOnLeft = true
             }
         }
         if menuOpen {
             let full = max(columnBottom - menuTop, 0)
+            let menuH = min(height(.leftMenu), full)
             // The window is as tall as its content, so the planned box is the
             // drawn box; the render area is the whole column, which nothing
             // else shares on M/W.
-            result.frames[.leftMenu] = CGRect(
-                x: bounds.minX, y: menuTop, width: m.menu, height: min(height(.leftMenu), full))
-            result.menuRender = CGRect(
-                x: bounds.minX, y: menuTop, width: m.menu, height: full)
+            let menuY = planning ? columnBottom - menuH : menuTop
+            result.frames[.leftMenu] = CGRect(x: menuX, y: menuY, width: m.menu, height: menuH)
+            result.menuRender = CGRect(x: menuX, y: menuTop, width: m.menu, height: full)
+            if planning, infoOnLeft {
+                result.frames[.infoCard] = CGRect(
+                    x: menuX, y: menuY - m.g - infoH, width: m.menu, height: infoH)
+            }
+        }
+        // The map key stands in the bottom RIGHT corner whenever it is open,
+        // with the trip bar (start and end) right above it (owner,
+        // 2026-11-15). The icons and the other windows pack from the top and
+        // end above the two. With no room, each shows as its icon.
+        let menuRight = planning ? bounds.midX + m.menu / 2 - bounds.minX : m.menu
+        let used = (menuOpen || infoOnLeft) ? menuRight + m.g : 0
+        var cornerDone: Set<WindowSlot> = []
+        var cornerTop = columnBottom
+        if !input.column.isEmpty, !isOpen(.settings) {
+            let width = min(m.card, max(bounds.maxX - (bounds.minX + used), 0))
+            // Room is kept for every icon of the column and the least height
+            // of each other open window.
+            var reserve: CGFloat = 0
+            for entry in input.column where entry.slot != .risk && entry.slot != .tripPill {
+                if entry.slot == .infoCard, infoOnLeft { continue }
+                if let s = entry.slot, isOpen(s) {
+                    reserve += floorHeight(s, natural: height(s), unit: m.unit) + m.g
+                } else {
+                    reserve += m.icon + m.g
+                }
+            }
+            let pillWanted = wanted.contains(.tripPill)
+            let pillH = pillWanted ? height(.tripPill) : 0
+            var room = max(avail - reserve, 0)
+            if wanted.contains(.risk) {
+                let natural = height(.risk)
+                let floor = floorHeight(.risk, natural: natural, unit: m.unit)
+                // The trip bar keeps its place above the key when both fit.
+                let withPill = room - (pillWanted ? pillH + m.g : 0)
+                let h = min(natural, withPill >= floor ? withPill : room)
+                if width >= 200 * m.unit, h >= floor - 0.5 {
+                    result.frames[.risk] = CGRect(
+                        x: bounds.maxX - width, y: columnBottom - h, width: width, height: h)
+                    cornerDone.insert(.risk)
+                    cornerTop = columnBottom - h - m.g
+                    room -= h + m.g
+                } else {
+                    result.collapsed.append(.risk)
+                }
+            }
+            if pillWanted {
+                if width >= 200 * m.unit, pillH <= room + 0.5 {
+                    result.frames[.tripPill] = CGRect(
+                        x: bounds.maxX - width, y: cornerTop - pillH, width: width, height: pillH)
+                    cornerDone.insert(.tripPill)
+                    cornerTop -= pillH + m.g
+                } else {
+                    result.collapsed.append(.tripPill)
+                }
+            }
         }
 
         if !input.column.isEmpty {
-            let used = (menuOpen || infoOnLeft) ? m.menu + m.g : 0
             layoutColumn(
                 input: input, metrics: m, bounds: bounds, leftUsed: used, infoOnLeft: infoOnLeft,
-                isOpen: isOpen, height: height, result: &result)
+                placed: cornerDone, bottom: cornerTop, isOpen: isOpen, height: height,
+                result: &result)
             return
         }
 
@@ -428,14 +537,14 @@ enum WindowLayout {
                 result.collapsed.append(drop)
             }
         }
-        if stackWidth < 200 {
+        if stackWidth < 200 * m.unit {
             for slot in stack where slot != .vehicleLimits { result.collapsed.append(slot) }
             stack = stack.filter { $0 == .vehicleLimits }
         }
         var y = stackTop
         for slot in stack {
             let h = min(height(slot), max(columnBottom - y, 0))
-            if h < minHeight(for: slot), slot != .vehicleLimits {
+            if h < minHeight(for: slot, unit: m.unit), slot != .vehicleLimits {
                 result.collapsed.append(slot)
                 continue
             }
@@ -477,11 +586,13 @@ enum WindowLayout {
             if let keep {
                 let w = min(m.card, half)
                 let h = min(height(keep), max(bounds.maxY - columnTop, 0))
-                if h < minHeight(for: keep), keep != .vehicleLimits {
+                if h < floorHeight(keep, natural: height(keep), unit: m.unit), keep != .vehicleLimits {
                     result.collapsed.append(keep)
                 } else {
+                    // The map key hugs the bottom right corner.
                     result.frames[keep] = CGRect(
-                        x: rightEdge - w, y: columnTop, width: w, height: h)
+                        x: rightEdge - w, y: keep == .risk ? bounds.maxY - h : columnTop, width: w,
+                        height: h)
                 }
             }
             return
@@ -506,8 +617,21 @@ enum WindowLayout {
         if let keep {
             let room = menuTop - (menuOpen ? m.g : 0) - columnTop
             let h = min(height(keep), max(room, 0))
-            if h < minHeight(for: keep), keep != .vehicleLimits {
+            if h < floorHeight(keep, natural: height(keep), unit: m.unit), keep != .vehicleLimits {
                 result.collapsed.append(keep)
+            } else if keep == .risk {
+                // The map key hugs the bottom right of its room (owner,
+                // 2026-11-15), and the trip bar goes right above it when it
+                // is open too and fits.
+                let width = max(rightEdge - bounds.minX, 0)
+                let top = columnTop + max(room, 0) - h
+                result.frames[.risk] = CGRect(x: bounds.minX, y: top, width: width, height: h)
+                let pillH = height(.tripPill)
+                if openCards.contains(.tripPill), top - m.g - pillH >= columnTop {
+                    result.frames[.tripPill] = CGRect(
+                        x: bounds.minX, y: top - m.g - pillH, width: width, height: pillH)
+                    result.collapsed.removeAll { $0 == .tripPill }
+                }
             } else {
                 result.frames[keep] = CGRect(
                     x: bounds.minX, y: columnTop, width: max(rightEdge - bounds.minX, 0),
@@ -520,13 +644,18 @@ enum WindowLayout {
 
     private static func layoutDriving(
         input: WindowLayoutInput, metrics m: Metrics, bounds: CGRect, cls: WindowClass,
-        columnTop: CGFloat, height: (WindowSlot) -> CGFloat, result: inout WindowLayoutResult
+        columnTop: CGFloat, bandBottom: CGFloat, height: (WindowSlot) -> CGFloat,
+        result: inout WindowLayoutResult
     ) {
         let phone = cls == .phone
-        let directionsWidth = phone ? bounds.width : bounds.width - (m.icon + 2 * m.g)
+        // The directions stand alone at the top centre and never move: every
+        // banner and pop-up goes under them (owner, 2026-11-15).
+        let directionsWidth =
+            phone ? bounds.width : min(m.cardMax, bounds.width - 2 * (m.icon + 2 * m.g))
         let directions = CGRect(
-            x: bounds.minX, y: columnTop, width: max(directionsWidth, 0),
-            height: height(.directions))
+            x: bounds.midX - max(directionsWidth, 0) / 2, y: columnTop,
+            width: max(directionsWidth, 0), height: height(.directions))
+        let underBand = max(directions.maxY + m.g, bandBottom)
         result.frames[.directions] = directions
 
         let bottomH = height(.bottomBar)
@@ -536,7 +665,7 @@ enum WindowLayout {
         var floor = bottom.minY - m.g
         if input.open.contains(.checkIn) {
             let h = height(.checkIn)
-            let w = min(popupMaxWidth, bounds.width)
+            let w = min(m.popupMax, bounds.width)
             result.frames[.checkIn] = CGRect(
                 x: bounds.midX - w / 2, y: floor - h, width: w, height: h)
             floor -= h + m.g
@@ -544,7 +673,12 @@ enum WindowLayout {
 
         // The strip: under the directions on a phone (W9), at the top right
         // beside them on iPad and Mac.
-        let stripTop = phone ? directions.maxY + m.g : columnTop
+        // A phone on its side: the pop-up band stops one icon short of each
+        // edge, so the strip starts right under the directions, beside the
+        // pop-up. Under it there was no room left and the icons sat on the
+        // drive bar.
+        let bandClear = result.bandWidth <= bounds.width - 2 * (m.icon + m.g) + 0.5
+        let stripTop = phone ? (bandClear ? directions.maxY + m.g : underBand) : columnTop
         let icons = strip(
             count: input.iconCount, top: stripTop, bottom: floor, right: bounds.maxX,
             metrics: m)
@@ -552,33 +686,225 @@ enum WindowLayout {
         if !icons.isEmpty { result.frames[.iconColumn] = union(icons) }
         let stripBottom = result.frames[.iconColumn]?.maxY ?? stripTop
 
-        // The instruments: the right wall, under the strip.
+        // The instruments: the right wall, under the strip, so their top is
+        // where their own icon stood (owner, 2026-11-14). Where the drive bar
+        // stops short of the wall they may stand down to the window's foot.
         let wallTop = stripBottom + m.g
-        result.frames[.instruments] = CGRect(
-            x: bounds.maxX - instrumentWidth, y: wallTop, width: instrumentWidth,
-            height: max(floor - wallTop, 0))
+        let barRight = bounds.midX + min(input.barWidth ?? bounds.width, bounds.width) / 2
+        let wallFloor =
+            barRight + m.g <= bounds.maxX - m.instrument && !input.open.contains(.checkIn)
+            ? bounds.maxY : floor
+        let wallRoom = max(wallFloor - wallTop, 0)
+        result.instrumentRoom = wallRoom
+        if phone, input.open.contains(.instruments), wallRoom < m.instrument - 0.5 {
+            // A phone on its side with a pop-up up: even the dial and the
+            // miles left do not fit above the drive bar. The gauge waits as
+            // its icon and comes back when the room does.
+            result.collapsed.append(.instruments)
+        } else {
+            result.frames[.instruments] = CGRect(
+                x: bounds.maxX - m.instrument, y: wallTop, width: m.instrument,
+                height: input.contentHeights[.instruments].map { min($0, wallRoom) } ?? wallRoom)
+        }
 
-        // The left column: the rest window, then the open card.
-        let wallLeft = bounds.maxX - instrumentWidth - m.g
-        let columnWidth = phone ? wallLeft - bounds.minX : min(m.cardMax, wallLeft - bounds.minX)
-        var y = directions.maxY + m.g
-        if input.open.contains(.rest) {
-            let h = min(height(.rest), max(floor - y, 0))
-            result.frames[.rest] = CGRect(
-                x: bounds.minX, y: y, width: min(columnWidth, 280), height: h)
-            y += h + m.g
+        // The left column: the open card, under the top-centre pop-ups.
+        let columnLeft = bounds.minX
+        // A phone is narrow: while the instruments are tucked away the
+        // column and the bar's window run out to the icon strip instead of
+        // leaving the instruments' wall empty (a stop list cut its names).
+        let wallLeft =
+            phone && !input.open.contains(.instruments)
+            ? (result.frames[.iconColumn]?.minX ?? bounds.maxX + m.g) - m.g
+            : bounds.maxX - m.instrument - m.g
+        let columnWidth = phone ? wallLeft - columnLeft : min(m.cardMax, wallLeft - columnLeft)
+        var y = underBand
+        // Every pop-up sits at the top centre, under the directions and the
+        // pop-ups already up (owner, 2026-11-16): the rest window, then the
+        // call window (it stood on the left wall before that rule). Only
+        // what stands in a window's own rows limits it: above the gauge it
+        // may reach the icon strip, so it stays centred on a phone.
+        for slot in [WindowSlot.rest, .call] where input.open.contains(slot) {
+            let h = height(slot)
+            let rows = CGRect(x: bounds.minX, y: y, width: bounds.width, height: h + m.g)
+            var right = bounds.maxX
+            if let strip = result.frames[.iconColumn], strip.intersects(rows) {
+                right = min(right, strip.minX - m.g)
+            }
+            let w = max(min(right - columnLeft, 280 * m.unit), 0)
+            let x = max(min(bounds.midX - w / 2, right - w), columnLeft)
+            if y + h <= floor + 0.5 {
+                result.frames[slot] = CGRect(x: x, y: y, width: w, height: h)
+                y += h + m.g
+            } else {
+                // No room for the whole strip (a phone on its side with a
+                // pop-up up): it waits as its icon instead of showing half
+                // of itself under the drive bar.
+                result.collapsed.append(slot)
+            }
         }
+        // A centred strip wins its rows: where the gauge would stand in them
+        // (a phone), the gauge starts under the strips instead of pushing
+        // them off centre (owner, 2026-11-16: every pop-up is centred).
+        if let wall = result.frames[.instruments] {
+            let under = [WindowSlot.rest, .call].compactMap { result.frames[$0] }
+                .filter { $0.insetBy(dx: -m.g, dy: -m.g).intersects(wall) }
+                .map { $0.maxY + m.g }.max()
+            if let top = under, top > wall.minY {
+                let room = max(wallFloor - top, 0)
+                result.instrumentRoom = room
+                if phone, room < m.instrument - 0.5 {
+                    result.frames[.instruments] = nil
+                    result.collapsed.append(.instruments)
+                } else {
+                    result.frames[.instruments] = CGRect(
+                        x: wall.minX, y: top, width: wall.width,
+                        height: input.contentHeights[.instruments].map { min($0, room) } ?? room)
+                }
+            }
+        }
+        // The window the drive bar opens (radio, towing, a stop list): right
+        // above the bar, no wider than it, and as far above it as the bar is
+        // from the window's bottom edge (owner, 2026-11-14). It grows upward
+        // from there, at most to the directions. It never covers the
+        // instruments, or Settings while that is open.
+        var barWindow: CGRect?
+        if input.open.contains(.cards) {
+            // A small screen: the bar's window takes the whole width under
+            // the directions and their pop-ups, one window at a time, so its
+            // words stay readable (owner, 2026-11-15). The rest window and
+            // the instruments it would lie over wait until it closes; the
+            // directions are never covered.
+            if phone {
+                let room = max(floor - underBand, 0)
+                let h = min(height(.cards), room)
+                if h >= floorHeight(.cards, natural: height(.cards), unit: m.unit) - 0.5 {
+                    let rect = CGRect(x: bounds.minX, y: floor - h, width: bounds.width, height: h)
+                    let near = rect.insetBy(dx: 0, dy: -m.g)
+                    for slot in [WindowSlot.rest, .call] {
+                        if let strip = result.frames[slot], strip.intersects(near) {
+                            result.frames[slot] = nil
+                            result.collapsed.append(slot)
+                            y = min(y, strip.minY)
+                        }
+                    }
+                    if let wall = result.frames[.instruments], wall.intersects(near) {
+                        result.frames[.instruments] = nil
+                    }
+                    // The strip's icons it would lie under wait too (they
+                    // pack from the top, so those are always the last ones).
+                    let clear = icons.filter { $0.maxY <= near.minY }
+                    if clear.count != icons.count {
+                        result.iconFrames = clear
+                        result.frames[.iconColumn] = clear.isEmpty ? nil : union(clear)
+                    }
+                    result.frames[.cards] = rect
+                    barWindow = rect
+                } else {
+                    result.collapsed.append(.cards)
+                }
+            } else {
+                let barW = min(input.barWidth ?? bounds.width, bounds.width)
+                let left = max(bounds.midX - barW / 2, columnLeft)
+                var right = min(bounds.midX + barW / 2, wallLeft)
+                if !phone, input.open.contains(.settings) {
+                    right = min(right, bounds.maxX - m.card - m.g)
+                }
+                var top = underBand
+                if let call = result.frames[.call], left < call.maxX + m.g, right > call.minX - m.g {
+                    top = call.maxY + m.g
+                }
+                if let rest = result.frames[.rest], left < rest.maxX + m.g, right > rest.minX - m.g {
+                    top = max(top, rest.maxY + m.g)
+                    // A phone on its side with a pop-up up: under the rest window
+                    // there was no room, so a tap on Radio showed only an icon
+                    // until the pop-up left. The one opened last shows and the
+                    // other waits as its icon, as with the cards below.
+                    let least = floorHeight(.cards, natural: height(.cards), unit: m.unit) - 0.5
+                    let cardsNewer =
+                        (input.open.lastIndex(of: .cards) ?? -1) > (input.open.lastIndex(of: .rest) ?? -1)
+                    if cardsNewer, min(height(.cards), max(floor - top, 0)) < least,
+                        min(height(.cards), max(floor - underBand, 0)) >= least
+                    {
+                        result.frames[.rest] = nil
+                        result.collapsed.append(.rest)
+                        top = result.frames[.call].map { $0.maxY + m.g } ?? underBand
+                        y = underBand
+                    }
+                }
+                let h = min(height(.cards), max(floor - top, 0))
+                if h >= floorHeight(.cards, natural: height(.cards), unit: m.unit) - 0.5, right - left >= 120 * m.unit {
+                    let rect = CGRect(x: left, y: floor - h, width: right - left, height: h)
+                    result.frames[.cards] = rect
+                    barWindow = rect
+                } else {
+                    result.collapsed.append(.cards)
+                }
+            }
+        }
+
         let stack: [WindowSlot] = input.open.filter {
-            [.infoCard, .vehicleLimits, .risk, .cards].contains($0)
+            [.infoCard, .vehicleLimits, .risk].contains($0)
         }
-        // One at a time while driving (W14), the last opened.
+        // One at a time in the left column while driving (W14), the last
+        // opened.
         if let slot = stack.last {
             let h = min(height(slot), max(floor - y, 0))
-            if h >= minWindowHeight || slot == .vehicleLimits {
-                result.frames[slot] = CGRect(
-                    x: bounds.minX, y: y, width: max(columnWidth, 0), height: h)
-            } else {
+            // The map key hugs the bottom right: against the instruments wall,
+            // down on the drive bar (owner, 2026-11-15).
+            var rect =
+                slot == .risk
+                ? CGRect(
+                    x: wallLeft - max(columnWidth, 0), y: floor - h, width: max(columnWidth, 0),
+                    height: h)
+                : CGRect(x: columnLeft, y: y, width: max(columnWidth, 0), height: h)
+            // The box of a place tapped on the map is a pop-up: top centre
+            // under the directions and the strips, as wide as the pop-up
+            // cards (owner, 2026-11-16). It stood on the left wall, pushed
+            // off centre by the gauge on a phone.
+            if slot == .infoCard {
+                let rows = CGRect(x: bounds.minX, y: y, width: bounds.width, height: h + m.g)
+                var right = bounds.maxX
+                if let strip = result.frames[.iconColumn], strip.intersects(rows) {
+                    right = min(right, strip.minX - m.g)
+                }
+                let w = max(min(right - columnLeft, result.bandWidth), 0)
+                let x = max(min(bounds.midX - w / 2, right - w), columnLeft)
+                rect = CGRect(x: x, y: y, width: w, height: h)
+            }
+            // A card shorter than the floor fits as it is (a place card with a
+            // name and two buttons measured under 120 and was sent to its
+            // icon for good, where a tap could not bring it back).
+            let fits = h >= floorHeight(slot, natural: height(slot), unit: m.unit) - 0.5
+            // Where the bar's window would lie over it, the one opened last
+            // shows and the other waits as its icon.
+            let clash = barWindow.map { $0.insetBy(dx: -m.g, dy: -m.g).intersects(rect) } ?? false
+            let cardsNewer =
+                (input.open.lastIndex(of: .cards) ?? -1) > (input.open.lastIndex(of: slot) ?? -1)
+            if !fits || (clash && cardsNewer) {
                 result.collapsed.append(slot)
+            } else {
+                if clash {
+                    result.frames[.cards] = nil
+                    result.collapsed.append(.cards)
+                }
+                result.frames[slot] = rect
+                // The centred box wins its rows as the strips do: the gauge
+                // starts under it where the two would meet (a phone).
+                if slot == .infoCard, let wall = result.frames[.instruments],
+                    rect.insetBy(dx: -m.g, dy: -m.g).intersects(wall), rect.maxY + m.g > wall.minY
+                {
+                    let top = rect.maxY + m.g
+                    let room = max(wallFloor - top, 0)
+                    result.instrumentRoom = room
+                    if phone, room < m.instrument - 0.5 {
+                        result.frames[.instruments] = nil
+                        result.collapsed.append(.instruments)
+                    } else {
+                        result.frames[.instruments] = CGRect(
+                            x: wall.minX, y: top, width: wall.width,
+                            height: input.contentHeights[.instruments].map { min($0, room) } ?? room)
+                    }
+                }
             }
             for other in stack.dropLast() { result.collapsed.append(other) }
         }
@@ -592,19 +918,29 @@ enum WindowLayout {
     ) -> CGRect {
         if cls == .phone, input.state != .driving { return safe }
         if input.state == .driving {
-            let top = (result.frames[.directions]?.maxY ?? columnTop) + m.g
+            let top = max((result.frames[.directions]?.maxY ?? columnTop) + m.g, columnTop)
             let bottom = (result.frames[.bottomBar]?.minY ?? bounds.maxY) - m.g
             if cls == .phone {
                 return CGRect(
                     x: bounds.minX, y: top, width: bounds.width, height: max(bottom - top, 0))
             }
-            return CGRect(
-                x: bounds.maxX - m.card, y: top, width: m.card, height: max(bottom - top, 0))
+            // Mac and iPad: the right wall, under the icon strip. It starts
+            // below the pop-up band only where the band reaches over it; a
+            // band that stops short left it needlessly small.
+            let left = bounds.maxX - m.card
+            var wallTop = (result.frames[.directions]?.maxY ?? bounds.minY) + m.g
+            if let strip = result.frames[.iconColumn] { wallTop = max(wallTop, strip.maxY + m.g) }
+            for slot in [WindowSlot.banners, .popup, .rest] {
+                if let band = result.frames[slot], band.height > 0, band.maxX + m.g > left {
+                    wallTop = max(wallTop, band.maxY + m.g)
+                }
+            }
+            return CGRect(x: left, y: wallTop, width: m.card, height: max(bottom - wallTop, 0))
         }
         let top = bounds.minY
         let menuHeight = result.frames[.leftMenu]?.height ?? (bounds.maxY - top)
         return CGRect(
             x: bounds.maxX - m.card, y: top, width: m.card,
-            height: min(max(menuHeight, minWindowHeight), bounds.maxY - top))
+            height: min(max(menuHeight, minHeight(for: .settings, unit: m.unit)), bounds.maxY - top))
     }
 }

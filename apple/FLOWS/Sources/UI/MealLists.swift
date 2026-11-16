@@ -20,6 +20,7 @@ struct MealListsView: View {
     var search = ""
 
     @State private var list: PlaceList?
+    @ObservedObject private var stars = FoodSearchStars.shared
     @State private var refresh = 0
 
     private static let meals: [(meal: Meal, title: String)] = [
@@ -27,13 +28,23 @@ struct MealListsView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ScrollViewReader { scroller in
+            lists
+                .onChange(of: stars.bringIntoView) { _, _ in
+                    guard let id = stars.focusID else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(id, anchor: .center) }
+                }
+        }
+    }
+
+    private var lists: some View {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             if stage.ovals.contains(where: \.usesDeviceClock) {
                 Text("Times use this phone's clock.")
                     .scaledFont(.caption2).foregroundStyle(.secondary)
             }
             ForEach(Self.meals, id: \.meal) { entry in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
                     Text(entry.title)
                         .scaledFont(.caption, weight: .bold)
                         .underline()
@@ -49,24 +60,24 @@ struct MealListsView: View {
                 }
             }
         }
-        .padding(8)
+        .goldenPadding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.fill(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
         .task(id: "\(route.id)|\(refresh)|\(search)") {
             list = nil
             if search.isEmpty {
                 list = await PlacesAlongRoute.list(
                     .food, route: route, refresh: refresh > 0, spread: false)
             } else {
-                FoodSearchStars.shared.clear(.food)
+                FoodSearchStars.shared.clear(.food, by: "meals")
                 let found = await PlacesAlongRoute.search(search, route: route)
                 list = found
                 updateStars()
             }
         }
         .onChange(of: stage.ovals) { _, _ in updateStars() }
-        .onDisappear { FoodSearchStars.shared.clear(.food) }
+        .onDisappear { FoodSearchStars.shared.clear(.food, by: "meals") }
     }
 
     /// The map's green stars: only the places inside a meal oval, the same
@@ -75,7 +86,7 @@ struct MealListsView: View {
         guard !search.isEmpty, case .ready(let places)? = list else { return }
         let inside = Self.meals.flatMap { Self.rows(places, meal: $0.meal, ovals: stage.ovals) }
         FoodSearchStars.shared.show(
-            places.filter { p in inside.contains { $0.id == p.id } }, kind: .food)
+            places.filter { p in inside.contains { $0.id == p.id } }, kind: .food, by: "meals")
     }
 
     @ViewBuilder
@@ -115,28 +126,49 @@ struct MealListsView: View {
     }
 
     private func row(_ place: AlongPlace) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(place.name).scaledFont(size: 13, weight: .semibold).lineLimit(1)
+                Text(BrandMark.displayName(place.name)).scaledFont(size: 13, weight: .semibold).lineLimit(1)
                 Text(
                     "\(place.milesAlong.fixed(0)) mi along, \(place.milesFromRoute.fixed(1)) mi off the road"
                 )
                 .scaledFont(.caption2).foregroundStyle(.secondary)
+                // Open or closed and the phone, as on every other list
+                // (the meal rows had been left without them).
+                PlaceFactsLookup(
+                    name: place.name, coordinate: place.coordinate, knownPhone: place.phone,
+                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT()
+                )
+                .scaledFont(.caption2)
             }
             Spacer(minLength: 4)
-            Button("Add") {
+            AddOrRemoveButton(name: place.name, coordinate: place.coordinate) {
                 let item = MKMapItem(placemark: MKPlacemark(coordinate: place.coordinate))
                 item.name = place.name
-                Task { stage.stopNotice = await model.addToTrip(item) }
+                Task { stage.stopNotice = await model.addToTrip(item, symbol: "fork.knife") }
+            } said: {
+                stage.stopNotice = $0
             }
-            .scaledFont(size: 12, weight: .heavy)
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(Theme.cta)
-            .foregroundStyle(Theme.onCTA)
-            .clipShape(Capsule())
         }
+        .goldenPadding(4)
+        .background(
+            RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous)
+                .fill(stars.lit(place.id) ? Theme.cta.opacity(0.22) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous)
+                .stroke(stars.lit(place.id) ? Theme.cta : Color.clear, lineWidth: 1.5)
+        )
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                stars.hoverID = place.id
+            } else if stars.hoverID == place.id {
+                stars.hoverID = nil
+            }
+        }
+        .onTapGesture { stars.focusID = place.id }
+        .id(place.id)
     }
 }
 
@@ -155,11 +187,11 @@ struct MealOvalsLayer: MapContent {
             Annotation("", coordinate: oval.centre, anchor: .trailing) {
                 Text(Self.label(oval))
                     .scaledFont(size: 11, weight: .heavy)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .goldenPadding(.horizontal, 8).goldenPadding(.vertical, 3)
                     .background(Color.black.opacity(0.82))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
-                    .padding(.trailing, 16)
+                    .goldenPadding(.trailing, 16)
                     .allowsHitTesting(false)
                     .accessibilityLabel(oval.cardText)
             }

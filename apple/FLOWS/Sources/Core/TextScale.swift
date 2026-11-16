@@ -12,7 +12,7 @@ import SwiftUI
 /// pinned by FLOWSTests. Two rules:
 ///   1. The driver can set a size directly — but only within what the
 ///      CURRENT screen can hold, so words never wrap into a smear or fall
-///      off a card edge. The cap comes from the window's width in points.
+///      off a card edge. The cap is one step for every screen.
 ///   2. Until the slider is touched (index −1), FLOWS follows the phone's
 ///      own text-size setting — still clamped to the same screen cap.
 enum TextScale {
@@ -25,14 +25,18 @@ enum TextScale {
         .accessibility4, .accessibility5,
     ]
 
-    /// Highest step index the current screen width can hold: phone-width
-    /// windows stop before the accessibility tiers (their cards are already
-    /// edge-to-edge), mid widths take the small accessibility sizes, and
-    /// only tablet/desktop widths offer the largest.
+    /// Highest step index a screen can hold. It is the same on every
+    /// screen (owner, 2026-11-15): each window, icon and gap is one fixed
+    /// share of the screen, and the slider moves the text only a small step
+    /// either way from its ideal share, so what fits one screen fits them
+    /// all. The accessibility tiers draw text 1.6 to 3.1 times larger
+    /// inside those same windows and cannot fit: on a 1200 x 800 Mac window
+    /// the first tier lost words and the last one cut the planner's field
+    /// and rows off; on a 402 point phone the first tier drew the planner
+    /// wider than the screen (all seen 2026-11-16). The width stays in the
+    /// call so a screen-bound rule has a place to come back to.
     static func maxStepIndex(forWidthPoints width: Double) -> Int {
-        if width < 380 { return steps.firstIndex(of: .xxxLarge) ?? 0 }
-        if width < 700 { return steps.firstIndex(of: .accessibility2) ?? 0 }
-        return steps.count - 1
+        steps.firstIndex(of: .xxxLarge) ?? 0
     }
 
     /// The range handed to `.dynamicTypeSize(_:)` at the app root.

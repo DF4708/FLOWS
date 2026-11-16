@@ -50,6 +50,23 @@ Reason: A gives back a working app. B to E are the screens you use every trip. F
 - A12. Tapping a map mark (for example Domino's) is slow to open its box.
 - A13. Read the backup against the work branch for any other bug the Sonnet round brought back, and list them for you.
 
+### Phase A results (2026-11-14, checked by hand in the debug copy)
+
+- A1 done. Planner bottom centre, info card above it, map key bottom left.
+- A2 no code cause found. There were no hazards in the area when checked. Needs a look on a day with real alerts.
+- A3 done. The GPS and Round trip switches keep their colour when the app is not in front.
+- A4 does not happen in the current build. The copy in Applications is an older build from 12 November.
+- A5 done. GO opens Trip Options at once when Plan Trip is on. Without Plan Trip the button shows "Checking weather" until the road is scored.
+- A6 measured: opening Trip Options takes about a quarter second in the debug build. No large delay found. Not yet compared with the backup build.
+- A7 done. Trip Options shrinks to an icon right under the gear, and the icon brings it back. Cause of the stuck state: a late zero height removed the window's place.
+- A8 does not happen in the current build. The top window with the turn, street and compass is there.
+- A9 done in part. After 10 seconds without a map touch the view goes back: the whole route before driving, the vehicle while driving. Menus do not shrink by themselves; the route is fitted into the free map area between them instead.
+- A10 no change needed. Same code as the backup.
+- A11 done. Bold green line while driving, with a dotted lead-in from the vehicle to the start of the road.
+- A12 same code as the backup. Could not be timed by tool because the map moves under the pointer. Needs the owner's check.
+- A13 read by removed functions and views (backup against branch). Every removed piece has a replacement. One behaviour differs on purpose: the fuel question is now four percent buttons instead of the dial card.
+- Demo trip: 28 of 29. "The drive goes to the stop first" timed out: the directions answer for the stop leg took more than 20 seconds. The stop was still reached and the trip arrived.
+
 ## Phase B: routes screen and Trip Options
 
 Legend and limits windows
@@ -77,6 +94,21 @@ Trip Options
 - B18. Every button gets its own icon, like the rest of FLOWS.
 - B19. Trip Options loads too slowly. Measure and fix.
 
+### Phase B results (2026-11-15, checked by hand in the debug copy unless it says otherwise)
+
+- B4. Seen: Vehicle limits (all parts open), the Risk legend and the trip line with Edit all show at the default window size with no scrolling. Two causes fixed. The limits card was about 20 px too tall (rows tightened). The map key could be sent to its icon with the whole column free, and then never came back: a first short measure put it under the 120 px floor (`WindowLayout.floorHeight`).
+- B11. Seen: every toggle half is 49 pt wide, the two rows line up.
+- B12. Seen: "No ferry for this trip" with only the cruise link.
+- B13. Seen: pink Buy button with where and when words.
+- B14. Seen: one press on GO works anywhere on the button (only the letters took the press before; a press beside them moved the map). GO in Trip Options is as wide as the menu.
+- B15. Cause fixed: the Mac copy had no permission to print, so the print call was dropped. The permission is in the build (also the one Save PDF needs). Not seen: I cannot open the printer menu from the background.
+- B16. Seen: line under the heading.
+- B17. Seen: blue mic left of the box. Not pressed (it asks for the mic permission the first time). The Mac now has a real listener.
+- B18. Seen: an icon on every Trip Options button.
+- B19. Trip Options opened in well under a second. The slowness was most likely the GO press bug in B14. Owner to retry.
+- Not seen: B9 toll marks and B10 border marks (no toll or border road among the recent places).
+- Open: "Your routes" in Vehicle limits stays on "grade… bridges… weight…" while the public road-data servers do not answer.
+
 ## Phase C: live driving screen
 
 - C1. Remove the streaming surface button from the bottom centre window.
@@ -88,6 +120,19 @@ Trip Options
 - C7. Box truck and trailer size feed the height limits used in routing by default. Asked in the walkthrough and in Settings.
 - C8. Fuel and speed window: its X sits above the "F", does not make the box taller, does not cover the green arc. The window sits at the same height as its icon, so the X lands where the round icon was.
 - C9. The "car with magnifying glass" icon shows your own vehicle picture (bus, truck and so on).
+
+### Phase C results (2026-11-15, checked by hand in the debug copy at 1460 x 812 unless it says otherwise)
+
+- C1. Done. The streaming button is gone from the bar.
+- C2. Done and seen for Towing, the stop lists and Radio: right above the bar, at the bar's width, 17 px gap above the bar and 17 px below it. The Radio list is taller than the room and runs up under the directions window; that is fixed in Phase D with the rest of Radio.
+- C3. Done. Background only is half see-through. Map labels show through behind the words; say if you want it less see-through.
+- C4. Done and seen. Towing window 178 px tall, bar 150 px. It grows when it has warnings to show.
+- C5. Done and seen in a drag. With 19,100 lb on the hitch the vehicle line drops to the left end and both limit boxes turn red.
+- C6. Done and seen. A 15 ft box truck starts at 8,115 lb, marked "estimate". Lightest-trim figures come from NHTSA vPIC; box truck figures from U-Haul's truck pages.
+- C7. Done. Seen in Settings under "Vehicle limits" (Box size menu for box trucks, Trailer height slider) and in the walkthrough page "How tall, and how steep?", which now has one row per control so all fit without scrolling (147 px of 227 allowed with three rows; the box row adds one). Picking a box size sets the height and turns the low-bridge check on. While towing, the taller of truck and trailer is used. Not seen: the box menu inside the walkthrough (menus cannot be opened by my test tool); same picker as Settings. No published outside heights were found for rental trailers, so trailer height is a slider.
+- C8. Done and seen. The window's top is at its icon's height, the X is where the icon was, above the "F" and clear of the green arc.
+- C9. Done and seen with a truck picture.
+- Checks: Mac and iOS typechecks pass, demo trip 29 of 29. Phone and iPad sizes not looked at yet.
 
 ## Phase D: Radio
 
@@ -106,6 +151,25 @@ Trip Options
 - D13. "+ Add" button, always first, same size as a genre button. It opens the streaming app; the playlist you start there comes back as a custom button with a CD icon and the first 10 letters of its name, with its own use count.
 - D14. Remove the "Station list: radio-browser.info..." line.
 
+### Phase D results (2026-11-15, checked by hand in the debug copy at 1460 x 812 unless it says otherwise)
+
+- D1. Done and seen. The card says "Radio". The trucker title stays "Trucker radio".
+- D2. Done and seen. A 3 px line sits between the radio types.
+- D3. Done and seen. The card is one list with one scroll bar on the right. The station rows no longer scroll inside their own box, so the wheel rolls from one type into the next. The card now fits between the directions window and the drive bar (the Phase C leftover), and the last row ends clear of the edge. With stations found, AM/FM can be up to 30 rows long before the next type.
+- D4. Done and seen. All three search boxes have a bright outline and the blue microphone on the left.
+- D5. Done and seen for the failing case. Pressing Spotify asks Spotify to play first. This Mac has no Spotify running, so the card said "Spotify did not start. Nothing was changed." and the Apple row, its mark and the "Streaming" subtitle stayed. Not seen: the good case where Spotify does start, which needs Spotify signed in.
+- D6. Done and seen. One section named "Emergency radio": the weather station picker, then nearby weather relays, then the road alert stations.
+- D7. Done and seen. Each online stream has a play button (the picked relay, plus the three nearest others with miles). Over-the-air ones show "Car radio" and the dial numbers to tune by hand. Not done: the local NOAA weather frequency by GPS. FLOWS ships only the 67 online relays, not NOAA's transmitter table. NOAA publishes that table free; say if you want it added.
+- D8. Checked. The three buttons did work before, but only on the map marks and spoken calls, so a press showed nothing in the card. Now a press also narrows the city list (Police off dropped the San Francisco police row; seen).
+- D9. Done in code, not seen (no red area on the test trip). When the check point within 5 miles is red and has an alert not yet played, the nearest online weather relay turns on and FLOWS says so once per alert. The nearest relay can be far away (91 miles from Milwaukee), so it may speak for another area.
+- D10. Done in code. The order is fixed when the card opens (so rows do not jump under a finger) and follows use counts, with the type used last on top. Not seen reordered, because presses in the debug copy write to your own counts; I kept presses to one.
+- D11. Done in code. Streaming shows the same 11 kinds as AM/FM. On Spotify (signed in) and on Apple Music on iPhone (needs the MusicKit service turned on for the app, an Apple portal step) a kind plays the service's top playlists in turn and loops. Not seen playing: neither is set up on this Mac. On the Mac, Apple Music still plays your library by kind.
+- D12. Done and seen for the start order (A to Z). Most picked moves left the next time the card opens.
+- D13. Done and seen: "Add" is first with the genre button shape. Not seen end to end: it needs a playlist playing in the service. On the Mac with Spotify it needs the Spotify sign-in, because the Mac app tells FLOWS the song, not the playlist. There is no remove control for a custom button yet (not asked for).
+- D14. Done and seen. The line is gone.
+- The use counts are a new stored habit. They are kept in the protected store and "Erase everything learned" clears them.
+- Checks: Mac and iOS typechecks pass, demo trip 29 of 29. Phone and iPad sizes not looked at yet.
+
 ## Phase E: places, hours, parking, phone
 
 - E1. Hours for every kind that lacks them (Fuel and others).
@@ -113,6 +177,16 @@ Trip Options
 - E3. Paid parking: a link to the provider for national brands in the USA, Canada, Mexico; a price where one can be had; the mark in the brand's letters and colours; open hours where they apply (for example park lots).
 - E4. Blue phone number on place boxes and Add stop rows. Tapping it calls.
 - E5. Call window on the left, level with and about the size of the fuel and speed window: answer, mute, FaceTime, end. See question 5.
+
+### Phase E results (2026-11-15, checked by hand in the debug copy at 1460 x 812 unless it says otherwise)
+
+- E1. Done in code and seen on Food, the tourist card and the Parking list. Every kind now asks for hours, and the lookups run side by side. Hours still come only from Google Places or Yelp, so they need one of those keys. OpenStreetMap's opening_hours tag could be a free source; say if you want it.
+- E2. Done. Seen: green "Open" with the closing time. Not seen: red "Closed" with the reopening time and "(Permanently)", because nothing on the test route was closed. The rule for both is one pure function in a listed Core file.
+- E3. Partly done. Company-named lots get a tile in the company's letters and colours and a link. The link goes to the company's front page, not to the lot. No price per lot: that needs a booking partner (see the partner notes). The colours are from memory and need your eye. "Public Parking" is not a company, so it gets no tile ("PP" belongs to Premium Parking). Not seen in the running app: no company lot is near the test route.
+- E4. Done and seen. The phone number is blue on the tourist card and on the Parking list rows. Tapping it calls. Still to look at: the box for a place tapped on the map, in the simulator.
+- E5. Partly done, on purpose. Apple does not let an app answer, mute, switch to FaceTime or end a phone call. The card shows the call's state only. It sits on the left, level with the fuel and speed window, on the drive screen only. On the Mac it leaves after 20 seconds.
+- Leftover from C3: the half see-through drive windows let map names show behind their text.
+- Checks: Mac and iOS typechecks pass, format clean, demo trip 29 of 29.
 
 ## Phase F: walkthrough questions and settings
 
@@ -157,6 +231,25 @@ Bedroom questions
 - F28. A "|" between the "-" and "+" beside Your favourite places.
 - F29. Google Places, Yelp and TomTom key boxes refused your keys. Find why and fix the boxes. See question 2.
 
+### Phase F results so far: the phone walk (2026-11-15, iPhone 17 simulator, upright 402 x 874 and on its side 874 x 402)
+
+Every page was walked on its side and the first pages upright. Finish was not pressed. What the walk found and fixed:
+
+- Card foot. Where Back and Next lie over the card's foot (upright phone), their room is kept below the scrolling part, so no question slides under them.
+- Foot fade. When a card has to scroll, its last 16 pt fade out, so it is plain there is more.
+- Button widths. The corner room is measured from the buttons as drawn, so a phone on its side keeps the card clear of them.
+- Finish is wider than Next. On the last page that put the card 4 pt under the button, which left an empty foot and hid the place rows. The card now gives up width (520 down to 480) before the buttons lie over it. Seen: the hint shows and the rows scroll.
+- Garage card on its side. 28% of 402 pt cut the make menu in half. The garage card now has a floor of 146 pt there. The picture zooms a little to keep the car above the card, and the radio is cropped off at the top left.
+- Welcome tiles wrap at one size on small screens.
+- Debug copy only: this round's sweep sizing clipped the whole screen to the safe area, so the pictures stopped short of the status bar and home bar. It now clips only while a sweep size is set. A real install was never affected.
+- Left as they are: on its side the model list, colours, food kinds and crash contact fields scroll with the fade (they cannot fit 402 pt). The model step's subtitle is cut at the card's top edge once scrolled.
+- Mac: the walkthrough's first two pages look the same as before these fixes.
+- F3 checked by reading the code (2026-11-15): every pick the walkthrough saves has a control afterwards. The switch rows are the same shared list in Settings. Vehicle, fuel, picture, colour, height, trailer, box length, steepest road, tyre sensor, zoom, rest and food minutes, crash contact, text size, 3D map, police and fire, screen light, trucker mode, spoken turns and music are all in Settings. Two live outside Settings: "Meal timing" is in the trip options, and favourite places are added from the planner (Settings can remove them). The terms answer is saved and has no off switch, on purpose.
+- F14 found and fixed in code (2026-11-15). "Apply" in the owner's note is the Apple Music button. On the Mac the check always said no, because it only asked MusicKit, which FLOWS uses on iPhone. A Mac plays through the Music app, so the Mac check now asks whether FLOWS may send the Music app commands (`MusicController.appleMusicReachable`). It reads the play state only, so no music starts. It opens Music if it is closed. Not pressed yet on the Mac: the first press makes the Mac ask to let FLOWS control Music, which is the owner's to answer.
+- F15 found and fixed in code (2026-11-15). The box wanted a one-hour token and tested it against the player, so a Client ID or Secret could never pass. The box now takes the Client ID alone. Test opens Spotify's own sign-in page; Spotify sends the driver back to `flows://spotify`; FLOWS swaps the one-time code for a token with a one-time code check (PKCE) and no Client Secret. The long-lived pass is kept in the Keychain and buys a fresh token each hour and at launch; a 401 buys one and sends the command again once. Clearing the token by hand ends the sign-in. Spotify's rules checked 2026-11-15: custom return addresses are still allowed (developer.spotify.com blog, 2025-02-12). Owner steps: add `flows://spotify` as a redirect address in the Spotify app, paste the Client ID, press Test, sign in. Not seen end to end: it needs the owner's sign-in. The older "Spotify token" key box in Settings is unchanged and still works for a pasted token.
+- F11 drafted (2026-11-15). The terms sheet now has three new parts: who owns FLOWS (US copyright law, Title 17; US trademark law, the Lanham Act, Title 15; US patent law, Title 35, "wherever a patent is applied for or granted"), what a user may and may not do, and that the terms follow US law. It names David B. Foster as the owner, from the file headers. It claims no patent that does not exist and names no state. A lawyer must read it before release: plain words in an app do not make terms binding by themselves, and the state whose law governs is the owner's and the lawyer's pick.
+- Phase F open items now: none in code. F1, F12 and F13 go with the Phase G pictures. F1, F12 and F13 go with the Phase G pictures.
+
 ## Phase G: walkthrough pictures
 
 Depends on question 1. The tasks either way:
@@ -196,6 +289,52 @@ Bedroom
 Files
 - G25. Walkthrough pictures stored in packed forms (WebP, WebM).
 
+### Pictures received 2026-11-15
+
+17 pictures came in the chat. Every prompt (1, 2a to 2d, 3a to 3c, 4a to 4d, 5a to 5d) has its picture, plus one FLOWS banner that was not on the list. Chat copies are kept, untracked, in `drafts/owner-pictures-2026-11-15/` (pic-01 banner, 02 cat, 03 woman at the computer, 04 man asleep, 05 bedroom, 06 shop labels, 07 woman sweeping, 08 man on the creeper, 09 garage, 10 radio, 11 couple, 12 beach, 13 beach people, 14 wheel, 15 car, 16 reference sheet, 17 coast with bridge).
+
+Seen on a first look:
+- The chat copies are packed with loss, so the pink is not one exact colour. The original files give a cleaner cut.
+- Shop labels (4d) are about 60 by 35 pixels each in the picture. Fine on a box on the shelf, too coarse for anything larger.
+- Woman at the computer (5c) has green screen light across the face and chest. The earlier rule was natural skin with only a thin green rim.
+- Car (2b): the windshield glass is a purple close to the cut-out pink and needs its own mask.
+- Banner: no place named for it yet.
+
+### Phase G design (how the pictures are put together)
+
+- The four painted pictures are the backgrounds (coast, beach, garage, bedroom). `scripts/build_walkthrough_art.sh` cuts the people, car, wheel, radio, cat and labels out of their pink ground and packs everything as WebP in `apple/FLOWS/Resources/WalkthroughArt/`. If the files are missing the walkthrough falls back to the pictures Rust draws.
+- `PaintedSceneView.swift` lays each scene out on a 2000 by 667 stage and draws the moving parts over the painting: turning wheels, hair in the wind, gulls, light on the water, the walkers and the ball, the sweeper, the man on the creeper, mug steam, the cat's tail, typing, the sleeper's breathing, notes.
+- The garage vehicle is still drawn by Rust (`pixel_art::vehicle_layer`), alone on a see-through ground, so every pick and colour works. Its own cast shadow is left out; the garage lays one shadow on the floor.
+- Screen light: Sun keeps the painted sunset. Light turns the sky blue, covers the painted setting sun and puts one sun high. Dark drains the orange and lays a blue night over the scene with a moon where the sun was. The coast's sky follows the real ridge line, and a small cut-out (`wt_coast_sky.webp`, made by the same script) marks the sky between the trees at the left edge. Indoors only the window sky changes.
+- Muting the radio hides the radio and the notes in every scene. Unmuting brings them back.
+- The height bar and the jacks read the same figures as the sliders (`GarageGauges`), so colours always agree. The jacks tilt the vehicle by the real angle picked, held back only when a tall vehicle would leave the room.
+
+### Phase G results (2026-11-15, checked by hand: Mac debug copy at 1456 x 834, iPhone 17 simulator upright and on its side)
+
+Seen working
+- Coast: car crosses the whole road with turning wheels and blowing hair, several white gulls, walkers and a ball on the little beach, light on the water. Sun, Light and Dark all checked on both. Light has one sun and blue sky down to the ridge and between the trees. Dark reads as moonlight.
+- Beach: couple with whole hands and no tan block, gulls, radio and notes when unmuted. Sun, Light and Dark checked on both. In Light the couple keep their own colours.
+- Garage: default car, box truck, 18 wheeler (cab only), bus, motorcycle. The man is under each one with the wrench out of sight under the vehicle. Neat floor shadow. Height bar hangs above the roof and changed colour. Jacks lift the front by the angle picked and changed colour. Clock, steam, charging panel, window sky with one sun and passing clouds.
+- Bedroom (Mac): nightstand, sleeper breathing, cat with a smooth tail, family photo, typing inside the screen, notes above the PC only when unmuted.
+
+Known limits, for you to judge
+- The pictures came 3 to 1, not 16 to 9, so tall screens show a band of stretched colour above or below.
+- On an upright phone the beach has no room for the radio, the garage is small, and the bus is longer than the screen.
+- On a phone on its side the garage is cut at the top, so the height bar is out of view for tall vehicles.
+- On the Mac window the fuel can and the shelf end are off the right edge at times. The view moves slowly.
+- Painted clouds and clothes cannot move. Hair, wheels, water, gulls and small parts do.
+- Garage vehicles are drawn by code and look coarser than the paintings.
+- In Light the sea keeps a gold streak and the wet sand keeps some orange from the painted sunset.
+- The woman at the computer still has green light on her face and chest (it is in the painting).
+- The banner picture and the reference sheet are not used.
+- On an upright phone the bedroom shows the window, the end of the bed and the woman on her chair. The sleeper, nightstand, cat and PC fall off the sides.
+- Not seen yet: iPad size, the height bar in red.
+
+Added later on 2026-11-15
+- Dark on the phone (beach, garage windows, bedroom window) is moonlit with no orange.
+- Test launches start silent: `-flows.walkthrough.muted YES` (Debug copies only, owner 2026-11-15). The mute button still turns the radio on.
+- The mutes I could not trace in the simulator log were the owner muting by hand. Eight Next taps in a row left the mute state alone.
+
 ## Phase H: tutorial, download and delete
 
 - H1. Last question "Take a tutorial?". Yes starts a click-through of each main screen: a white box round the icon or area, a bold white arrow, the words at the arrow's other end, and what it looks like when pressed.
@@ -204,7 +343,68 @@ Files
 - H4. Intro and tutorial content is deleted after use and fetched again when started from Settings. See question 3.
 - H5. Never delete on this Mac development copy. Only on device installs and GitHub installs.
 
+### Phase H design (how the tutorial is put together)
+
+- Each step is one row of `apple/FLOWS/Resources/TutorialArt/tutorial.tsv`: set (phone or wide), picture, the box as parts of the picture, a title and the words. 45 phone steps and 40 wide steps.
+- The pictures are screenshots of the debug copy on the iPhone 17 and iPad simulators, saved as WebP beside the table. They show test recents (Milwaukee, Colorado Springs, Kansas City) and a Madison test route, never the owner's places.
+- `rust/flows-core/src/tutorial.rs` reads the table (a bad row is left out, never guessed) and decides where the words and the arrow go: the side of the box with the most room.
+- `TutorialView` draws the picture, dims all but the boxed part, draws the white box, the bold white arrow and the words. Back, "n of count", Close and Next sit in one bar below. The last step shows Done and hides Close.
+- The planner is disabled and drops the keyboard while the tutorial shows.
+- `FLOWS_DEMO=crash` (Debug only) shows the crash check so its picture could be taken.
+
+### Phase H results (2026-11-15, checked by hand: iPhone 17 simulator, iPad (A16) simulator, Mac debug copy at 1456 x 834)
+
+Seen working
+- H1. The walkthrough's last page is "Take a tutorial?" with a No/Yes switch that starts on No. Yes and Finish opened the tutorial at "1 of 45" on the phone.
+- H1. Phone: all 45 steps walked. Box, arrow and words sit right on each. Back, Next, Close and Done work. Step 10 (Risk colors) had its box cutting the "Risk %" title; the box was widened and checked again.
+- H1. iPad and Mac: the wide set, 40 steps. Steps 1, 6, 17, 30, 39 and 40 checked on the Mac, all walked on the iPad.
+- H2. Crash check (three steps), lost child alert (three steps) and red risk area (one step) are in both sets.
+- H3. Settings has "Take the Tutorial" at its foot, under "Redo Walkthrough". Both work on the phone. "Take the Tutorial" works on the iPad and the Mac.
+- Fixed on the way: the phone map key opened off screen; the alert banner had no height cap on small screens; a keyboard left up squeezed the tutorial.
+- H1. No and Finish goes to the map with no tutorial (phone).
+- The walkthrough opened from Settings stays silent with the test mute switch on.
+
+Checks run on the final code (2026-11-15)
+- Format check: clean.
+- Typecheck, macOS and iOS: both pass (196 app files and the bridge).
+- Rust tests (`cargo +1.93.0 test`): 602 passed, 0 failed, 4 ignored.
+- Demo trip: first run 28 of 29, second run 29 of 29. The one miss was "the drive goes to the stop first": the road to the planned stop did not plan in that run, and it planned in the next. No code changed between the runs.
+- Screen sweep, SEED0=457: 16 of 16 pass (planning, routes, Trip Options and driving, each at 1460x812, 402x874, 1024x768 and 874x402). Slowest window open while driving: 219 ms. The sweep turns the screen as one of its steps, so some runs end turned.
+- Not run yet: the land gate. Nothing is committed.
+
+Seen in that first demo run (not changed, not asked for)
+- When the road to a planned stop cannot be found at GO, the trip starts without the stop and says nothing (`FLOWSApp.swift`, the GO path that calls `addStop`).
+
+Open, for you to decide
+- H4 is not built. The pictures ship inside the app, and an installed app cannot delete files from inside itself, so "delete after use" would free no space. Real deletion needs the content to arrive outside the app (a download, or a copy made at first start), and your answer 3 says no fetch from GitHub for now. I did not fake it. The code is partly ready for missing content: with no table or pictures the Settings row hides and the tutorial does not open. The walkthrough's last question would still show and its Yes would do nothing; that needs hiding when deletion is built.
+- H5 holds because nothing is deleted anywhere.
+
+Known limits
+- The Mac shows the iPad pictures.
+- On the phone the picture is shown smaller than the screen and carries its own status bar.
+- The wide set has no "Overall risk" step and no closed-icons picture.
+- The fifth travel button (pin icon) is boxed with the others but not named.
+- The steps show a pressed look for buttons (fuel list on the phone, radio on the wide set), not for every icon.
+- Testing note: a launch with `-flows.onboarding.seen NO` pins that value, so Finish cannot close the walkthrough. Test Finish through Settings, "Redo Walkthrough", with no `seen` argument.
+
+Seen on the iPad while taking pictures (not changed, not asked for)
+- The routes card has about 60 pt of empty room at its foot.
+- The first route card has no overall chip.
+- Some words say "on this iPhone" and "Stays on your phone".
+- The Settings fuel wheel has a tall empty gap above "Not set". (Gone 2026-11-16: the wheel was replaced by the side-by-side choice; seen on the iPad.)
+- Closing Settings by its X raises the keyboard. (Still so 2026-11-16: the planner's field takes the cursor whenever the planner shows. A question for the owner.)
+
 ---
+
+## Owner's answers, 2026-11-14 (these govern)
+
+1. Pictures: the owner has a separate service draw static pictures from my prompts (`docs/plans/2026-11-14-picture-prompts.md`) and sends them back. I animate them.
+2. Keys: plug the demo keys in where the code needs them for now, so the demo runs as it would with an enterprise key and the walkthrough does not ask. They go in a file git ignores, read by the development copy into the Keychain. They are never committed and never shown in chat.
+3. Download and delete: build the deletion as described. The repo is private, so getting the content back means connecting the device to this Mac again. No fetch from GitHub for now.
+4. Crash: owner asked whether FLOWS can call and leave an automated voicemail. Answer given: not from the phone alone (see the chat). Decision still open.
+5. Calls: a tappable number plus a small "calling" card is enough.
+6. Saved places: offer Contacts addresses.
+7. Checkpoint commit: done, f6c1c54.
 
 ## Answers I owe you (from reading the code, in phase order)
 
@@ -219,3 +419,299 @@ B7 closed-roads line. B8 Efficient against Cheapest. B12 ferry routing. D8 scann
 5. **Calls inside FLOWS.** An iPhone app can start a phone call, but cannot mute, end or switch it to FaceTime from its own window. Apple keeps that to its own call screen. I can make the number tappable and show a small "calling" card. Is that enough?
 6. **Saved places.** Apple Maps and Google Maps do not let other apps read saved places. Contacts addresses (home, work, others) can be read with permission. Shall I offer that?
 7. **Checkpoint commit.** May I commit the current work to the work branch (not main) before starting?
+
+## Round 2026-11-15 (the owner's second post; it governs)
+
+The owner's words are at the end of the saved feedback file. The items, numbered N1 to N18, and what was seen. "Seen" means I looked at it myself in the running copy.
+
+| Item | What was asked | State |
+|---|---|---|
+| N1 | Risk legend bottom right; trip bar above it | Seen on the Mac |
+| N2 | Does "No high winds" count gusts and steady wind for a loaded truck? | Rule in `rust/flows-core/src/wind_stability.rs`: a gust of 46 mph or a steady 28 mph fails it. Answer with sources goes to the owner. |
+| N3 | Less space between a menu's border and its content | Done in code; walk owed on phone and iPad |
+| N4 | Routes X the same size as the icons | Seen on the Mac |
+| N5 | "Routes" and "Plan Trip" words the same size | Seen on the Mac |
+| N6 | "Vehicle limits" title at least as big as its text | Seen on the Mac |
+| N7 | All menu titles bold | Seen on the Mac (Vehicle limits, Trucker radio, Risk %) |
+| N8 | Nearest first; load the next obvious thing early; learned confidence for mixed picks | Trip Options fills nearest first (seen). `preload.rs` and `ChoiceLog.likelyRank` pick what to load early. The drive-screen lists now paint the nearest finds first, then the rest, then hours and prices (`POIService.publish`). |
+| N9 | "bp" reads "BP" | Seen |
+| N10 | Row hover or click lights the map icon | Seen on the Mac |
+| N11 | Map icon click lights the row and scrolls to it | Seen on the Mac |
+| N12 | Add recolours and pins the icon; the button reads "Remove" | Seen on the Mac (Trip Options). The drive-screen list closes on "Add stop", as in the backup. |
+| N13 | No pop-up above the directions window | Seen on the Mac |
+| N14 | Directions window centred | Seen on the Mac |
+| N15 | Rest pop-up as described | "Rest in 122 mi" seen; the X tucks it into the bed icon top right (seen). Miles rule: `rest_clock::miles_shown`. |
+| N16 | Gauge X above the "F" | Seen on the Mac and the phone simulator; iPad walk owed |
+| N17 | Degrees and cardinal letters by the compass | Seen on the Mac |
+| N18 | Map icons clickable (delay, info box, "+Add stop", blue phone link) | Seen on the Mac and the phone simulator |
+
+Also built this round:
+
+- **D7, local NOAA dial number by GPS.** `scripts/fetch_nwr_transmitters.sh` builds `apple/FLOWS/Resources/nwr_transmitters.tsv` from NOAA's public list (1035 transmitters). The Radio window's emergency part shows "Weather band 162.400 MHz, Milwaukee, WI (KEC60), 24 mi away". Seen on the Mac.
+- **H4 and H5, remove intro pictures after use.** Device builds do not carry the pictures. `scripts/install_intro_content.sh` puts them in the app's data folder; FLOWS removes them after the walkthrough and the tutorial. The Mac copy never removes anything. Code: `Core/IntroContent.swift`. Simulator test owed.
+- **Vehicle limits, "Your routes".** A finished check with no grade answer now reads "no grade data" in place of "grade…".
+
+Seen and fixed on the phone simulator (2026-11-15, later):
+
+- **A2, trip framing.** The upright phone now frames the whole trip in the room between the island and the routes menu (`ContentView.frameTrip`). Seen, Sanford to Orlando airport.
+- **B9, toll cost and toll marks.** "+$5 toll est." on the cards and a blue "$" at each toll stretch start. Seen. The toll data takes about 75 seconds to arrive after planning; until then the card says "Tolls".
+- **B10, border marks.** Detroit to Windsor shows a red stop-hand at the tunnel. Seen. Where a toll mark and a border mark share a spot they now sit side by side (`ContentView.tollMarkers`).
+- **"Toll-free" label.** A road asked to avoid tolls that still has tolls no longer says "Toll-free" (`RouteChoicesView`).
+- **Drive list width.** With the gauge tucked, the list runs out to the icon strip. With the gauge open and the row too narrow, "Add stop" goes under the words, so a name or a phone number is not cut (`WindowLayout.layoutDriving`, `NavigationHUD.poiRow`). Seen.
+- **Route list height.** The list of route cards is no taller than its cards, so one card leaves no empty room under it (`RouteChoicesView.routeListHeight`).
+
+Seen and fixed on the iPad simulator (2026-11-15, later still):
+
+- **A9, menus make room for the road.** Built: while a road is being chosen and the free map part is under 38.2% of the width or height, side windows not in use tuck after 2 seconds and the route menu after 10 seconds without a touch; they come back from their icons and when the route screen closes (`WindowRegistry.routeRoomIsTight`, `PlanningChrome.watchRoadRoom`, `AppModel.autoTuck`). On the upright iPad and phone the room is not tight, so nothing tucks. The tucking itself is not yet seen acting in a tight window.
+- **A9, road hidden under the route menu.** Picking a recent place framed the road across the whole screen, so Chicago and Milwaukee lay under the menu. The road is now framed again whenever the windows move on the route screen (`ContentView.tripFrameKey`). Seen: the whole Detroit to Milwaukee road between the menu and the icons.
+- **N15, two Rest marks.** The drive screen showed the old chip "Rest in 140 mi" (by the slider) beside the Rest window "Rest in 100 mi" (by the rest rules). The Rest window is now the one rest mark; the chip shows the next food or fuel stop (`AppModel.nextTripNeedForChip`). Seen.
+- **Gauge icon with no vehicle.** With no vehicle on file the gauge icon vanished on a tap and nothing opened. The icon now shows only where the gauge can come back (`AppModel.drivingInstrumentsApply`). Seen.
+- **Walkthrough tiles.** Titles wrap to two lines on every screen so none is cut short.
+
+Seen and fixed on the Mac (2026-11-15, last walk, window 1456 x 834):
+
+- **A9, seen acting.** On the Mac route screen the free map part is tight, so the map key, the trip line and the sliders tuck to their icons after 2 seconds and the road stays in view.
+- **N1, trip line icon did nothing.** After a tuck the trip line kept a zero height, so its icon could not bring it back (the same trap as the Rest window). Fixed (`WindowRegistry.setContentHeight`). Seen: the trip line opens above the map key, bottom right.
+- **A9, windows opened by hand stay.** A map key opened from its icon was tucked again by the room rule. A window the driver opens by hand now stays until the route screen closes (`AppModel.handOpenedPanels`). Seen: both windows still up after 14 seconds, and the map moved the road clear of them.
+- **N10, N11, N12 seen.** A row click lights its map mark. A map mark click lights its row and scrolls to it. "Add" turns the mark purple, pins it, runs the road through the stop and reads "Remove".
+- **Planned stop dropped without a word.** With very tight vehicle limits the road to the planned stop fit no filter. After GO the "Adding stop" chip showed for about a minute (the bridge and weight data load first, by design), then the stop was gone and the trip ran straight to the end. The drive screen now says "Kwik Trip was not added. No road to that stop fits your trip settings." for 12 seconds (a press closes it), and the pins of stops that are not driven are removed (`AppModel.stopFailNote`, `NavigationHUD`). The same note shows when "Add stop" on the drive lists fails. Built; the failing case not seen again yet.
+- **H4 seen on the phone simulator (run as a device build, `-flows.intro.noBundle YES`).** The walkthrough drew every page from the delivered pictures. Four seconds after Finish the data folder went from 36 walkthrough files, 17 tutorial files and the table to the 17 tutorial files and the table. The tutorial then ran from its delivered pictures, all 45 steps. Close keeps its pictures. Done on step 45 removed them and the empty folder. `scripts/install_intro_content.sh sim <id>` put all 54 files back.
+- **iPad with a test vehicle on file (2026-11-15, last look).** N3: the menus' inner margin is the tight one. N4 and N5: the Routes X is the size of the travel icons, and "Routes" and "Plan Trip" are the same size. N13 and N14: the share box opens under the directions window, which is centred. N16: the gauge's X is above the "F". N18: a tap on a town on the map opened its box with the blue phone number. B1: the planner X and the map key X are one size.
+- **Low-fuel line stayed after End.** The yellow line and pump that show where the tank runs low stayed on the map after the trip ended. Ending a trip now clears them (`AppModel.endNavigation`).
+- **N15, N16, N17 seen.** Rest window "Rest in 137 mi" at the left; its X tucks it to the bed icon; the icon brings it back. The gauge's X is at its top right by the "F". The compass shows a dash for the heading while standing still.
+- **Radio tap showed only an icon on a sideways phone (found by the sweep, seed 1023).** With a pop-up up and the Rest window open, the room left above the drive bar was 114 points, under the menu window's floor of 120, so the Radio window waited as an icon until the pop-up left (2.5 s). Now the window opened last gets the room and the Rest window waits as its bed icon (`WindowLayout.layoutDriving`), the same rule the other cards follow. The same seed now opens in 168 ms. The sweep's slow-open line now also prints the longest main-thread stall and where the windows stood at the tap.
+
+## Third post, 2026-11-15: one golden share for every size
+
+The owner's rule: every window, icon, text size and gap is a golden-ratio share of the screen, set once, so no screen needs its own settings. Small screens drop icon labels and give a menu the whole screen under the directions. Wide screens lay options side by side; tall screens stack them.
+
+What changed:
+
+- **One unit.** Body text is the short side over φ⁸ (2.1 %). `GoldenScale.unit` is that share over the 17 points body text is written at, never under 1 (the reading floor of a small screen). Every size written in points is multiplied by it: text (`ScaledFont`, `goldenFont`), frames (`goldenFrame`), padding (`goldenPadding`), the close X, the gauge, the speed bar, the drive bar buttons, window floors and widths in `WindowLayout`.
+- **No point caps.** Round buttons are the short side over φ⁶ (5.6 %) everywhere, card toggles the same, card margin φ⁹ (1.3 %), window gap φ⁸. The old clamps (36 to 56, 26 to 40, 10 to 16, 300 to 520) are gone; only the small-screen floors stay.
+- **Small screen rule.** `GoldenScale.small` (short side under about 494 points) now decides the phone layout, and the drive bar's stop buttons go without labels there.
+- **Wide or tall.** `GoldenScale.wide`; the Settings fuel type sits side by side on a wide window and stacks on a tall one.
+- **Shares, not fractions.** Route list cap is height over φ; suggestion lists are height over φ².
+
+Seen on the Mac (1456 x 834 and 1512 x 849): planner, route list, Settings, drive screen. Nothing clipped; the larger window draws the same picture, larger.
+
+Added after the first pass:
+
+- **One live unit.** `GoldenLive.shared.unit` is set by `ContentView` whenever the window size changes, and every `goldenFrame`, `goldenPadding`, `goldenFont` and `ScaledFont` reads it. All results are rounded to whole points, so edges stay sharp.
+- **Row gaps on the unit.** `GoldenLive.gap(_:)`; 269 `spacing:` values (3 to 20 points) in 24 files now use it. The walkthrough and tutorial pages scale with the unit too.
+- **Two faults the sweep found** in the first pass were fixed before the checks below.
+- **Test target.** `Deadline.swift` is now listed for the tests; `SmartcarLink` tells the set-up screen through a `signedIn` hook set by `AppModel`, so the tests compile it without the app.
+- **Two tests follow rules changed on purpose.** `LegGeometryTests` pins the off-road meters to the road itself (0 m on the road, 17 m beside it); the Spotify 401 line is the new sign-in wording.
+- **Table stamp.** `nwr_transmitters.tsv` has its line in `scripts/tables/TABLES.tsv`.
+
+Checks at this state (2026-11-16): macOS and iOS typecheck pass; swift-format clean; FLOWSTests 1013 run, 1 skipped, 0 failed; Rust tests pass; sweep 16 of 16 (seed 2100, four sizes); demo 29 of 29. The land gate has not been run and nothing is committed.
+
+Seen with the final build: Mac (planner, route list, drive screen, Settings); iPhone 17 simulator (planner, route list, drive screen, Radio menu, Settings, two walkthrough pages); iPad simulator (planner, route list, drive screen).
+
+Still not on the unit (said plainly): gaps of 0 to 2 points, a few offsets inside the gauge dial, the corner radius, the least tap size, the printed trip sheet. The text slider keeps Apple's text size steps; each step multiplies the share. (Changed 2026-11-16: the slider now stops at one step, xxxLarge, on every screen, and the two width limits are gone. See "Round 2026-11-16".)
+
+Low-fuel line after End: the code clears it; no trip that draws the line was run, so this is not seen live.
+
+Added in the second pass (2026-11-16):
+
+- **Small screen, one menu at a time.** On the phone a drive-bar menu (Radio, Music, Stops) now takes the full width under the directions window. The Rest window, the gauge and the strip icons it would lie under wait and come back when it closes (`WindowLayout.layoutDriving`). Seen on the iPhone 17 simulator.
+- **Settings never covers the directions on the phone.** While driving, the phone's Settings sheet stops under the directions window and has a solid background (`sheetUnderDirections` in `ContentView`). The backup covered the directions here; the third post forbids it. Seen: the turn stays in view above Settings.
+- **Wide or tall choices.** One view, `WideOrTallChoice` in `Theme.swift`, draws a short list of choices side by side on a wide window and as stacked rows on a tall one. Used for the Settings fuel type, "Screen light", and the fuel choice in the vehicle pop-up. Seen stacked on the phone (fuel type, Screen light).
+- **Corner radius on the unit.** Corner radii of 4 to 19 points in the UI files use `GoldenLive.gap`; the card radius does too. A drawn walkthrough scene keeps its own picture units.
+
+Checks after the second pass (2026-11-16): macOS and iOS typecheck pass (198 files); swift-format clean; FLOWSTests 1013 run, 1 skipped, 0 failed; Rust tests pass; sweep 16 of 16 (seed 2300, four sizes); demo 29 of 29. Seen: phone simulator (drive screen, full-width Radio, Settings under the directions, stacked fuel type and Screen light); Mac at 1456 x 834 (Settings with fuel type and Screen light side by side). The vehicle pop-up fuel choice was seen stacked on the phone too. The land gate has not been run and nothing is committed.
+
+## Round 2026-11-16 (the owner's fifth and sixth messages)
+
+The owner's words: OpenStreetMap hours approved as a free source; voicemail, Apple affiliate token, Spotify Client ID and terms are set aside; every pop-up is centred at the top, under the live directions; check that no text is cut off or spills; do the non-layout items first and the layout items last.
+
+Non-layout items, done first:
+
+- **Opening hours from OpenStreetMap.** Free hours fill in where no paid source answers. They go through the mirror ladder (`LiveHazardFeedFetcher.overpassElements`), never the main host alone.
+- **Three-second cap, late refresh.** A list never waits more than 3 seconds for hours; late answers fill the rows in when they arrive.
+- **The place's own time zone.** "Open" and "Closed" use the clock at the place, also for a place tapped on the map.
+- **Weather pill wording.** When the full line does not fit, the pill falls back to a shorter line instead of cutting a word.
+- **"Stop was not added" line.** It wraps to a second line instead of being cut.
+
+Layout items, done last:
+
+- **Pop-up rule.** Every pop-up is centred at the top, under the directions window. The Rest strip is centred on every screen size. Nothing sits above the directions.
+- **Sideways phone.** Fixes for the drive screen on a sideways phone, and a settle loop so windows stop moving after a size change.
+- **Header row gap** in the route list and **the gauge waits** under Settings on the phone.
+- **Settings wall.** On the phone while driving, Settings stops under the directions window; on iOS 26 the sheet is lifted 8 points so its top edge does not touch the window above.
+- **Drive and Walk switch.** The switch had a fixed height and cut its words at large text. It now has a least height (`MiniSegmented` in `PlannerStage.swift`).
+- **Slope note in Settings.** The button "Use my vehicle's number" sits under its note, as the fuel row's does. Side by side, large text left the note a column three words wide.
+
+Text size: one cap for every screen
+
+- What was seen on the Mac at 1200 x 800, by slider step: step 10 cut the planner's field and rows off; step 7 lost words; step 6 lost "100%" from the weather pill; step 5 (xxxLarge) was clean. On the 402 point phone the first accessibility step drew the planner wider than the screen.
+- Decision: the slider stops at step 5 on every screen (`TextScale.maxStepIndex`). Text can be 0.88 to 1.35 times its ideal share. This follows the third post: the slider is "a small +/- increment" from the ideal share, and one rule holds for all screens.
+- What this drops: the five accessibility text sizes on iPad and Mac, which the old rule allowed on wide screens. The owner can reverse this; the windows would then need to grow with the text.
+- Test changed for this new rule: `testTextScaleCapsFollowTheScreenWidth` now expects xxxLarge at 650, 1200 and 2560 points. The phone-width lines stand.
+- Not changed: the wide buttons "Plan route" and GO use `goldenFont` and do not follow the slider.
+- Testing note: a number passed as a launch flag must be typed, `-flows.textSizeIndex '<integer>5</integer>'`, or it is ignored.
+
+Seen with the final build (2026-11-16):
+
+- Mac at 1200 x 800, asked for step 10, draws step 5: planner, route list, drive screen with pop-ups, all of Settings. Also the drive screen and Settings at 1100 x 700, where the stop buttons drop their labels.
+- iPad simulator at step 5: planner with the map key, route list, drive screen with pop-ups, Settings (fuel choice side by side, slope note full width).
+- Phone simulator at step 0, at the phone's own size and at step 5: planner, route list, drive screen.
+
+Closed without change, and why:
+
+- Half-clear Radio cards, the route list tucking itself after ten seconds, and the height share of the road in view on the phone are the owner's own rules.
+- The radio "Add" chip is sized to its word like every chip. The "Truck parking" chip is 1 point off, inside the 0 to 2 point list above. A map mark click puts the picked row in view, as asked; the chips are one scroll up.
+- On the iPad at step 5 "No weak bridges" fills its chip to the edge. The words are whole.
+
+Open questions for the owner:
+
+- F13, the radio speaker moving to the beat, needs an audio tap with unsafe C callbacks, and taps do not work on streamed radio. It needs an approved unsafe island or a different effect.
+- iPad: the keyboard rises whenever the planner shows.
+- The text cap above.
+- Owed answers: N2 (wind rule: a gust of 46 mph or a steady 28 mph), D8, B12.
+- Not seen live: D9 to D13, B15 print, the "stop was not added" case, the low-fuel line after End, the red height bar, E2 "Closed" with a reopening time.
+
+Checks at this state (2026-11-16, after the last edit): swift-format clean; macOS and iOS typecheck pass (198 files); FLOWSTests 1014 run, 1 skipped, 0 failed; Rust tests 683 passed, 0 failed; sweep 16 of 16 (seed 2500, four sizes); demo 29 of 29. The land gate has not been run and nothing is committed.
+
+## After "I never said to stop" (2026-11-16, seventh message)
+
+Owed answers, from reading the code and checking outside sources:
+
+- N2, "No high winds". Yes, it weighs both. A route fails when the steady wind anywhere along it reaches 28 mph, or when any forecast gust reaches 46 mph (`rust/flows-core/src/wind_stability.rs`, used by `RouteService.windIsHard`). The gust cut is where the Weather Service's Wind Advisory begins (gusts 46 to 57 mph, steady 31 to 39 mph), which it words as making driving difficult for high profile vehicles. The steady cut is 3 mph under the advisory. Wyoming DOT, the state with the most blow-overs, warns of blow-over risk at gusts over 50 mph and closes roads to light, high-profile vehicles at 60 mph, and says there is no weight at which a truck is safe. So the rule trips before the blow-over range. Limits, said plainly: (1) no public body publishes a wind speed for "the truck does not wiggle", so the cut is the advisory's, not a measured one; (2) the rule is the same for every vehicle and does not know the load, and Wyoming's blow-overs are mostly empty or light trailers, which feel the wind below 46 mph; (3) the wind's angle to the road is not used to pass a road, which errs on the safe side; (4) when no forecast gave any wind, the route is not refused. A lower gust cut for an empty or tall vehicle from the garage would be an owner decision, since no primary source gives the number.
+- B12, ferries and ships. Timed ferry trips come from the operators' own timetables, about sixty operators. Past that, the federal ferry census (2024, public domain) is built in: 162 operators, 905 routes, 559 terminals, with who runs it, the terminals, the crossing time, the season and whether cars go aboard, but no times, so the card names the ferry and sends the rider to the operator. Outside the United States and its near neighbours a ferry shows only where a timetable feed covers it. Cruises: the nearest terminal plus a search link, no schedules. No fares anywhere.
+- D8, scanner buttons. They worked on map marks and spoken calls before; now a press also narrows the city list (seen).
+- iPad keyboard. Not a regression: the backup's planner also put the cursor in the destination field on show (`PlannerPanel.swift` `.onAppear`). It stays the owner's choice.
+
+Two faults found while walking the phone, both fixed and seen (iPhone 17 simulator, Milwaukee trip):
+
+- The food pick was lost when Trip Options went to its icon and came back. The search words now live in `PlannerStageModel.foodSearch` and `FoodSearchBlock` takes them back on show. Seen: "Chinese" with Meal timing on, card closed to its icon, opened again, the box still says Chinese and the Breakfast list and green stars return.
+- The meal-timed food rows had no open or closed line and no phone. `MealListsView.row` now shows `PlaceFactsLookup` like every other list. Seen: red "Closed (opens 10:00)" and "Closed (opens Tue 10:00)" with blue phone numbers. This also closes E2 (a closed place with its reopening time).
+- On the upright phone the road was not short of room in this state, so the ten-second tuck did not fire there; the return was tested through the X and the icon, which is the same path.
+
+Land gate run (2026-11-16, uncommitted tree): Rust fmt clean, clippy clean, 58 test suites pass, release oracles pass, bindings settled; swift-format clean; typecheck OK; Swift memory safety clean on macOS and iOS; FLOWSTests 1014 run, 1 skipped, 0 failed; Release builds for iOS, Mac, Watch and device with 0 warnings. The gate stopped at "tree not clean, commit first", so nothing was pushed. The first run failed at Rust fmt: the Rust files of this round had never been formatted or put through clippy. Fixed: `cargo fmt` (only this round's files changed), three clippy fixes in the library (`box_cover.rs`, `pixel_art/cottage.rs`, `pixel_art/props.rs`) and style-only fixes in `tests/central.rs` and `tests/pixel_art.rs` (no check changed). Sweep 16 of 16 (seed 2600) and demo 29 of 29 ran before the Rust formatting; the Rust tests and oracles ran after it.
+
+B15 seen on the phone simulator: the printer button in Trip Options opens Share link, Save PDF, Email plan and Print directions; Print directions opens the system print sheet with a one-page "FLOWS trip plan" (23 steps with miles). Still not seen live, because the state cannot be made on demand without false data: D9 (weather relay inside a red area), D10 to D13, the "stop was not added" note, the low-fuel line after End, the red height bar.
+
+### Answers owed, written 2026-11-16
+
+- B7 (closed-roads line on every route). It was a real fault and is fixed in this tree. The federal work-zone feed list changed its field shapes (state written out, true/false flags), so FLOWS kept no state feed and every route said "Couldn't check". `fetchWZDxRegistry` now reads both shapes, and the request limit per route went from 3 to 16. Seen live on the iPhone 17 simulator: Detroit to Milwaukee, Risk details open, the line is absent. The line still shows, rightly, when a state's feed does not answer.
+- B8 (Efficient against Cheapest). Cheapest is the lowest fuel cost in dollars; a toll route gives the chip up to a toll-free route that costs no more than the toll allowance extra in fuel. Efficient is the least fuel burned, from the route's own estimate: speed, stops in traffic, hills and wind (`TripCosts.routeFuelUnits`); length stands in only when a drive has no estimate. Walks get neither chip.
+- F16 (Apple affiliate programs). FLOWS uses none today: there is no affiliate or campaign token anywhere in the code. Apple's current program is the Performance Partners program (Apple Music, TV, Books and other services; links carry an affiliate token). The App Store part for apps ended in 2018. The token needs the owner's sign-in, which the owner said to ignore for now.
+- F18 (crash auto-text). No. After a hit and a stop FLOWS asks out loud, again and again, until the driver answers or dismisses it. It never texts or calls by itself: iOS lets no app do that. "Yes" opens the card with Call 911, a text to the contact with the report filled in, and a call to the contact; each needs one tap. A text sent with no tap would need a paid sending service and a server (the same thing as the voicemail item, ignored for now).
+- "Fastest" chip check: on Detroit to Milwaukee the first two cards read "+1 min" because a fourth card lower in the list holds "Fastest". Not a fault.
+
+## Round 2026-11-16 (second pass): "still a lot of bugs, uneven window spacing, pop-ups with different font sizes"
+
+Method: the debug demo trip now shows each driving pop-up in turn and saves a
+picture of the window (`FLOWS_DEMO_HOLD=2`, `DemoTripDriver.gallery`). I looked
+at every picture before and after.
+
+Found in the pictures (Mac, driving):
+
+1. Pop-up words came in six sizes (11, 12, 13, 14, 15, 16, 17 and footnote).
+2. Gaps under the directions were uneven (27, 40, 15, 25, 28 px).
+3. The call window stood on the left wall, not at the top centre.
+4. Chips had three different paddings.
+
+Fixed:
+
+- Every banner, notice, chip, question, the rest strip, the call window and
+  the crash check-in: words 15 (titles and buttons heavier, never bigger),
+  icons 20, chip padding 12 by 8.
+- One gap (`golden.pad`, the same `m.g` the layout uses) between the
+  directions and each item below. The two inner stacks in `bannerContent`
+  became groups, so an empty one no longer adds a gap.
+- The call window is a strip in the top-centre stack, under the rest strip
+  (`WindowLayout.layoutDriving`). This replaces the 2026-11-14 left-wall rule;
+  the owner's 2026-11-16 rule ("all pop-ups centred at the top, below the
+  directions") is newer. No test pinned the left wall.
+- Left as the owner described: the small X on the gauge ("above the F, not
+  raising the box").
+- F13 and other island questions: the standard answers them (no unsafe island
+  where a safe way exists). Not asked again.
+
+Widths now: cards and questions use the band width; one-line strips (rest,
+call) use 280 units; chips hug their words. All are centred.
+
+Checked after the change: Mac Debug build, demo 29 of 29, swift-format clean,
+FLOWSTests 1014 pass, sweep (seed 7716) result below when it ends.
+
+Still to audit the same way: planning, Routes, Trip Options, Settings,
+Vehicle limits, Risk legend at phone, iPad and Mac sizes.
+
+### Second pass, continued (2026-11-16, walked on the real screen)
+
+Found and fixed, each seen working in the Mac test copy:
+
+- Phone: the call strip is centred like every pop-up; its default height is 64.
+- After End, an empty band stayed above the route list (a probe height left by
+  a window that had gone). Probe heights are now kept per owner and dropped
+  when the owner leaves (`WindowRegistry.setProbeHeight(_:owner:_:)`).
+- Lists under Trip Options: rows that read the same "N mi along" go nearest
+  the road first (`PlacesAlongRoute.answer`).
+- Phone numbers read one way, "(608) 274-9662" (`PhoneNumber.display`); the
+  number dialled is unchanged.
+- Pressing a list row whose mark is outside the map brings the mark into view
+  with the road (`ContentView.showFocusedMark`, `framedBounds`).
+- Food with Meal timing off drew no marks: the meal lists, on leaving, wiped
+  the marks the plain list had just put up. Each list now tags its marks and
+  clears only its own (`FoodSearchStars.show/clear(by:)`).
+- Phone: under a tall red alert the weight chip was cut and the Rest strip
+  sat on it. The banner band was capped at a third of the screen; the cap is
+  now the golden share, 0.382 (`WindowRegistry.relayout`).
+
+Seen working, no change needed: Add turns to a purple Remove, pins a purple
+mark, adds the "Stop on the way" line and reroutes; Remove takes all of that
+back; pressing a mark on the road lights its row and scrolls it into view
+(83-mile trip, Food list); "BP" in capitals; Risk legend bottom right with the
+trip bar above it; Vehicle limits title bold and larger than its rows; Routes
+and Plan Trip words the same size; the Routes X as large as the icons; the
+directions centred with the degrees under the compass; nothing above the
+directions; pop-up words one size with even gaps at full and phone size.
+
+Left as they are: both road cards can say "Shortest" on the 0.1-mile demo
+trip (a tie); with Meal timing on, a trip that passes no meal time shows three
+empty meal lists; several marks at one spot light the top one's row.
+
+Not seen yet: presses on Apple's own map places (the screen tool cannot make
+that press on the Mac; needs taps in the iPhone simulator), pointer hover.
+
+### Third pass (2026-11-16, walked in the iPhone simulator)
+
+Gate run before this pass (gate3): format, both typechecks, Rust tests,
+FLOWSTests (1014 run, 1 skipped, 0 failed) and the size sweep were green; the
+land gate stopped at "tree not clean, commit first", as it should with no
+commit approved.
+
+Faults found by looking, and fixed:
+
+- Star row: "4.4" broke over two lines and the gold glint showed as a white
+  box on a light card. The number stays on one line and the glint is masked
+  to the stars (`StarsAndBucks`).
+- Lists that scroll gave no hint. One shared foot fade (`footFade` in
+  Theme.swift) now marks the drive stop list, the Trip Options list and the
+  route list when more is below.
+- The route chip said "+29 min" while the key point under it gave another
+  figure. Both now come from `FastestRoute.chipMinutes`.
+- A town's box on the map asked for opening hours and a phone number. Only
+  places of business ask now (`placeCardWords`).
+- Meal timing on a trip that passes no meal time showed three empty meals.
+  The plain list shows instead, under one line that says why.
+- A short trip with Meal timing on: the food asked for is kept when the card
+  tucks away, so the list is there when the card comes back.
+- Towing opened over the food picker left Food lit and Towing unlit, and the
+  picker came back when Towing closed. One card at a time now: a picker that
+  is still asking is dropped, an open list tucks into its lit button, and
+  the Towing button is lit while its card is open (`setAsideStopCard`).
+
+Seen working on the phone: Add in Trip Options shows the "Stop on the way"
+row with Remove; GO drives with the stop; taps work as soon as the drive
+starts; Gas, Hotels, the food picker and Towing open from the drive bar; the
+Rest strip and the directions are centred; a press on a map place opens its
+box.
+
+Still open after this pass: no visible confirmation after "Add stop" in the
+drive list; the gap above GO in Trip Options is wider than the chip gaps; the
+Meal timing switch sits flush at the right edge; the map place box sits left
+of centre to clear the icon column; pointer hover on the Mac; load order and
+preloading; the safe effect for F13.

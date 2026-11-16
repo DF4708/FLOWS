@@ -28,7 +28,7 @@ enum PlanSharing {
     static func sheet(_ route: PlannedRoute, model: AppModel) -> TripPlanSheet {
         var stops: [TripPlanSheet.Stop] = []
         if let stop = model.plannedStop, let name = stop.name {
-            stops.append(.init(name: name, miles: 0))
+            stops.append(.init(name: BrandMark.displayName(name), miles: 0))
         }
         stops.append(
             .init(name: route.destinationName, miles: route.distanceMeters / 1609.344))

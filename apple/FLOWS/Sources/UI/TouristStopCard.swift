@@ -29,12 +29,12 @@ struct TouristStopCard: View {
     private static let fees = TouristInfo.FeeTable.loadBundled()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 Image(systemName: "star.fill")
                     .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
+                    .goldenFrame(width: 36, height: 36)
                     .background(Theme.riskGreen)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 1) {
@@ -60,7 +60,7 @@ struct TouristStopCard: View {
             .foregroundStyle(.secondary)
 
             // Cost on the left, the website on the right.
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
                 if let fee = TouristInfo.knownFeeNote(name: stop.item.name, table: Self.fees) {
                     VStack(alignment: .leading, spacing: 2) {
                         sectionHeader("Cost to get in")
@@ -80,27 +80,31 @@ struct TouristStopCard: View {
 
             if hoursToday != nil || info?.isOpenNow != nil {
                 sectionHeader("Open hours")
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     if let line = hoursToday {
                         Text(line).scaledFont(.footnote)
                     }
-                    if let open = info?.isOpenNow {
-                        Text(open ? "Open now" : "Closed now")
-                            .scaledFont(.caption, weight: .heavy)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background((open ? Theme.riskGreen : Theme.riskRed).opacity(0.15))
-                            .foregroundStyle(open ? Theme.riskGreen : Theme.riskRed)
-                            .clipShape(Capsule())
+                    if let status = info?.status
+                        ?? info?.isOpenNow.map({ OpenStatus(isOpen: $0, until: .unknown) })
+                    {
+                        OpenStatusText(status: status).scaledFont(.caption)
                     }
                 }
+            }
+
+            if let phone = stop.item.phoneNumber.flatMap({ $0.isEmpty ? nil : $0 }) ?? info?.phone,
+                !phone.isEmpty
+            {
+                sectionHeader("Phone")
+                PhoneLink(number: phone, placeName: stop.item.name ?? "this place")
+                    .scaledFont(.footnote)
             }
 
             // What the place is, from Wikipedia. It scrolls inside the card, so
             // the card never grows past its slot.
             if let summary {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
                         Text(summary.text).scaledFont(.footnote)
                         Text(summary.licenseLine)
                             .scaledFont(size: 10)
@@ -108,7 +112,7 @@ struct TouristStopCard: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 140)
+                .goldenFrame(maxHeight: 140)
             }
 
             // The point of a tourist stop: make it part of the trip.
@@ -122,7 +126,7 @@ struct TouristStopCard: View {
                 } label: {
                     Label("Add to trip", systemImage: "plus.circle.fill")
                         .scaledFont(size: 14, weight: .heavy)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                        .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                         .background(Theme.cta)
                         .foregroundStyle(Theme.onCTA)
                         .clipShape(Capsule())
@@ -140,7 +144,8 @@ struct TouristStopCard: View {
             // Both are asked for at once: slow ratings never hold the words back.
             async let words = WikipediaSummary.get(name)
             info = await RatingsProvider.info(
-                name: name, latitude: c.latitude, longitude: c.longitude)
+                name: name, latitude: c.latitude, longitude: c.longitude,
+                secondsFromGMT: stop.item.timeZone?.secondsFromGMT())
             summary = await words
         }
     }
@@ -190,7 +195,7 @@ struct WebsiteButton: View {
                 Text("Website").scaledFont(size: 10, weight: .semibold)
             }
             .foregroundStyle(Theme.riskGreen)
-            .frame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
+            .goldenFrame(minWidth: Theme.tapMinimum, minHeight: Theme.tapMinimum)
         }
         .accessibilityLabel("Open their website")
     }

@@ -22,7 +22,10 @@ impl Light {
     #[must_use]
     pub fn new(dx: f32, dy: f32) -> Self {
         let n = (dx * dx + dy * dy).sqrt().max(1e-6);
-        Self { dx: dx / n, dy: dy / n }
+        Self {
+            dx: dx / n,
+            dy: dy / n,
+        }
     }
 
     /// The whole-pixel step toward the light, for lit-edge depth.
@@ -67,6 +70,7 @@ pub fn stars(c: &mut Canvas, y0: i32, y1: i32, count: u32, dim: Rgb, bright: Rgb
 /// Soft stretched clouds in rows `y0..y1`, lit from the `light` side: a
 /// cloud is thicker where noise is high, and its tone follows how much
 /// thicker it is than the point a little toward the light.
+#[allow(clippy::too_many_arguments)]
 pub fn clouds(
     c: &mut Canvas,
     y0: i32,
@@ -188,8 +192,8 @@ pub fn pine(
                 return None;
             }
             let side = across * light.dx;
-            let t = 0.45 + side * 0.38 - down * 0.18
-                + (hash01(px / 2, py / 2, seed ^ 5) - 0.5) * 0.3;
+            let t =
+                0.45 + side * 0.38 - down * 0.18 + (hash01(px / 2, py / 2, seed ^ 5) - 0.5) * 0.3;
             let col = ramp.dither(t, px, py);
             Some(match haze {
                 Some((hz, k)) => mix(col, hz, k),

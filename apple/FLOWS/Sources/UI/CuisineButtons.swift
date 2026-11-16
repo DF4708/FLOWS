@@ -17,7 +17,7 @@ struct CuisineButtons: View {
         // Even rows, never one button alone on the last; a cuisine with a
         // country wears its flag, the others a small drawn picture of the
         // food. The word sits on a dark pill so it reads over either.
-        BalancedRowsLayout(minItemWidth: 96, spacing: 6) {
+        BalancedRowsLayout(minItemWidth: 96, spacing: GoldenLive.gap(6)) {
             ForEach(FoodCategory.allCases) { category in
                 Button {
                     onPick(category)
@@ -25,11 +25,11 @@ struct CuisineButtons: View {
                     Text(category.rawValue)
                         .scaledFont(size: 13, weight: .semibold)
                         .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
+                        .goldenPadding(.horizontal, 8)
+                        .goldenPadding(.vertical, 2)
                         .background(Capsule().fill(Color.black.opacity(0.6)))
                         .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .goldenFrame(maxWidth: .infinity, minHeight: 34)
                         .background(CuisineFlag(category: category))
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(Theme.fill(0.12), lineWidth: 1))
@@ -44,6 +44,7 @@ struct CuisineButtons: View {
 /// Empty, the cuisine buttons show; with words, only the matching places do.
 struct FoodSearchBlock: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var stage: PlannerStageModel
     let route: PlannedRoute
     /// Meal timing is on: what is found sorts under Breakfast, Lunch and Dinner.
     var mealTimed = false
@@ -53,8 +54,8 @@ struct FoodSearchBlock: View {
     @State private var listening = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 TextField("Search food on this road", text: $text)
                     .textFieldStyle(.roundedBorder)
                     .scaledFont(.caption)
@@ -75,7 +76,7 @@ struct FoodSearchBlock: View {
                     } label: {
                         Image(systemName: listening ? "mic.fill" : "mic")
                             .foregroundStyle(listening ? Theme.cta : Color.secondary)
-                            .frame(minWidth: 32, minHeight: 32)
+                            .goldenFrame(minWidth: 32, minHeight: 32)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Say what to eat")
@@ -89,12 +90,31 @@ struct FoodSearchBlock: View {
             }
             // Nothing is looked up until a cuisine is picked or a name is typed.
             if !asked.isEmpty {
-                if mealTimed {
+                if mealTimed, !stage.ovals.isEmpty {
                     MealListsView(route: route, search: asked)
                 } else {
+                    // A short trip passes no meal time: three empty meals
+                    // hid every place that was asked for (seen with Pizza
+                    // on an 80 minute trip). The plain list shows instead.
+                    if mealTimed {
+                        Text("No meal time is on this trip. Here is every match on this road.")
+                            .scaledFont(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     PlaceListView(kind: .food, route: route, search: asked)
                 }
             }
         }
+        // The card tucks into its icon when left alone for ten seconds and
+        // this view goes with it. What was asked is kept beside the lit
+        // button, so the list is there again when the card comes back
+        // (seen lost on the phone, 2026-11-16).
+        .onAppear {
+            if asked.isEmpty, !stage.foodSearch.isEmpty {
+                text = stage.foodSearch
+                asked = stage.foodSearch
+            }
+        }
+        .onChange(of: asked) { _, new in stage.foodSearch = new }
     }
 }

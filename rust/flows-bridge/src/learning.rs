@@ -97,6 +97,7 @@ mod ffi {
         fn flows_learning_everyday_feature_index_space() -> i64;
         fn flows_learning_everyday_feature_count() -> i64;
         fn flows_learning_everyday_quantile(values: &[f64], q: f64) -> FlowsLearningOptional;
+        fn flows_preload_pick(counts: &[f64]) -> i64;
         fn flows_learning_everyday_radius_miles(trip_miles: &[f64]) -> f64;
         fn flows_learning_everyday_mean_trip_miles(trip_miles: &[f64]) -> FlowsLearningOptional;
         fn flows_learning_everyday_trip_miles_sd(trip_miles: &[f64]) -> FlowsLearningOptional;
@@ -334,6 +335,15 @@ pub fn flows_learning_everyday_feature_index_space() -> i64 {
 }
 pub fn flows_learning_everyday_feature_count() -> i64 {
     lr::EVERYDAY_FEATURE_COUNT
+}
+/// Which button to load ahead from the picks counted per button, or -1 for
+/// none. A fault inside reads as none: nothing is loaded on a guess.
+pub fn flows_preload_pick(counts: &[f64]) -> i64 {
+    contain(-1, || {
+        flows_core::preload::preload_pick(counts)
+            .and_then(|i| i64::try_from(i).ok())
+            .unwrap_or(-1)
+    })
 }
 pub fn flows_learning_everyday_quantile(values: &[f64], q: f64) -> FlowsLearningOptional {
     contain(NONE, || optional(lr::everyday_quantile(values, q)))

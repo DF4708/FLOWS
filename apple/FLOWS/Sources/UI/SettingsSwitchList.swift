@@ -60,3 +60,93 @@ struct SettingsSwitchList: View {
         }
     }
 }
+
+/// Settings, under Vehicle limits: a box truck's box size and the trailer's
+/// height. Both feed the low-bridge check (owner, 2026-11-14).
+struct VehicleSizeRows: View {
+    @EnvironmentObject private var model: AppModel
+    @AppStorage(BoxSizeWords.metricKey) private var boxMetric = false
+
+    var body: some View {
+        if model.vehicleShape == .box {
+            HStack {
+                Text(BoxSizeWords.label(feet: model.boxTruckLengthFeet, metric: boxMetric))
+                    .scaledFont(.caption)
+                    .goldenFrame(width: 90, alignment: .leading)
+                BoxSizeSlider(lengthFeet: $model.boxTruckLengthFeet)
+            }
+            if let stands = BoxSizeWords.stands(feet: model.boxTruckLengthFeet) {
+                Text(stands)
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            Text(TrailerHeightWords.label(feet: model.trailerHeightFeet))
+                .scaledFont(.caption)
+                .goldenFrame(width: 90, alignment: .leading)
+            Slider(value: $model.trailerHeightFeet, in: 0...14, step: 0.25)
+        }
+        Text("While towing, low bridges are checked against the taller of the two.")
+            .scaledFont(.caption2)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// A box truck's box length on a slider, in feet or in meters (feet first;
+/// owner, 2026-11-14). The length is kept in feet either way, and a length
+/// between two rental sizes is checked as the taller one.
+struct BoxSizeSlider: View {
+    @Binding var lengthFeet: Double
+    @AppStorage(BoxSizeWords.metricKey) private var metric = false
+
+    var body: some View {
+        let range = TowingLimits.boxLengthRangeFeet
+        let shown = min(max(lengthFeet, range.lowerBound), range.upperBound)
+        let per = BoxSizeWords.feetPerMeter
+        HStack(spacing: GoldenLive.gap(8)) {
+            if metric {
+                Slider(
+                    value: Binding(get: { shown / per }, set: { lengthFeet = $0 * per }),
+                    in: (range.lowerBound / per)...(range.upperBound / per), step: 0.25)
+            } else {
+                Slider(
+                    value: Binding(get: { shown }, set: { lengthFeet = $0 }),
+                    in: range, step: 1)
+            }
+            Picker("Unit", selection: $metric) {
+                Text("ft").tag(false)
+                Text("m").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Box size")
+    }
+}
+
+enum BoxSizeWords {
+    static let metricKey = "flows.boxSizeMetric"
+    static let feetPerMeter = 3.28084
+
+    /// "Box 16 ft", "Box 4.9 m", or "Box size" before a size is picked.
+    static func label(feet: Double, metric: Bool) -> String {
+        guard feet > 0 else { return "Box size" }
+        return metric ? "Box \((feet / feetPerMeter).fixed(1)) m" : "Box \(feet.fixed(0)) ft"
+    }
+
+    /// "Stands 11'0\" tall", from the rental size this length is checked as.
+    static func stands(feet: Double) -> String? {
+        TowingLimits.boxTruckSize(lengthFeet: feet).map {
+            "Stands " + FilterLimits.feetAndInches(feet: $0.clearanceFeet) + " tall"
+        }
+    }
+}
+
+enum TrailerHeightWords {
+    static func label(feet: Double) -> String {
+        feet > 0 ? "Trailer " + FilterLimits.feetAndInches(feet: feet) : "Trailer: none"
+    }
+}

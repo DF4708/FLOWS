@@ -55,6 +55,10 @@ final class SmartcarLink: ObservableObject {
     /// several cars on the account the first listed one was read, whoever's
     /// it was. nil keeps the first.
     var wantedVehicle: () -> (make: String, model: String)? = { nil }
+    /// Told when the sign-in is answered, so the set-up screen's box turns
+    /// green. Set by AppModel: this file is compiled by the tests, which
+    /// have no set-up screen.
+    var signedIn: () -> Void = {}
     /// The car chosen from the account, kept until it is gone from it.
     private var chosenVehicleID: String?
 
@@ -121,7 +125,7 @@ final class SmartcarLink: ObservableObject {
             body: "grant_type=authorization_code&code=\(code)"
                 + "&redirect_uri=\(Self.redirectURI)")
         if connected {
-            LinkSetup.shared.smartcarConnected()
+            signedIn()
             await refreshData()
         }
     }

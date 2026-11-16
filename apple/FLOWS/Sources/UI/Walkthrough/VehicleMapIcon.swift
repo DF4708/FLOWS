@@ -22,9 +22,9 @@ struct VehicleMapIcon: View {
         // A fixed glyph: the disc is a fixed size, so a glyph that grew with
         // the text-size setting was cut off by the circle at large sizes.
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .bold))
+            .goldenFont(size: 15, weight: .bold)
             .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
+            .goldenFrame(width: 32, height: 32)
             .background(color.gradient)
             .clipShape(Circle())
             .overlay(Circle().stroke(.white, lineWidth: 2.5))

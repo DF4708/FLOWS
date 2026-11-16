@@ -25,6 +25,9 @@ final class WindowRegistry: ObservableObject {
     private var safe = WindowInsets()
     private var bannersHeight: CGFloat = 0
     private var contentHeights: [WindowSlot: CGFloat] = [:]
+    private var probeHeights: [WindowSlot: [UUID: CGFloat]] = [:]
+    /// How wide the drive bar drew (it hugs its buttons on a wide window).
+    private var barWidth: CGFloat?
     private var baseIconCount = 2
     private var column: [ColumnEntry] = []
     /// The tallest the window has been at this width: the keyboard shrinks
@@ -41,6 +44,10 @@ final class WindowRegistry: ObservableObject {
 
     func isOpen(_ slot: WindowSlot) -> Bool { open.contains(slot) }
 
+    /// The height a window's content last measured at (the screen sweep
+    /// prints it beside a window that drew somewhere else).
+    func measuredHeight(_ slot: WindowSlot) -> CGFloat? { contentHeights[slot] }
+
     /// Open but no room: the window is showing as its icon.
     func isCollapsed(_ slot: WindowSlot) -> Bool { result.collapsed.contains(slot) }
 
@@ -56,6 +63,7 @@ final class WindowRegistry: ObservableObject {
     func entryIcon(_ key: String) -> CGRect? { result.entryIcons[key] }
     var bandWidth: CGFloat { result.bandWidth }
     var menuRender: CGRect { result.menuRender }
+    var instrumentRoom: CGFloat { result.instrumentRoom }
     var metrics: WindowLayout.Metrics { WindowLayout.metrics(goldenSize ?? screen) }
 
     /// Which windows are open, in the order they were opened (a window that
@@ -70,7 +78,10 @@ final class WindowRegistry: ObservableObject {
         // A window that closed forgets its measured height: a tucked window
         // draws one empty padded frame for a moment, and that stale size came
         // back with it, opening it again at the wrong size.
-        for slot in open where !wanted.contains(slot) { contentHeights[slot] = nil }
+        for slot in open where !wanted.contains(slot) {
+            contentHeights[slot] = nil
+            hovered.remove(slot)
+        }
         for slot in wanted where !next.contains(slot) { next.append(slot) }
         guard newState != state || next != open || icons != baseIconCount || newColumn != column
         else { return }
@@ -130,20 +141,50 @@ final class WindowRegistry: ObservableObject {
         relayout()
     }
 
+    /// A band (banners, pop-up) is measured by whichever screen is up. Each
+    /// measuring view owns its number and gives it back when it goes away:
+    /// the driving screen's last banner height stayed behind after End and
+    /// held an empty band open above the route list.
+    func setProbeHeight(_ slot: WindowSlot, owner: UUID, _ height: CGFloat?) {
+        var owners = probeHeights[slot] ?? [:]
+        owners[owner] = height
+        probeHeights[slot] = owners
+        setContentHeight(slot, owners.values.max() ?? 0)
+    }
+
+    /// The drive bar's drawn width: the windows it opens sit above it and are
+    /// no wider.
+    func setBarWidth(_ width: CGFloat) {
+        guard width > 0.5, abs((barWidth ?? 0) - width) > 0.5 else { return }
+        barWidth = width
+        relayout()
+    }
+
     /// A window's measured natural height. The banner and pop-up bands are
-    /// capped (a third and a half of the screen) and scroll past that.
+    /// capped (a third and a half of the screen) and scroll past that. The
+    /// cap is applied when the windows are placed, so a screen that grows
+    /// back (the keyboard going down) gives the band its room back.
     func setContentHeight(_ slot: WindowSlot, _ height: CGFloat) {
         switch slot {
         case .banners:
-            setBannersHeight(min(height, screen.height / 3))
+            setBannersHeight(height)
         case .popup:
-            setPopupHeight(height > 0.5 ? min(height, screen.height / 2) : nil)
+            setPopupHeight(height > 0.5 ? height : nil)
         default:
             // A window that is closing draws empty for a moment. That zero
             // must not stay as its height: the next thing opened in the slot
             // would have "no room" and show only as its icon, where it can
-            // never be measured again.
-            if height <= 0.5, [.cards, .infoCard, .vehicleLimits, .risk].contains(slot) {
+            // never be measured again. The left menu too: tucked and brought
+            // back, a late zero left it with no frame and no icon, and the
+            // driver was stuck with neither (owner, Trip Options). The rest
+            // and call windows too: the rest window tucked into its bed icon
+            // kept a zero height, so the icon took it out of the pile and
+            // nothing came back. The trip bar the same way: its icon did
+            // nothing on the Mac route screen.
+            if height <= 0.5,
+                [.cards, .infoCard, .vehicleLimits, .risk, .leftMenu, .rest, .call, .tripPill]
+                    .contains(slot)
+            {
                 if contentHeights[slot] != nil {
                     contentHeights[slot] = nil
                     relayout()
@@ -169,18 +210,96 @@ final class WindowRegistry: ObservableObject {
         closeButtonSizes[id] = nil
     }
 
+    // MARK: room for the road
+
+    /// When each window was last touched, and which the pointer is over. Not
+    /// published: nothing redraws for it, a timer reads it.
+    private var lastUse: [WindowSlot: Date] = [:]
+    private var hovered: Set<WindowSlot> = []
+
+    func noteUse(_ slot: WindowSlot) { lastUse[slot] = Date() }
+
+    func setHover(_ slot: WindowSlot, _ over: Bool) {
+        if over { hovered.insert(slot) } else { hovered.remove(slot) }
+        lastUse[slot] = Date()
+    }
+
+    /// Whether the driver is using a window: the pointer is over it, or it
+    /// was touched within `seconds`.
+    func inUse(_ slot: WindowSlot, within seconds: TimeInterval) -> Bool {
+        if hovered.contains(slot) { return true }
+        guard let at = lastUse[slot] else { return false }
+        return Date().timeIntervalSince(at) < seconds
+    }
+
+    /// The part of the screen no window covers while a road is being chosen:
+    /// right of the left menu, left of the right column's windows and icons.
+    /// On an upright phone the windows stack up from the bottom and the trip
+    /// strip sits at the top, so it is the band between them. (The strip
+    /// counted as the highest window, which left no band at all and the
+    /// road under the route list.)
+    func freeMapArea(_ size: CGSize) -> CGRect {
+        if windowClass == .phone {
+            var top: CGFloat = 0
+            var floor = size.height
+            for (_, frame) in result.frames where frame.width > 0 && frame.height > 0 {
+                // Windows only: the icons at the top right are no edge.
+                guard frame.width >= size.width * 0.5 else { continue }
+                if frame.midY < size.height / 2 {
+                    top = max(top, frame.maxY)
+                } else {
+                    floor = min(floor, frame.minY)
+                }
+            }
+            return CGRect(x: 0, y: top, width: size.width, height: max(floor - top, 0))
+        }
+        var left: CGFloat = 0
+        var right = size.width
+        let menu = result.menuRender
+        if menu.width > 0, menu.midX < size.width / 2 { left = max(left, menu.maxX) }
+        let rightSide: Set<WindowSlot> = [.vehicleLimits, .risk, .tripPill, .infoCard, .iconColumn, .settings]
+        for (slot, rect) in result.frames
+        where rightSide.contains(slot) && rect.width > 0 && rect.height > 0 && rect.midX > size.width / 2 {
+            right = min(right, rect.minX)
+        }
+        for rect in result.entryIcons.values where rect.width > 0 && rect.midX > size.width / 2 {
+            right = min(right, rect.minX)
+        }
+        return CGRect(x: left, y: 0, width: max(right - left, 0), height: size.height)
+    }
+
+    /// The road has too little room: the free part of the map is under the
+    /// small golden share (38.2%) of the screen's width or height. A phone on
+    /// its side keeps the framing its panel asks for and is never "tight".
+    func routeRoomIsTight(_ size: CGSize) -> Bool {
+        guard size.width > 0, size.height > 0 else { return false }
+        if windowClass == .phone, size.width > size.height { return false }
+        let free = freeMapArea(size)
+        return free.width < size.width * 0.382 || free.height < size.height * 0.382
+    }
+
     private func relayout() {
         var input = WindowLayoutInput(
             screen: screen, goldenSize: goldenSize, safe: safe, state: state, open: open,
-            popupHeight: popupHeight, bannersHeight: bannersHeight,
-            contentHeights: contentHeights, iconCount: baseIconCount, column: column)
+            popupHeight: popupHeight.map { min($0, screen.height / 2) },
+            // The golden share of the screen: at a third, a phone cut the
+            // weight chip under a tall red alert.
+            bannersHeight: min(bannersHeight, screen.height * 0.382),
+            contentHeights: contentHeights, iconCount: baseIconCount, column: column,
+            barWidth: barWidth)
         var next = WindowLayout.layout(input)
         // A window with no room shows as an icon, and that icon takes a
         // place in the strip, which can take room from the others.
+        // A longer strip can send one more window to its icon, so this runs
+        // until every waiting window has its place in the strip.
         if !next.collapsed.isEmpty, column.isEmpty {
-            input.iconCount = baseIconCount + next.collapsed.count
-            let again = WindowLayout.layout(input)
-            if again.collapsed.count >= next.collapsed.count { next = again }
+            var counted = 0
+            for _ in 0..<4 where next.collapsed.count > counted {
+                counted = next.collapsed.count
+                input.iconCount = baseIconCount + counted
+                let again = WindowLayout.layout(input)
+                if again.collapsed.count >= counted { next = again } else { break }
+            }
         }
         if next != result { result = next }
     }
@@ -205,8 +324,12 @@ struct WindowBox<Content: View>: View {
     var measured = true
     var probe = false
     var alignment: Alignment = .top
+    /// False for a window whose content names its own drawn box (the drive
+    /// bar: its row is the whole width, the card you see is not).
+    var tagsRegion = true
     @ViewBuilder var content: Content
     @State private var natural: CGFloat = 0
+    @State private var owner = UUID()
 
     var body: some View {
         ZStack {
@@ -220,8 +343,9 @@ struct WindowBox<Content: View>: View {
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height
                     } action: {
-                        registry.setContentHeight(slot, $0)
+                        registry.setProbeHeight(slot, owner: owner, $0)
                     }
+                    .onDisappear { registry.setProbeHeight(slot, owner: owner, nil) }
             }
             if let rect = drawRect {
                 visible(rect)
@@ -263,7 +387,7 @@ struct WindowBox<Content: View>: View {
                             LinearGradient(
                                 colors: [.black, .clear], startPoint: .top, endPoint: .bottom
                             )
-                            .frame(height: 16)
+                            .goldenFrame(height: 16)
                         }
                     } else {
                         Color.black
@@ -274,7 +398,7 @@ struct WindowBox<Content: View>: View {
             } else {
                 content
                     .frame(width: rect.width)
-                    .chromeRegion("window.\(slot.rawValue)")
+                    .modifier(WindowRegionTag(id: tagsRegion ? "window.\(slot.rawValue)" : nil))
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height
                     } action: {
@@ -283,24 +407,80 @@ struct WindowBox<Content: View>: View {
                     .frame(width: rect.width, height: rect.height, alignment: alignment)
             }
         }
+        // Which window the driver is using (a window not in use steps aside
+        // when the road needs the room). Both gestures only watch.
+        .onHover { registry.setHover(slot, $0) }
+        .simultaneousGesture(TapGesture().onEnded { registry.noteUse(slot) })
+        .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in registry.noteUse(slot) })
         .position(x: rect.midX, y: rect.midY)
     }
 }
 
-/// The round X every window shares (W2, W4): as big as the round icons, so
-/// the finger that opened the window can close it.
-/// The app's one X: the same glyph, size and hit area on every close button
-/// (the travel-button size, `golden.iconSmall`). Every close control draws this.
+/// Names a window's drawn box, or leaves it unnamed.
+private struct WindowRegionTag: ViewModifier {
+    let id: String?
+
+    func body(content: Content) -> some View {
+        if let id { content.chromeRegion(id) } else { content }
+    }
+}
+
+/// The app's one X: the same glyph and size on every close button. Every
+/// close control draws this.
+///
+/// It is as tall as the first line of words beside it and as wide as it is
+/// tall (owner, 2026-11-14: the X "should not be raising the height of the
+/// Risk % line or the box"; it was the travel-button size before, which made
+/// every title row taller). The finger still gets a full-size target: the
+/// tap area reaches past the drawn box without taking room in the layout.
 struct CloseGlyph: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.golden) private var golden
+    @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = CloseGlyph.lineHeight
     var tint: Color = .secondary
+    /// The point size of the words on the line the X shares (a window title is
+    /// 15). A window whose first line is smaller says so, and its X shrinks
+    /// with it.
+    var lineSize: CGFloat = 15
+    /// Set where the X shares its row with round icons (the Routes window):
+    /// it is then as big as they are (owner, 2026-11-15).
+    var iconSide: CGFloat?
+
+    /// The height of a 15-point first line.
+    static let lineHeight: CGFloat = 18
+
+    private var side: CGFloat {
+        if let iconSide { return iconSide }
+        #if os(macOS)
+            // No Dynamic Type on the Mac: the text-size setting is applied by
+            // hand, the same way the words are (ScaledFont).
+            return (Self.lineHeight * lineSize / 15 * TextScale.factor(typeSize) * golden.unit).rounded()
+        #else
+            return (scaledSide * lineSize / 15 * golden.unit).rounded()
+        #endif
+    }
 
     var body: some View {
-        Image(systemName: "xmark.circle.fill")
-            .font(.system(size: golden.iconSmall * 0.7))
-            .foregroundStyle(tint)
-            .frame(width: golden.iconSmall, height: golden.iconSmall)
-            .contentShape(Rectangle())
+        // Sideways the target is a full finger wide; up and down it reaches
+        // less, so it never takes a tap meant for the row under the title.
+        let across = max((Theme.tapMinimum - side) / 2, 0)
+        let upDown = min(across, 8)
+        return Group {
+            if iconSide != nil {
+                // The round glyph fills an icon-sized X edge to edge, like the
+                // round icons it stands beside.
+                Image(systemName: "xmark.circle.fill").resizable().scaledToFit()
+            } else {
+                Image(systemName: "xmark.circle.fill").font(.system(size: side * 0.82))
+            }
+        }
+        .foregroundStyle(tint)
+        .frame(width: side, height: side)
+        .padding(.horizontal, across)
+        .padding(.vertical, upDown)
+        .contentShape(Rectangle())
+        .padding(.horizontal, -across)
+        .padding(.vertical, -upDown)
     }
 }
 
@@ -309,11 +489,12 @@ struct WindowCloseButton: View {
     /// Names the button in the registry's size record (the sweep checks it).
     var id = "window"
     let label: String
+    var iconSide: CGFloat?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            CloseGlyph()
+            CloseGlyph(iconSide: iconSide)
                 .onGeometryChange(for: CGSize.self) {
                     $0.size
                 } action: {

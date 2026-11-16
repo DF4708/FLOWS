@@ -21,6 +21,9 @@ struct WalkthroughPlace: Equatable, Sendable {
     var symbolRaw: String
     var latitude: Double
     var longitude: Double
+    /// The address as typed. A place no lookup matched keeps these words
+    /// and a zero point.
+    var address: String?
 }
 
 /// What the walkthrough has heard so far. A value type: Back never clears
@@ -45,6 +48,8 @@ struct WalkthroughDraft: Equatable, Sendable {
     /// By trip-needs id.
     var tripNeeds: [String: Double] = [:]
     var emergencyContact = ""
+    var emergencyPhone = ""
+    var emergencyAddress = ""
     var textScale = 1.0
     var favourites: [WalkthroughPlace] = []
     /// 3D terrain and Police and fire calls start on; the screen light follows
@@ -52,32 +57,27 @@ struct WalkthroughDraft: Equatable, Sendable {
     var show3D = true
     var policeFire = true
     var screenLight: Bool?
+    /// The last question (owner, 2026-11-14): show the tutorial after Finish.
+    var takeTutorial = false
 }
 
-/// The pages of the walkthrough, in order.
+/// The pages of the walkthrough, in order (owner, 2026-11-14): a moving
+/// page about FLOWS first, then the coast drive with the first three
+/// questions, the beach with the settings, the garage and the bedroom.
 enum WalkthroughPage: Int, CaseIterable, Sendable {
-    case welcome, settings, vehicle, personal
-
-    /// How many steps the page has. Welcome and settings are one step each;
-    /// the vehicle page asks eight questions one at a time and the personal
-    /// page four.
-    var stepCount: Int {
-        switch self {
-        case .welcome, .settings: 1
-        case .vehicle: 8
-        case .personal: 4
-        }
-    }
+    case welcome, coast, settings, vehicle, personal
 }
 
-/// The eight vehicle questions, in the order they are asked.
+/// The vehicle questions, in the order they are asked. Height and the
+/// steepest road are two questions.
 enum VehicleStep: Int, CaseIterable, Sendable {
-    case makeAndModel, fuel, icon, limits, tireSensor, zoom, smartcar, tripNeeds
+    case makeAndModel, fuel, icon, height, steepness, tireSensor, zoom, smartcar, tripNeeds
 }
 
-/// The four personal questions, in the order they are asked.
+/// The personal questions, in the order they are asked. The state can leave
+/// the keys question out; "Take a tutorial?" is always the last question.
 enum PersonalStep: Int, CaseIterable, Sendable {
-    case contact, textSize, places, keys
+    case contact, textSize, places, keys, tutorial
 }
 
 /// The walkthrough's pure state machine: where the traveler is, and what
@@ -96,46 +96,111 @@ struct WalkthroughState: Equatable, Sendable {
     private(set) var step = 0
     var draft = WalkthroughDraft()
 
+    /// How many switch rows the settings page has after the music question,
+    /// and how many of them fit the question window at once. The screen
+    /// sets both; the rows are then asked in sets that fit, so the window
+    /// never scrolls.
+    private(set) var settingsRowCount = 9
+    private(set) var rowsPerSet = 5
+
+    /// Whether the keys question is asked at all. A key already stored on
+    /// this device has nothing to ask (owner, 2026-11-14), so with every key
+    /// stored the bedroom goes from the favourite places to the tutorial question.
+    private(set) var asksKeys = true
+
+    /// The screen says whether any key is still missing.
+    mutating func ask(keys: Bool) {
+        asksKeys = keys
+        if page == .personal { step = min(step, stepCount(.personal) - 1) }
+    }
+
+    /// The settings rows fall in this many sets.
+    var settingsSets: Int {
+        max(1, (settingsRowCount + rowsPerSet - 1) / rowsPerSet)
+    }
+
+    /// The screen measured again: keep the traveler on a set that exists.
+    mutating func fit(settingsRows: Int, perSet: Int) {
+        settingsRowCount = max(1, settingsRows)
+        rowsPerSet = max(1, perSet)
+        if page == .settings { step = min(step, stepCount(.settings) - 1) }
+    }
+
+    /// How many steps a page has. The welcome and coast pages are one step
+    /// each; the settings page asks about music first and then its rows in
+    /// sets; the garage and the bedroom ask one question at a time.
+    func stepCount(_ page: WalkthroughPage) -> Int {
+        switch page {
+        case .welcome, .coast: 1
+        case .settings: 1 + settingsSets
+        case .vehicle: VehicleStep.allCases.count
+        case .personal: PersonalStep.allCases.count - (asksKeys ? 0 : 1)
+        }
+    }
+
+    /// The settings rows (by index) on show at this step: none on the music
+    /// step, then even sets.
+    var settingsRows: Range<Int> {
+        guard page == .settings, step >= 1 else { return 0..<0 }
+        let set = step - 1
+        let sets = settingsSets
+        return (set * settingsRowCount / sets)..<((set + 1) * settingsRowCount / sets)
+    }
+
     init(draft: WalkthroughDraft = WalkthroughDraft()) {
         self.draft = draft
     }
 
     /// The step's position from the very first step, for a progress dot row.
     var position: Int {
-        WalkthroughPage.allCases.prefix(page.rawValue).reduce(0) { $0 + $1.stepCount } + step
+        WalkthroughPage.allCases.prefix(page.rawValue).reduce(0) { $0 + stepCount($1) } + step
     }
 
-    static var totalSteps: Int {
-        WalkthroughPage.allCases.reduce(0) { $0 + $1.stepCount }
+    var totalSteps: Int {
+        WalkthroughPage.allCases.reduce(0) { $0 + stepCount($1) }
     }
 
     var isFirstStep: Bool { page == .welcome && step == 0 }
 
-    var isLastStep: Bool { page == .personal && step == page.stepCount - 1 }
+    var isLastStep: Bool { page == .personal && step == stepCount(page) - 1 }
 
     var vehicleStep: VehicleStep? {
         page == .vehicle ? VehicleStep(rawValue: step) : nil
     }
 
     var personalStep: PersonalStep? {
-        page == .personal ? PersonalStep(rawValue: step) : nil
+        guard page == .personal else { return nil }
+        // With the keys question left out, the steps after it move up one.
+        let skip = !asksKeys && step >= PersonalStep.keys.rawValue
+        return PersonalStep(rawValue: step + (skip ? 1 : 0))
     }
 
-    /// Forward is allowed when the current step's required answers exist.
-    /// The settings page needs the terms answered Yes and a music answer
-    /// (the other switches start Yes). Every vehicle and personal question
-    /// can be skipped, so they always advance.
-    var canAdvance: Bool {
+    /// What this step still needs before Next, in plain words; empty when
+    /// nothing is missing. The terms need a Yes and the music question needs
+    /// an answer; every other question has a starting answer or can be
+    /// skipped.
+    var missing: [String] {
         switch page {
-        case .welcome, .vehicle, .personal: true
-        case .settings: draft.terms == true && draft.music != nil
+        case .coast:
+            switch draft.terms {
+            case true?: return []
+            case false?: return ["FLOWS needs a Yes to the terms to start."]
+            case nil: return ["Please answer the terms question."]
+            }
+        case .settings where step == 0:
+            return draft.music == nil ? ["Please answer the music question."] : []
+        case .welcome, .settings, .vehicle, .personal:
+            return []
         }
     }
+
+    /// Forward is allowed when nothing is missing on this step.
+    var canAdvance: Bool { missing.isEmpty }
 
     /// Forward: the next step, the next page, or Finish.
     mutating func forward() -> Outcome {
         guard canAdvance else { return .blocked }
-        if step + 1 < page.stepCount {
+        if step + 1 < stepCount(page) {
             step += 1
             return .moved
         }
@@ -160,7 +225,7 @@ struct WalkthroughState: Equatable, Sendable {
             return false
         }
         page = previous
-        step = previous.stepCount - 1
+        step = stepCount(previous) - 1
         return true
     }
 }

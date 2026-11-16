@@ -54,7 +54,14 @@ final class LegGeometryTests: XCTestCase {
         // Beside point 20, with the last match at 15: inside the window.
         let near = leg.match(last: 15, fix: p(40.2001))
         XCTAssertEqual(near?.index, 20)
-        XCTAssertEqual(near?.meters ?? 99, 11, accuracy: 1)
+        // How far off is read to the road itself, not to the point: 11 m
+        // along the road from point 20 is still on the road (the old rule
+        // said 11 m off and asked for a new road on every long stretch).
+        XCTAssertEqual(near?.meters ?? 99, 0, accuracy: 0.5)
+        // 0.0002° of longitude east of the road at this latitude is 17 m.
+        let beside = leg.match(last: 15, fix: p(40.2001, -89.9998))
+        XCTAssertEqual(beside?.index, 20)
+        XCTAssertEqual(beside?.meters ?? 99, 17, accuracy: 1)
         // The vehicle rejoined far ahead: the window (up to point 94) is
         // more than 250 m off, so the whole leg is read.
         XCTAssertEqual(leg.match(last: 15, fix: p(41.5))?.index, 150)

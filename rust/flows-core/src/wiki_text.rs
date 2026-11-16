@@ -10,14 +10,20 @@
 //! abbreviation.
 
 const ABBREVIATIONS: [&str; 22] = [
-    "st", "dr", "mr", "mrs", "ms", "jr", "sr", "mt", "ft", "u.s", "u.k", "no", "vs", "etc", "inc", "co", "lt", "gen", "col", "sgt", "ave", "blvd",
+    "st", "dr", "mr", "mrs", "ms", "jr", "sr", "mt", "ft", "u.s", "u.k", "no", "vs", "etc", "inc",
+    "co", "lt", "gen", "col", "sgt", "ave", "blvd",
 ];
 const MAX_SENTENCES: usize = 4;
 
 fn ends_at_abbreviation(before: &str) -> bool {
-    let word = before.rsplit(|c: char| c.is_whitespace() || c == '(').next().unwrap_or("").to_lowercase();
+    let word = before
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
     let word = word.trim_start_matches(['"', '\'']);
-    ABBREVIATIONS.contains(&word) || (word.chars().count() == 1 && word.chars().all(char::is_alphabetic))
+    ABBREVIATIONS.contains(&word)
+        || (word.chars().count() == 1 && word.chars().all(char::is_alphabetic))
 }
 
 /// Sentence end offsets (after the terminator), in bytes.
@@ -58,7 +64,11 @@ pub fn trim(text: &str, max: usize) -> String {
         }
         take = k + 1;
     }
-    let end = if take == 0 { text.len() } else { ends[take - 1] };
+    let end = if take == 0 {
+        text.len()
+    } else {
+        ends[take - 1]
+    };
     let piece = text[..end].trim();
     // Owner rule: the cut ends on a whole sentence, so a long first sentence
     // is kept whole. Only text with no sentence end at all is cut at a word.
@@ -66,7 +76,11 @@ pub fn trim(text: &str, max: usize) -> String {
         return piece.to_string();
     }
     let cut: String = piece.chars().take(max.saturating_sub(1)).collect();
-    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head).trim_end_matches([',', ';', ':']).to_string();
+    let cut = cut
+        .rsplit_once(' ')
+        .map_or(cut.as_str(), |(head, _)| head)
+        .trim_end_matches([',', ';', ':'])
+        .to_string();
     if cut.is_empty() {
         "-".to_string()
     } else {

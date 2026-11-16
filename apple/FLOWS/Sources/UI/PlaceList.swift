@@ -23,15 +23,41 @@ final class FoodSearchStars: ObservableObject {
     @Published var places: [AlongPlace] = []
     /// Which list the marks belong to.
     @Published var kind: PlaceKind = .food
+    /// The place the driver is pointing at, in the list or on the map: its
+    /// row and its map mark both light up.
+    @Published var focusID: String?
+    /// The row the pointer rests on (Mac and iPad pointer); lit the same way.
+    @Published var hoverID: String?
 
-    func show(_ found: [AlongPlace], kind: PlaceKind) {
+    func lit(_ id: String) -> Bool { focusID == id || hoverID == id }
+    /// Counts up when a map mark is pressed, so the list brings that row
+    /// into view.
+    @Published var bringIntoView = 0
+
+    /// A map mark was pressed: light it and ask the list to show its row.
+    func pressedOnMap(_ id: String) {
+        focusID = id
+        bringIntoView += 1
+    }
+
+    /// Which list put the marks up: the meal lists and the plain list swap
+    /// places, and the one leaving must not wipe the marks of the one that
+    /// came (the food marks were missing with Meal timing off).
+    private var owner = "list"
+
+    func show(_ found: [AlongPlace], kind: PlaceKind, by owner: String = "list") {
         self.kind = kind
+        self.owner = owner
         places = Array(found.prefix(Self.most))
     }
 
     /// Clear the marks, but only the ones `kind`'s list put up.
-    func clear(_ kind: PlaceKind) {
-        if self.kind == kind, !places.isEmpty { places = [] }
+    func clear(_ kind: PlaceKind, by owner: String = "list") {
+        if self.kind == kind, self.owner == owner, !places.isEmpty {
+            places = []
+            focusID = nil
+            hoverID = nil
+        }
     }
 }
 
@@ -55,28 +81,50 @@ struct PlaceListView: View {
     @State private var list: PlaceList?
     @State private var refresh = 0
     @State private var notice: String?
+    /// More rows are still coming in under the ones shown.
+    @State private var loading = false
+    /// The button and words the rows on screen belong to.
+    @State private var shownFor: String?
+    @ObservedObject private var stars = FoodSearchStars.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             Label(Self.title(kind), systemImage: Self.headerSymbol(kind))
                 .scaledFont(.caption, weight: .bold)
+            // A line parts the heading from the rows under it (owner).
+            Divider()
             content
             if let notice {
                 Text(notice).scaledFont(.caption2).foregroundStyle(.secondary)
             }
         }
-        .padding(8)
+        .goldenPadding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.fill(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
         .task(id: Key(kind: kind, routeID: route.id, refresh: refresh, search: search)) {
-            list = nil
+            // The same list on a road that changed (a stop was added or
+            // taken off) keeps its rows until the new ones come.
+            let asked = "\(kind)/\(search)"
+            if shownFor != asked { list = nil }
+            // Rows kept from the road before stay whole until the new list
+            // is whole: the first few new rows must not take their place.
+            let keptRows = list != nil
+            loading = true
+            PlacesAlongRoute.dropPreload(except: search.isEmpty ? kind : nil, route: route)
             // An answer for a button the driver has left must not land: it
             // would put that button's places under this one's heading.
             let found: PlaceList
             if search.isEmpty {
                 found = await PlacesAlongRoute.list(
                     kind, route: route, refresh: refresh > 0,
+                    early: { partial in
+                        guard !keptRows, !Task.isCancelled, case .ready(let places) = partial
+                        else { return }
+                        list = partial
+                        shownFor = asked
+                        FoodSearchStars.shared.show(shown(places), kind: kind)
+                    },
                     stillLooking: kind == .truckParking
                         ? { if !Task.isCancelled { notice = PlacesAlongRoute.stillLookingText } }
                         : nil)
@@ -88,13 +136,16 @@ struct PlaceListView: View {
                 if Task.isCancelled { return }
             }
             list = found
+            shownFor = asked
+            loading = false
             if case .ready(let places)? = list {
                 if kind == .fuel, search.isEmpty {
                     model.fuelMilesPastEnd = (
                         route.id,
                         FuelPoints.milesPastEnd(
                             tripMiles: route.distanceMeters / 1609.344,
-                            stations: places.map { ($0.milesAlong, $0.milesFromRoute) }))
+                            stations: places.map { ($0.milesAlong, $0.milesFromRoute) })
+                    )
                     model.recomputeFuelPlan()
                 }
                 FoodSearchStars.shared.show(shown(places), kind: kind)
@@ -108,13 +159,29 @@ struct PlaceListView: View {
     @ViewBuilder private var content: some View {
         switch list {
         case nil:
-            HStack(spacing: 6) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 ProgressView().controlSize(.small)
                 Text("Looking along the road...").scaledFont(.caption).foregroundStyle(.secondary)
             }
         case .ready(let places)?:
-            LazyVStack(alignment: .leading, spacing: 6) {
-                ForEach(shown(places)) { place in row(place) }
+            // A pressed map mark brings its row into view (owner 2026-11-15).
+            ScrollViewReader { scroller in
+                LazyVStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+                    ForEach(shown(places)) { place in row(place).id(place.id) }
+                    if loading {
+                        HStack(spacing: GoldenLive.gap(6)) {
+                            ProgressView().controlSize(.small)
+                            Text("Looking farther along the road...")
+                                .scaledFont(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .onChange(of: stars.bringIntoView) { _, _ in
+                    guard let id = stars.focusID else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        scroller.scrollTo(id, anchor: .center)
+                    }
+                }
             }
         case .empty(let why)?:
             emptyState(search.isEmpty ? "\(why)." : "No \(search) on this road")
@@ -141,13 +208,13 @@ struct PlaceListView: View {
     }
 
     private func row(_ place: AlongPlace) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
             Image(systemName: place.isPublicToilet ? "toilet.fill" : Self.symbol(place.icon))
                 .scaledFont(size: 14, weight: .bold)
                 .foregroundStyle((place.icon == .restroom || place.isPublicToilet) ? Color.blue : Theme.cta)
-                .frame(width: 22)
+                .goldenFrame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
-                Text(place.name).scaledFont(size: 13, weight: .semibold).lineLimit(1)
+                Text(BrandMark.displayName(place.name)).scaledFont(size: 13, weight: .semibold).lineLimit(1)
                 Text(
                     "\(place.milesAlong.fixed(0)) mi along, \(place.milesFromRoute.fixed(1)) mi off the road"
                 )
@@ -161,19 +228,38 @@ struct PlaceListView: View {
                         .scaledFont(.caption2, weight: .semibold)
                         .foregroundStyle(Theme.riskYellow)
                 }
+                PlaceFactsLookup(
+                    name: place.name, coordinate: place.coordinate, knownPhone: place.phone,
+                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT()
+                )
+                .scaledFont(.caption2)
             }
             Spacer(minLength: 4)
-            Button("Add") { add(place) }
-                .scaledFont(size: 12, weight: .heavy)
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 30)
-                .background(Theme.cta)
-                .foregroundStyle(Theme.onCTA)
-                .clipShape(Capsule())
+            AddOrRemoveButton(name: place.mapItem.name ?? place.name, coordinate: place.coordinate) {
+                add(place)
+            } said: {
+                notice = $0
+            }
         }
+        .goldenPadding(4)
+        .background(
+            RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous)
+                .fill(stars.lit(place.id) ? Theme.cta.opacity(0.22) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous)
+                .stroke(stars.lit(place.id) ? Theme.cta : Color.clear, lineWidth: 1.5)
+        )
         .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                stars.hoverID = place.id
+            } else if stars.hoverID == place.id {
+                stars.hoverID = nil
+            }
+        }
         .onTapGesture {
+            stars.focusID = place.id
             if kind == .tourist { showDetail(place) }
         }
     }
@@ -182,7 +268,8 @@ struct PlaceListView: View {
 
     private func add(_ place: AlongPlace) {
         let item = place.mapItem
-        Task { notice = await model.addToTrip(item, fuel: kind == .fuel) }
+        let symbol = place.isPublicToilet ? "toilet.fill" : Self.symbol(place.icon)
+        Task { notice = await model.addToTrip(item, fuel: kind == .fuel, symbol: symbol) }
     }
 
     private func showDetail(_ place: AlongPlace) {
@@ -237,9 +324,11 @@ struct PlaceListView: View {
 extension AlongPlace {
     /// The place as a ranked stop, the form the tourist card reads.
     var ranked: POIService.RankedPOI {
-        POIService.RankedPOI(
+        var r = POIService.RankedPOI(
             item: mapItem, aheadMeters: milesAlong * 1609.344,
             detourMeters: milesFromRoute * 1609.344, pricePerUnit: nil)
+        r.phone = phone
+        return r
     }
 }
 
@@ -257,4 +346,45 @@ extension PlaceListView {
         case .truckParking: "Truck parking"
         }
     }
+}
+
+/// The button at the end of a Trip Options row. "Add" puts the place on the
+/// trip; once it is on, the same button reads "Remove" and takes it off
+/// again (owner 2026-11-15).
+struct AddOrRemoveButton: View {
+    @EnvironmentObject private var model: AppModel
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+    let add: () -> Void
+    /// What happened, in plain words, for the list's note line.
+    let said: (String) -> Void
+
+    var body: some View {
+        let added = model.plannedStopIndex(name: name, coordinate: coordinate) != nil
+        Button(added ? "Remove" : "Add") {
+            if added {
+                Task { said(await model.removeFromTrip(name: name, coordinate: coordinate)) }
+            } else {
+                add()
+            }
+        }
+        .scaledFont(size: 12, weight: .heavy)
+        .buttonStyle(.plain)
+        .goldenPadding(.horizontal, 12)
+        .goldenFrame(minHeight: 30)
+        .background(added ? AddedStopMark.color : Theme.cta)
+        .foregroundStyle(added ? Color.white : Theme.onCTA)
+        .clipShape(Capsule())
+        .disabled(model.stopsPlanning)
+        .accessibilityLabel(
+            added
+                ? "Remove \(BrandMark.displayName(name)) from the trip"
+                : "Add \(BrandMark.displayName(name)) to the trip")
+    }
+}
+
+/// How a place added to the trip looks on the map: its own picture on a
+/// blue-violet disc, so it stands apart from the green marks of the open list.
+enum AddedStopMark {
+    static let color = Color(red: 0.36, green: 0.30, blue: 0.86)
 }

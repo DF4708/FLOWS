@@ -85,6 +85,19 @@ mod ffi {
             fuel: u8,
             miles_per_unit: f64,
         ) -> TripVehicleOptional;
+        fn flows_trip_vehicle_route_fuel_units(
+            miles: f64,
+            eta_seconds: f64,
+            has_highways: bool,
+            fuel: u8,
+            rated_miles_per_unit: f64,
+            city_miles_per_unit: f64,
+            highway_miles_per_unit: f64,
+            climb_feet: f64,
+            descent_feet: f64,
+            weight_lbs: f64,
+            headwind_mph: f64,
+        ) -> TripVehicleOptional;
 
         fn flows_trip_vehicle_schedule(total_miles: f64, intervals: &[f64], seed: u64) -> Vec<f64>;
         fn flows_trip_vehicle_next_need_index(after_mile: f64, miles: &[f64]) -> i32;
@@ -130,6 +143,22 @@ mod ffi {
         fn flows_trip_vehicle_distinct_makes() -> Vec<String>;
         fn flows_trip_vehicle_spec_rows_for_make(make: &str) -> Vec<f64>;
         fn flows_trip_vehicle_spec_index(make: &str, model: &str) -> i32;
+        fn flows_trip_vehicle_spec_empty_weights() -> Vec<f64>;
+        fn flows_trip_vehicle_estimated_empty_weight_lbs(gvwr_lbs: f64) -> f64;
+        fn flows_trip_vehicle_towing_slider_most(
+            own_rating_lbs: f64,
+            has_own_rating: bool,
+            combined_rating_lbs: f64,
+            has_combined_rating: bool,
+            other_weight_lbs: f64,
+        ) -> f64;
+        fn flows_trip_vehicle_box_truck_sizes() -> Vec<f64>;
+        fn flows_trip_vehicle_box_truck_size_for(length_ft: f64) -> Vec<f64>;
+        fn flows_trip_vehicle_rig_height_feet(
+            vehicle_height_ft: f64,
+            trailer_height_ft: f64,
+            towing: bool,
+        ) -> f64;
         fn flows_trip_vehicle_minimum_height_feet() -> f64;
         fn flows_trip_vehicle_combined_miles_per_unit(city_mpu: f64, highway_mpu: f64) -> f64;
         fn flows_trip_vehicle_rated_miles_per_unit(city_mpu: f64, highway_mpu: f64) -> f64;
@@ -317,6 +346,40 @@ pub fn flows_trip_vehicle_drive_grams_co2_per_mile(
 ) -> TripVehicleOptional {
     contain(NONE, || {
         optional(tv::drive_grams_co2_per_mile(fuel, miles_per_unit))
+    })
+}
+
+/// The fuel a route burns (`tv::route_fuel_units`). The four optional
+/// figures (city, highway, weight, headwind) are NaN for nil.
+#[allow(clippy::too_many_arguments)]
+pub fn flows_trip_vehicle_route_fuel_units(
+    miles: f64,
+    eta_seconds: f64,
+    has_highways: bool,
+    fuel: u8,
+    rated_miles_per_unit: f64,
+    city_miles_per_unit: f64,
+    highway_miles_per_unit: f64,
+    climb_feet: f64,
+    descent_feet: f64,
+    weight_lbs: f64,
+    headwind_mph: f64,
+) -> TripVehicleOptional {
+    let known = |x: f64| if x.is_nan() { None } else { Some(x) };
+    contain(NONE, || {
+        optional(tv::route_fuel_units(&tv::RouteBurn {
+            miles,
+            eta_seconds,
+            has_highways,
+            fuel,
+            rated_miles_per_unit,
+            city_miles_per_unit: known(city_miles_per_unit),
+            highway_miles_per_unit: known(highway_miles_per_unit),
+            climb_feet,
+            descent_feet,
+            weight_lbs: known(weight_lbs),
+            headwind_mph: known(headwind_mph),
+        }))
     })
 }
 
@@ -518,6 +581,65 @@ pub fn flows_trip_vehicle_spec_rows_for_make(make: &str) -> Vec<f64> {
 }
 pub fn flows_trip_vehicle_spec_index(make: &str, model: &str) -> i32 {
     contain(-1, || position(tv::vehicle_spec_index(make, model)))
+}
+/// Two numbers per table row, rows in table order: the empty weight in pounds
+/// and 1 when it is published, 0 when it is an estimate.
+pub fn flows_trip_vehicle_spec_empty_weights() -> Vec<f64> {
+    contain(Vec::new(), || {
+        tv::VEHICLE_EMPTY_WEIGHTS
+            .iter()
+            .flat_map(|(lbs, published)| [*lbs, if *published { 1.0 } else { 0.0 }])
+            .collect()
+    })
+}
+/// Fallback 2,000 lb, the old flat floor: a NaN here would be the lower bound
+/// of a slider range.
+pub fn flows_trip_vehicle_estimated_empty_weight_lbs(gvwr_lbs: f64) -> f64 {
+    contain(2000.0, || tv::estimated_empty_weight_lbs(gvwr_lbs))
+}
+/// NaN when neither rating is known (no line is drawn).
+pub fn flows_trip_vehicle_towing_slider_most(
+    own_rating_lbs: f64,
+    has_own_rating: bool,
+    combined_rating_lbs: f64,
+    has_combined_rating: bool,
+    other_weight_lbs: f64,
+) -> f64 {
+    contain(f64::NAN, || {
+        nan_for_none(tv::towing_slider_most(
+            has_own_rating.then_some(own_rating_lbs),
+            has_combined_rating.then_some(combined_rating_lbs),
+            other_weight_lbs,
+        ))
+    })
+}
+/// Four numbers a row: box length ft, clearance ft, empty lb, most loaded lb.
+pub fn flows_trip_vehicle_box_truck_sizes() -> Vec<f64> {
+    contain(Vec::new(), || {
+        tv::BOX_TRUCK_SIZES
+            .iter()
+            .flat_map(|r| [r.0, r.1, r.2, r.3])
+            .collect()
+    })
+}
+/// The size a box of this length is checked as: box length ft, clearance ft,
+/// empty lb, most loaded lb. Empty when the length is not a positive number.
+pub fn flows_trip_vehicle_box_truck_size_for(length_ft: f64) -> Vec<f64> {
+    contain(Vec::new(), || {
+        tv::box_truck_size_for(length_ft)
+            .map(|r| vec![r.0, r.1, r.2, r.3])
+            .unwrap_or_default()
+    })
+}
+/// Fallback: the vehicle's own height.
+pub fn flows_trip_vehicle_rig_height_feet(
+    vehicle_height_ft: f64,
+    trailer_height_ft: f64,
+    towing: bool,
+) -> f64 {
+    contain(vehicle_height_ft, || {
+        tv::rig_height_feet(vehicle_height_ft, trailer_height_ft, towing)
+    })
 }
 /// Fallback 4.5 ft, the Swift original's own answer for an empty table: a NaN
 /// here would be the lower bound of a slider range.

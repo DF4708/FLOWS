@@ -153,6 +153,15 @@ const GRAPHEME_JOIN_NOT_MODELLED: &str =
      scalar or a letter-like pictograph (U+2139, U+24C2) directly before the word. \
      Exact parity needs Unicode-version-dependent InCB and Extended_Pictographic \
      tables. Pinned in trip_vehicle.rs's module docs.";
+const ROWS_ADDED_BY_THE_OWNER: &str =
+    "The owner asked on 2026-11-14 for a box truck under Ford and for Isuzu box \
+     trucks. The frozen Swift table has neither row, so the list of makes and \
+     Ford's list of rows are longer than the original.";
+/// Table rows added by owner request after the freeze, in table order.
+const ROWS_ADDED_SINCE_THE_FREEZE: &[(&str, &str)] = &[
+    ("Ford", "E-450 Econoline Box Truck"),
+    ("Isuzu", "NPR-HD Box Truck"),
+];
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
     // "ℹ\u{200D}©no": Swift joins ℹ ZWJ © into one letter cluster (GB11), so the
     // word is "ℹ‍©no" and nothing matches; the port splits at ©, finds "no".
@@ -178,6 +187,13 @@ const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
         "reply\ts:d880e0a495e0a58de0a4b76e6f\t0",
         GRAPHEME_JOIN_NOT_MODELLED,
     ),
+    // The list of makes gained Isuzu with its box truck.
+    (
+        "makes\tL22:s:546f796f7461,s:486f6e6461,s:4879756e646169,s:4e697373616e,s:537562617275,s:466f7264,s:43686576726f6c6574,s:4a656570,s:52616d,s:474d43,s:4d657263656465732d42656e7a,s:43687279736c6572,s:5465736c61,s:52697669616e,s:5256,s:47656e65726963,s:467265696768746c696e6572,s:506574657262696c74,s:4b656e776f727468,s:566f6c766f,s:496e7465726e6174696f6e616c,s:426f7820747275636b",
+        ROWS_ADDED_BY_THE_OWNER,
+    ),
+    // Ford gained the E-450 Econoline Box Truck (row 61).
+    ("models\ts:466f7264\tL9:14,15,21,22,30,31,35,41,42", ROWS_ADDED_BY_THE_OWNER),
 ];
 
 #[test]
@@ -733,9 +749,17 @@ fn rust_reproduces_the_original_swift_bit_for_bit() {
         }
     }
     assert!(checked >= 8_700, "fixture truncated: {checked} records");
+    // Rows the owner asked for after the Swift original was frozen (2026-11-14:
+    // "Selecting Ford should show a box truck option", "Isuzu ... also sell box
+    // trucks"). They sit after the frozen rows, are named here one by one, and
+    // any other row the oracle does not know still fails.
+    let added: Vec<(&str, &str)> = spec_makes[spec_rows.min(spec_makes.len())..]
+        .iter()
+        .zip(&spec_models[spec_rows.min(spec_models.len())..])
+        .map(|(make, model)| (make.as_str(), model.as_str()))
+        .collect();
     assert_eq!(
-        spec_rows,
-        spec_makes.len(),
+        added, ROWS_ADDED_SINCE_THE_FREEZE,
         "the Rust table has rows the oracle does not"
     );
     assert_eq!(spec_makes.len(), spec_models.len());

@@ -17,8 +17,8 @@ struct VoicePickerBlock: View {
     @State private var helpSlot: Int?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 Picker(
                     "Voice",
                     selection: Binding(
@@ -43,8 +43,8 @@ struct VoicePickerBlock: View {
                     Label("Hear it", systemImage: "speaker.wave.2.fill")
                         .scaledFont(.caption, weight: .bold)
                         .foregroundStyle(Theme.onCTA)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
+                        .goldenPadding(.horizontal, 14)
+                        .goldenFrame(minHeight: 44)
                         .background(Theme.cta)
                         .clipShape(Capsule())
                         .contentShape(Capsule())
@@ -89,7 +89,7 @@ struct VoiceHelpCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             HStack {
                 Text("Get the voice \(entry.name)")
                     .scaledFont(.caption, weight: .bold)
@@ -109,9 +109,9 @@ struct VoiceHelpCard: View {
                 .scaledFont(.caption, weight: .bold)
                 .foregroundStyle(.blue)
         }
-        .padding(8)
+        .goldenPadding(8)
         .background(Theme.fill(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
         // Back from the device's Settings: look again.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { voices.refresh() }
@@ -124,8 +124,8 @@ struct SourcesSection: View {
     @State private var showLicense = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Sources").scaledFont(size: 14, weight: .semibold)
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+            Text("Sources").scaledFont(size: 14, weight: .bold)
             Text(WikipediaSummary.licenseLine)
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)

@@ -161,6 +161,10 @@ final class POIService: ObservableObject {
         var showers: ShowerAvailability = .unknown
         /// Open right now (Yelp hours, when a key is configured).
         var isOpenNow: Bool? = nil
+        /// Open or closed and until when; nil with no hours on file.
+        var openStatus: OpenStatus? = nil
+        /// The place's phone number as written, when one is known.
+        var phone: String? = nil
         /// The provider's business page (Yelp requires the link).
         var businessURL: URL? = nil
         /// Who supplied the stars or $ (`RatingsProvider.credit`) — nil
@@ -411,17 +415,18 @@ final class POIService: ObservableObject {
     /// parks and playgrounds share the park category).
     nonisolated static func isAttraction(_ item: MKMapItem) -> Bool {
         let name = (item.name ?? "").lowercased()
-        let namedAttraction = [
-            "state park", "state forest", "state natural area",
-            "national", "historic", "monument", "museum", "zoo",
-            "aquarium", "landmark", "memorial",
-            "lighthouse", "falls", "waterfall", "cave", "cavern", "battlefield",
-            "garden", "botanical", "arboretum", "castle", "observatory", "recreation area",
-            "provincial park", "county park", "natural area", "nature preserve", "nature center",
-            "scenic", "overlook", "historic site", "historic district", "gorge", "canyon",
-            "dunes", "lake park",
-        ]
-        .contains { name.contains($0) }
+        let namedAttraction =
+            [
+                "state park", "state forest", "state natural area",
+                "national", "historic", "monument", "museum", "zoo",
+                "aquarium", "landmark", "memorial",
+                "lighthouse", "falls", "waterfall", "cave", "cavern", "battlefield",
+                "garden", "botanical", "arboretum", "castle", "observatory", "recreation area",
+                "provincial park", "county park", "natural area", "nature preserve", "nature center",
+                "scenic", "overlook", "historic site", "historic district", "gorge", "canyon",
+                "dunes", "lake park",
+            ]
+            .contains { name.contains($0) }
             || " \(name) ".contains(" fort ")
         guard let category = item.pointOfInterestCategory else { return namedAttraction }
         switch category {
@@ -662,6 +667,13 @@ final class POIService: ObservableObject {
         let regionMeters = policy.region_meters
         var asked = 0
         var unanswered = 0
+        var sweep = Sweep(
+            kind: kind, queries: queries, fuel: fuel, position: position, gen: gen,
+            everyday: everyday, category: category, centers: centers, centerCap: centerCap)
+        // Nearest first (owner, 2026-11-15): the vehicle's own surroundings
+        // are searched first, and their rows show as soon as they answer.
+        // The stretches farther on, then hours and live prices, fill in after.
+        var shownFirst = false
         searchLoop: for center in centers.prefix(centerCap) {
             for query in queries {
                 let request = MKLocalSearch.Request()
@@ -683,6 +695,11 @@ final class POIService: ObservableObject {
                 // (not for tourist stops, where later centers are the point).
                 if !wholeCorridor, found.count >= SearchLimits.enoughHits { break searchLoop }
                 if gen != searchGeneration { return }  // superseded mid-sweep
+                if !shownFirst, !found.isEmpty {
+                    shownFirst = true
+                    await publish(sweep, found: found, early: true)
+                    if gen != searchGeneration { return }
+                }
             }
         }
         // OFFLINE-FIRST supplement: FLOWS's own FSQ OS Places shards (7.5M US
@@ -707,6 +724,57 @@ final class POIService: ObservableObject {
             }
         }
 
+        if gen != searchGeneration { return }
+        // Everything the searches found, before the slower hours and prices.
+        await publish(sweep, found: found, early: true)
+        if gen != searchGeneration { return }
+        sweep.asked = asked
+        sweep.unanswered = unanswered
+        let lateBefore = await OSMHoursLink.shared.lateAnswers
+        await publish(sweep, found: found, early: false)
+        // The map's hours can come after a row stopped waiting for them.
+        // When they do, the same rows are shown once more with the hours.
+        // The list is whole by now: the button's spinner stops here, not
+        // after the wait (it turned for up to a minute over a full list).
+        if gen == searchGeneration { isSearching = false }
+        let lateAfter = await OSMHoursLink.shared.settledLateAnswers()
+        if lateAfter > lateBefore, gen == searchGeneration {
+            await publish(sweep, found: found, early: false)
+        }
+    }
+
+    /// What one search sweep carries to each showing of its rows.
+    private struct Sweep {
+        var kind: Kind
+        var queries: [String]
+        var fuel: FuelType?
+        var position: CLLocationCoordinate2D?
+        var gen: Int
+        var everyday: [RankedPOI]
+        var category: EverydayCategory?
+        var centers: [CLLocationCoordinate2D]
+        var centerCap: Int
+        var asked = 0
+        var unanswered = 0
+    }
+
+    /// Ranks what a sweep has found so far and shows it. An `early` showing
+    /// asks no provider for hours or live prices, remembers nothing, and
+    /// never blanks the list or says "none found": only the last one may.
+    private func publish(_ sweep: Sweep, found: [MKMapItem], early: Bool) async {
+        let kind = sweep.kind
+        let queries = sweep.queries
+        let fuel = sweep.fuel
+        let position = sweep.position
+        let gen = sweep.gen
+        let everyday = sweep.everyday
+        let category = sweep.category
+        let centers = sweep.centers
+        let centerCap = sweep.centerCap
+        let asked = sweep.asked
+        let unanswered = sweep.unanswered
+        let policy = kind.policy
+        let regionMeters = policy.region_meters
         // Dedup by name+proximity. Weigh stations dedup by LOCATION alone
         // (~1 km): the same CAT Scale arrives from both queries under name
         // variants ("CAT Scale" / "CAT Scale Company") and showed as
@@ -747,6 +815,23 @@ final class POIService: ObservableObject {
         var openFlags: [Bool?] = unique.map { _ in nil }
         var businessURLs: [URL?] = unique.map { _ in nil }
         var credits: [String?] = unique.map { _ in nil }
+        // Hours and phone for EVERY kind (owner, 2026-11-14: fuel and the
+        // rest had none). All asked at once; the request gate bounds them.
+        // One after another, a list of twenty waited twenty round trips.
+        let infoAsks = (early ? [] : unique).map { item in
+            let at = item.placemark.coordinate
+            let name = item.name ?? ""
+            // The place's own clock: a trip can cross a time zone.
+            let zone = item.timeZone?.secondsFromGMT()
+            return Task {
+                await RatingsProvider.info(
+                    name: name, latitude: at.latitude, longitude: at.longitude,
+                    secondsFromGMT: zone)
+            }
+        }
+        var infos: [YelpLink.BusinessInfo?] = early ? unique.map { _ in nil } : []
+        for ask in infoAsks { infos.append(await ask.value) }
+        openFlags = infos.map { $0?.isOpenNow }
         if policy.ratings_lookup {
             // Public reviews + cost: Yelp Fusion when a key is configured
             // (Settings → Keys for extra info); stars/$ hide otherwise.
@@ -757,12 +842,8 @@ final class POIService: ObservableObject {
             var open: [Bool?] = []
             var urls: [URL?] = []
             var credit: [String?] = []
-            for item in unique {
-                let c = item.placemark.coordinate
-                // Provider ladder: Google Places (bigger free quota) → Yelp.
-                if let info = await RatingsProvider.info(
-                    name: item.name ?? "", latitude: c.latitude, longitude: c.longitude)
-                {
+            for info in infos {
+                if let info {
                     r.append(info.rating)
                     t.append(
                         info.price.map {
@@ -799,7 +880,7 @@ final class POIService: ObservableObject {
             // gate still bounds them): one after another, the list waited
             // a round trip per station before it showed.
             var live: [Int: Double] = [:]
-            if let fuel {
+            if let fuel, !early {
                 // One task per station, all started before any is awaited.
                 let asks = unique.map { item in
                     let at = item.placemark.coordinate
@@ -855,6 +936,17 @@ final class POIService: ObservableObject {
             var r = row
             r.costTier = tierByName[ObjectIdentifier(row.item)] ?? nil
             r.isOpenNow = openByName[ObjectIdentifier(row.item)] ?? nil
+            if let at = unique.firstIndex(where: { $0 === row.item }) {
+                r.openStatus = infos[at]?.status
+            }
+            // The map's own number first: it belongs to this very place. A
+            // provider finds the place by name, and a namesake down the road
+            // has another number (the number changed under the driver's eye).
+            if let own = row.item.phoneNumber, !own.isEmpty {
+                r.phone = own
+            } else if let at = unique.firstIndex(where: { $0 === row.item }) {
+                r.phone = infos[at]?.phone
+            }
             r.businessURL = urlByName[ObjectIdentifier(row.item)] ?? nil
             r.ratingCredit = creditByName[ObjectIdentifier(row.item)] ?? nil
             r.isLivePrice = liveIDs.contains(ObjectIdentifier(row.item))
@@ -997,7 +1089,7 @@ final class POIService: ObservableObject {
         // store ignores everything outside it), then merge: remembered stops
         // stay pinned first, most-used first — except Medical, where the
         // nearest ER must lead and habit never outranks an emergency.
-        if let category {
+        if let category, !early {
             EverydayPlaces.shared.remember(
                 unique.map {
                     let c = $0.placemark.coordinate
@@ -1018,6 +1110,7 @@ final class POIService: ObservableObject {
         // Unconfirmed remembered stops drop off rather than sit above the
         // ranking with straight-line distances — on a long trip away from
         // home they could be hundreds of miles BEHIND the vehicle.
+        if early, finalRanked.isEmpty { return }
         let pinned = Self.pinned(
             policy.habit_pins ? everyday : [], closedKeys: closedKeys,
             rankedKeys: finalRanked.map(Self.rowKey))
@@ -1032,7 +1125,7 @@ final class POIService: ObservableObject {
         } else if selected == nil {
             selected = results.first
         }
-        if results.isEmpty {
+        if results.isEmpty, !early {
             // Fail closed: when no search got an answer (offline, throttled),
             // "none found" would say there is no shelter or ER ahead.
             emptyResultMessage =

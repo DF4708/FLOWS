@@ -316,6 +316,81 @@ final class MusicController: ObservableObject {
             }
         }
 
+        /// Start `target` WITHOUT making it the picked service, and say
+        /// whether it is really playing (owner, 2026-11-14: a service's row
+        /// may not show playing, and the one on the air may not lose its
+        /// mark, until the new one has started). Whatever was playing is
+        /// left alone; the caller pauses it after a yes.
+        func startAndConfirm(_ target: MusicProvider) async -> Bool {
+            if target == .spotify {
+                return await SpotifyRemote.shared.resumeAndConfirm()
+            }
+            guard target == .appleMusic else { return false }
+            let status = MPMediaLibrary.authorizationStatus()
+            guard status != .denied, status != .restricted else { return false }
+            if player.nowPlayingItem == nil {
+                player.setQueue(with: MPMediaQuery.songs())
+                player.shuffleMode = .songs
+            }
+            // play() readies the queue itself; the plain prepareToPlay() is
+            // the throwing async one inside an async function.
+            player.play()
+            for _ in 0..<10 {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if player.playbackState == .playing { return true }
+            }
+            return false
+        }
+
+        /// Read the picked service's play state again (after a switch).
+        func refreshAfterSwitch() {
+            if spotifyActive {
+                syncFromSpotify()
+            } else {
+                activateIfNeeded()
+                refresh()
+                readNowPlayingFields()
+            }
+        }
+
+        /// The Apple Music playlist on the air: the system player names only
+        /// the song, so this is the library playlist that holds it. Nil when
+        /// nothing plays or the playlist is not in the library.
+        func appleMusicPlaylistOnAir() -> (key: String, name: String)? {
+            guard MPMediaLibrary.authorizationStatus() == .authorized,
+                player.playbackState == .playing,
+                let song = player.nowPlayingItem
+            else { return nil }
+            let lists = MPMediaQuery.playlists().collections ?? []
+            for list in lists {
+                guard let name = list.value(forProperty: MPMediaPlaylistPropertyName) as? String,
+                    list.items.contains(where: { $0.persistentID == song.persistentID })
+                else { continue }
+                return (name, name)
+            }
+            return nil
+        }
+
+        /// Play a library playlist by its name, in order, looping.
+        @discardableResult
+        func playAppleMusicPlaylist(named name: String) -> Bool {
+            let query = MPMediaQuery.playlists()
+            query.addFilterPredicate(
+                MPMediaPropertyPredicate(
+                    value: name, forProperty: MPMediaPlaylistPropertyName))
+            guard let list = query.collections?.first, !list.items.isEmpty else { return false }
+            stopRadioForMusic()
+            activateIfNeeded()
+            player.setQueue(with: list)
+            player.shuffleMode = .off
+            player.repeatMode = .all
+            playOrder = .loop
+            player.prepareToPlay()
+            player.play()
+            refresh()
+            return true
+        }
+
         /// Songs that live ON THIS DEVICE — cloud items excluded, because a
         /// cloud item is exactly what STOPS working when the signal drops.
         private static func deviceSongsQuery() -> MPMediaQuery {
@@ -692,6 +767,105 @@ final class MusicController: ObservableObject {
         /// trigger on macOS.
         var onPlaybackStopped: (() -> Void)?
 
+        /// Whether the service's Mac app is installed. Asked before any Apple
+        /// Event: scripting a missing app puts up a "Where is it?" window.
+        private static func installed(_ target: MusicProvider) -> Bool {
+            let bundle = target == .spotify ? "com.spotify.client" : "com.apple.Music"
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil
+        }
+
+        /// Whether FLOWS may talk to the Music app on this Mac (owner,
+        /// 2026-11-14: Test must turn the Apple Music button green here too).
+        /// The app is installed and the Mac lets FLOWS send it commands; the
+        /// Mac asks once. Only reads the play state, so no music starts. It
+        /// opens Music when it is closed, which is what connecting means here.
+        func appleMusicReachable() -> Bool {
+            guard Self.installed(.appleMusic) else { return false }
+            return run("tell application \"Music\" to get player state") != nil
+        }
+
+        private func quoted(_ text: String) -> String {
+            text
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+        }
+
+        /// Start `target` WITHOUT making it the picked service, and say
+        /// whether it is really playing (owner, 2026-11-14: a service's row
+        /// may not show playing, and the one on the air may not lose its
+        /// mark, until the new one has started). Whatever was playing is
+        /// left alone; the caller pauses it after a yes.
+        func startAndConfirm(_ target: MusicProvider) async -> Bool {
+            guard target == .spotify || target == .appleMusic, Self.installed(target)
+            else { return false }
+            let app = target == .spotify ? "Spotify" : "Music"
+            func playing() -> Bool {
+                run("tell application \"\(app)\" to player state is playing")?.booleanValue == true
+            }
+            func wait(_ tries: Int) async -> Bool {
+                for _ in 0..<tries {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if playing() { return true }
+                }
+                return false
+            }
+            run("tell application \"\(app)\" to play")
+            if await wait(10) { return true }
+            // A cold Music with an empty queue swallows play in silence.
+            guard target == .appleMusic else { return false }
+            run("tell application \"Music\" to play library playlist 1")
+            return await wait(6)
+        }
+
+        /// Read the picked service's play state again (after a switch).
+        func refreshAfterSwitch() {
+            refresh()
+            refreshSoon()
+        }
+
+        /// The Apple Music playlist on the air, by its name. Nil when Music
+        /// is not running or not playing. Never launches Music to ask.
+        func appleMusicPlaylistOnAir() -> (key: String, name: String)? {
+            guard run("application \"Music\" is running")?.booleanValue == true,
+                run("tell application \"Music\" to player state is playing")?.booleanValue == true,
+                let name = run("tell application \"Music\" to get name of current playlist")?
+                    .stringValue, !name.isEmpty
+            else { return nil }
+            return (name, name)
+        }
+
+        /// The Spotify song on the air and the list it plays from, when the
+        /// Mac app says (it names the song, never the playlist).
+        func spotifyIsPlayingOnMac() -> Bool {
+            guard Self.installed(.spotify),
+                run("application \"Spotify\" is running")?.booleanValue == true
+            else { return false }
+            return run("tell application \"Spotify\" to player state is playing")?.booleanValue == true
+        }
+
+        /// Play a playlist by its name, in order, looping.
+        @discardableResult
+        func playAppleMusicPlaylist(named name: String) -> Bool {
+            guard Self.installed(.appleMusic) else { return false }
+            stopRadioForMusic()
+            run("tell application \"Music\" to set shuffle enabled to false")
+            run("tell application \"Music\" to set song repeat to all")
+            let started = run("tell application \"Music\" to play playlist \"\(quoted(name))\"") != nil
+            if started { playOrder = .loop }
+            refreshSoon()
+            return started
+        }
+
+        /// Play a Spotify list by its link on the Mac app.
+        @discardableResult
+        func playSpotifyOnMac(uri: String) -> Bool {
+            guard Self.installed(.spotify) else { return false }
+            stopRadioForMusic()
+            let started = run("tell application \"Spotify\" to play track \"\(quoted(uri))\"") != nil
+            refreshSoon()
+            return started
+        }
+
         /// One-tap genre play from the library; shuffled library when no track
         /// carries the genre. The genre can be free text (playSearchOrGenre, a
         /// spoken ask), so it is escaped for the AppleScript string: a quote in
@@ -804,6 +978,11 @@ final class MusicController: ObservableObject {
         func playMyStation() {}
         func playGenre(_ genre: String) {}
         func playSearchOrGenre(_ term: String) {}
+        func startAndConfirm(_ target: MusicProvider) async -> Bool { false }
+        func refreshAfterSwitch() {}
+        func appleMusicPlaylistOnAir() -> (key: String, name: String)? { nil }
+        @discardableResult
+        func playAppleMusicPlaylist(named name: String) -> Bool { false }
         var hasLocalMusic: Bool { false }
         var currentPlaybackNeedsNetwork: Bool { false }
         func playLocalLibrary() {}

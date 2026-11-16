@@ -62,26 +62,26 @@ struct ImminentBannerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            HStack(alignment: .top, spacing: GoldenLive.gap(10)) {
                 // The icon for the HAZARD TYPE, from the same table the map
                 // legend draws from — a flood banner wears the flood wave, a
                 // tornado banner the funnel. Severity is already carried by
                 // the banner's own red/yellow ground, so the glyph is free to
                 // say WHAT rather than repeat how bad.
                 Image(systemName: HazardStyle.kind(forEvent: warning.event).symbol)
-                    .scaledFont(size: 26)
+                    .scaledFont(size: 20)
                 // A red alert's words are never cut short: "call 911 — do
                 // not approach" lost its last words to a line limit on the
                 // map. It grows, and its region scrolls when it must.
                 VStack(alignment: .leading, spacing: 2) {
                     Text(warning.event)
-                        .scaledFont(size: 16, weight: .heavy)
+                        .scaledFont(size: 15, weight: .heavy)
                         .lineLimit(isRed ? nil : 1)
                     if warning.vehicleEntity != nil || warning.personEntity != nil {
-                        HStack(spacing: 10) {
+                        HStack(spacing: GoldenLive.gap(10)) {
                             if let v = warning.vehicleEntity {
-                                HStack(spacing: 5) {
+                                HStack(spacing: GoldenLive.gap(5)) {
                                     Image(systemName: v.kind.symbol)
                                         .scaledFont(size: 28)
                                         .foregroundStyle(alertEntityColor(v.colorName))
@@ -89,11 +89,11 @@ struct ImminentBannerView: View {
                                     if let brand = v.brand {
                                         Text(brand.uppercased())
                                             .scaledFont(size: 11, weight: .heavy)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 3)
+                                            .goldenPadding(.horizontal, 6)
+                                            .goldenPadding(.vertical, 3)
                                             .background(Color.white)
                                             .foregroundStyle(.black)
-                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(4)))
                                     }
                                 }
                             }
@@ -104,10 +104,10 @@ struct ImminentBannerView: View {
                                     .shadow(color: .black.opacity(0.45), radius: 1)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .goldenPadding(.vertical, 2)
                     }
                     Text(warning.headline)
-                        .scaledFont(size: 13, weight: .semibold)
+                        .scaledFont(size: 15, weight: .semibold)
                         .lineLimit(isRed ? nil : 2)
                     if offersShelter {
                         // One plain line saying what to actually do — an
@@ -115,11 +115,11 @@ struct ImminentBannerView: View {
                         // a solid one when the wind is the story, the
                         // vehicle when the danger is to driving.
                         Text(shelterKind.advice)
-                            .scaledFont(size: 12, weight: .bold)
+                            .scaledFont(size: 15, weight: .bold)
                     }
                     if let detail = warning.detail {
                         Text(detail)
-                            .scaledFont(.caption)
+                            .scaledFont(size: 15)
                             .opacity(0.85)
                             .lineLimit(isRed ? nil : 3)
                     }
@@ -138,20 +138,20 @@ struct ImminentBannerView: View {
             // to break in two beside the storm's rest-area question. Plain
             // buttons: laying the row out twice to measure is safe.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     officialLink
                     Spacer()
                     actions
                 }
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
                     officialLink
-                    HStack(spacing: 8) {
+                    HStack(spacing: GoldenLive.gap(8)) {
                         actions
                     }
                 }
             }
         }
-        .padding(12)
+        .goldenPadding(12)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background((isRed ? Theme.riskRed : Theme.riskYellow).opacity(0.95))
         .foregroundStyle(isRed ? .white : .black)
@@ -167,11 +167,11 @@ struct ImminentBannerView: View {
                 openURL(url)
             } label: {
                 Label("Official alert", systemImage: "link")
-                    .scaledFont(size: 13, weight: .bold)
+                    .scaledFont(size: 15, weight: .bold)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
+            .goldenPadding(.horizontal, 12)
+            .goldenFrame(minHeight: 34)
             .background(Color.white.opacity(0.25))
             .clipShape(Capsule())
             .fixedSize()
@@ -193,10 +193,10 @@ struct ImminentBannerView: View {
                 // the alert is actually in force. It does NOT stack
                 // another hour on every press.
                 Button(shelterButtonTitle) { onShelterDelay() }
-                    .scaledFont(size: 14, weight: .heavy)
+                    .scaledFont(size: 15, weight: .heavy)
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 14)
+                    .goldenFrame(minHeight: Theme.tapMinimum)
                     .background(Color.white)
                     .foregroundStyle(Theme.riskRed)
                     .clipShape(Capsule())
@@ -204,13 +204,13 @@ struct ImminentBannerView: View {
             }
         case .restArea:
             Text("Passes in 1–2 h — wait it out?")
-                .scaledFont(.footnote, weight: .semibold)
+                .scaledFont(size: 15, weight: .semibold)
             if let onFindRest {
                 Button("Find rest area") { onFindRest() }
-                    .scaledFont(size: 14, weight: .heavy)
+                    .scaledFont(size: 15, weight: .heavy)
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 14)
+                    .goldenFrame(minHeight: Theme.tapMinimum)
                     .background(Color.white)
                     .foregroundStyle(.black)
                     .clipShape(Capsule())
@@ -301,7 +301,7 @@ struct GaugeDial: View {
                     .offset(y: -(radius - 6) / 2)
                     .rotationEffect(Angle(degrees: -90 + fraction * 180), anchor: .center)
                     .position(center)
-                Circle().fill(Color.red).frame(width: 12, height: 12).position(center)
+                Circle().fill(Color.red).goldenFrame(width: 12, height: 12).position(center)
             }
             .onChange(of: alarming, initial: true) { _, on in
                 // Pulse only while the tank actually demands action, and
@@ -354,11 +354,12 @@ struct GaugeDial: View {
 struct TowingCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.golden) private var golden
+    @State private var cardWidth: CGFloat = 0
 
     var body: some View {
         let ratings = model.towingRatings
         let violations = model.towingViolations
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: cardWidth >= 460 ? 6 : 8) {
             HStack {
                 Label {
                     Text("Towing")
@@ -385,31 +386,30 @@ struct TowingCard: View {
                         + " Fuel prediction switched to the "
                         + "towing pattern (kept separate from your normal pattern)."
                 )
-                .scaledFont(.caption)
+                .scaledFont(cardWidth >= 460 ? .caption2 : .caption)
                 .foregroundStyle(.secondary)
             }
-            HStack {
-                // 0 is "not set" (the slider starts at 2,000 lb), as on the
-                // Bridge weight card.
-                Text(
-                    model.towVehicleWeightLbs > 0
-                        ? "Vehicle: \(model.towVehicleWeightLbs.fixed(0)) lb"
-                        : "Vehicle: not set"
-                )
-                .scaledFont(.caption, weight: .semibold)
-                .frame(width: 120, alignment: .leading)
-                Slider(value: $model.towVehicleWeightLbs, in: 2000...40000, step: 100)
+            // Above the drive bar the card is wide: the two scales sit side
+            // by side so it stays near the bar's height. Narrow: stacked.
+            let scales = Group {
+                weightScale(
+                    vehicleLabel, value: $model.towVehicleWeightLbs,
+                    range: model.vehicleWeightSliderFloor...40000,
+                    most: model.towingVehicleMostLbs)
+                weightScale(
+                    String("Towing: \(model.towTrailerWeightLbs.fixed(0)) lb"),
+                    value: $model.towTrailerWeightLbs, range: 0...45000,
+                    most: model.towingTrailerMostLbs)
             }
-            HStack {
-                Text(String("Towing: \(model.towTrailerWeightLbs.fixed(0)) lb"))
-                    .scaledFont(.caption, weight: .semibold)
-                    .frame(width: 120, alignment: .leading)
-                Slider(value: $model.towTrailerWeightLbs, in: 0...45000, step: 100)
+            if cardWidth >= 460 {
+                HStack(alignment: .top, spacing: GoldenLive.gap(14)) { scales }
+            } else {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(6)) { scales }
             }
             // Static ratings, steady red where exceeded. Never flashing
             // (owner, 2026-10-01): dragging a slider across a rating turned
             // the pulse on and off with every step.
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 ratingBadge(
                     "Max loaded weight", ratings.gvwrLbs,
                     violated: violations.contains { if case .overGVWR = $0 { return true } else { return false } })
@@ -446,12 +446,45 @@ struct TowingCard: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            cardWidth = $0
+        }
         .floatingCard()
         .frame(maxWidth: golden.cardMax)
     }
 
+    /// The vehicle scale starts at the weight with nothing loaded (the
+    /// maker's figure, or a labelled estimate), not a flat 2,000 lb.
+    private var vehicleLabel: String {
+        let empty = model.vehicleEmptyWeight
+        if model.towVehicleWeightLbs > empty.lbs {
+            return "Vehicle: \(model.towVehicleWeightLbs.fixed(0)) lb"
+        }
+        return "Vehicle: \(empty.lbs.fixed(0)) lb empty" + (empty.published ? "" : " (estimate)")
+    }
+
+    private func weightScale(
+        _ label: String, value: Binding<Double>, range: ClosedRange<Double>, most: Double?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .scaledFont(.caption, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            LimitSlider(value: value, range: range, step: 100, most: most)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func ratingBadge(_ label: String, _ value: Double?, violated: Bool) -> some View {
-        VStack(spacing: 1) {
+        // Wide (above the drive bar): name and figure on one line, so the
+        // card stays near the bar's height. Narrow: figure under the name.
+        let layout =
+            cardWidth >= 460
+            ? AnyLayout(HStackLayout(spacing: GoldenLive.gap(6))) : AnyLayout(VStackLayout(spacing: 1))
+        return layout {
             // Plain names are longer than the acronyms: they wrap onto a
             // second line inside an equal share of the row.
             Text(label).scaledFont(size: 9, weight: .bold).foregroundStyle(.secondary)
@@ -462,10 +495,47 @@ struct TowingCard: View {
                 .foregroundStyle(violated ? Theme.riskRed : .primary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+        .goldenPadding(.horizontal, 6)
+        .goldenPadding(.vertical, 5)
         .background((violated ? Theme.riskRed.opacity(0.12) : Theme.fill(0.05)))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(8)))
+    }
+}
+
+/// A slider with an upright red line where the value passes a rating: the
+/// most this scale may read, given the other scale. The line moves as the
+/// other scale moves.
+struct LimitSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    /// Where the line goes; nil draws none.
+    let most: Double?
+
+    /// The thumb's centre stops half a thumb short of each end of the track.
+    #if os(macOS)
+        private static let thumbInset: CGFloat = 10
+    #else
+        private static let thumbInset: CGFloat = 14
+    #endif
+
+    var body: some View {
+        Slider(value: $value, in: range, step: step)
+            .overlay {
+                if let most {
+                    GeometryReader { geo in
+                        let span = range.upperBound - range.lowerBound
+                        let share = span > 0 ? min(max((most - range.lowerBound) / span, 0), 1) : 0
+                        let x = Self.thumbInset + share * max(geo.size.width - 2 * Self.thumbInset, 0)
+                        Rectangle()
+                            .fill(Theme.riskRed)
+                            .frame(width: 2.5, height: geo.size.height + 4)
+                            .position(x: x, y: geo.size.height / 2)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
     }
 }
 
@@ -501,7 +571,7 @@ struct DemoAlertsView: View {
     var body: some View {
         ScrollViewReader { scroller in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(14)) {
                     HStack {
                         Text("Alert & notification gallery")
                             .scaledFont(size: 17, weight: .bold)
@@ -549,14 +619,14 @@ struct DemoAlertsView: View {
                             systemImage: "exclamationmark.octagon.fill"
                         )
                         .scaledFont(size: 14, weight: .heavy)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                        .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                         .background(Theme.riskRed)
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(20)
+                .goldenPadding(20)
             }
             .onAppear {
                 if ProcessInfo.processInfo.environment["FLOWS_DEMO_SECTION"] == "cards" {
@@ -569,7 +639,7 @@ struct DemoAlertsView: View {
         // macOS panel sizing only — an iPhone sheet is narrower than 460 pt
         // and the floor pushed the gallery's edge off-screen in portrait.
         #if os(macOS)
-            .frame(minWidth: 460, minHeight: 560)
+            .goldenFrame(minWidth: 460, minHeight: 560)
         #endif
     }
 }
@@ -592,11 +662,11 @@ struct StarsAndBucks: View {
     @State private var shimmerPhase: CGFloat = -1
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             if let stars {
                 let c = RatingsAndCost.starColor(stars: stars)
                 let starColor = Color(red: c.r, green: c.g, blue: c.b)
-                HStack(spacing: 1) {
+                let starRow = HStack(spacing: 1) {
                     ForEach(0..<5) { i in
                         Image(
                             systemName: Double(i) < stars.rounded(.down)
@@ -606,34 +676,44 @@ struct StarsAndBucks: View {
                         .scaledFont(size: 11)
                         .foregroundStyle(starColor)
                     }
+                    // One line at its own width: squeezed, "4.4" broke into
+                    // "4." over "4" (seen in the Hotels list on the phone).
                     Text(String(stars.fixed(1)))
                         .scaledFont(.caption2, weight: .bold)
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 2)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .goldenPadding(.leading, 2)
                 }
-                // Gold shimmer: intensity rises with the star count.
-                .overlay {
-                    if stars >= 4 {
-                        LinearGradient(
-                            colors: [.clear, .white.opacity(0.9), .clear],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                        .frame(width: 30)
-                        .offset(x: shimmerPhase * 90)
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
-                        .onAppear {
-                            withAnimation(
-                                .linear(duration: 1.6)
-                                    .repeatForever(autoreverses: false)
-                            ) {
-                                shimmerPhase = 1
+                starRow
+                    // Gold shimmer: intensity rises with the star count. It is
+                    // cut to the stars' own shape, so only the stars glint: on a
+                    // light card the bare band showed as a white box.
+                    .overlay {
+                        if stars >= 4 {
+                            Color.clear.overlay {
+                                LinearGradient(
+                                    colors: [.clear, .white.opacity(0.9), .clear],
+                                    startPoint: .leading, endPoint: .trailing
+                                )
+                                .goldenFrame(width: 30)
+                                .offset(x: shimmerPhase * 90)
+                            }
+                            .mask { starRow }
+                            .blendMode(.plusLighter)
+                            .allowsHitTesting(false)
+                            .onAppear {
+                                withAnimation(
+                                    .linear(duration: 1.6)
+                                        .repeatForever(autoreverses: false)
+                                ) {
+                                    shimmerPhase = 1
+                                }
                             }
                         }
                     }
-                }
-                .clipped()
-                .onTapGesture { if let url { openURL(url) } }
+                    .clipped()
+                    .onTapGesture { if let url { openURL(url) } }
             }
             if let tier = costTier {
                 let c = RatingsAndCost.dollarColor(tier: tier)
@@ -674,7 +754,18 @@ struct StarsAndBucks: View {
     /// Medical ID is never app-readable, but the Contacts picker needs no
     /// permission and hands over exactly one chosen card.
     struct ContactPicker: UIViewControllerRepresentable {
+        var onAddress: (String) -> Void
         var onPick: (String, String) -> Void
+
+        /// `onAddress` gets the card's first postal address on one line
+        /// (empty when the card has none), before `onPick`.
+        init(
+            onAddress: @escaping (String) -> Void = { _ in },
+            onPick: @escaping (String, String) -> Void
+        ) {
+            self.onAddress = onAddress
+            self.onPick = onPick
+        }
 
         func makeUIViewController(context: Context) -> CNContactPickerViewController {
             let picker = CNContactPickerViewController()
@@ -684,11 +775,20 @@ struct StarsAndBucks: View {
 
         func updateUIViewController(_ vc: CNContactPickerViewController, context: Context) {}
 
-        func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+        func makeCoordinator() -> Coordinator {
+            Coordinator(onAddress: onAddress, onPick: onPick)
+        }
 
         final class Coordinator: NSObject, CNContactPickerDelegate {
+            let onAddress: (String) -> Void
             let onPick: (String, String) -> Void
-            init(onPick: @escaping (String, String) -> Void) { self.onPick = onPick }
+            init(
+                onAddress: @escaping (String) -> Void,
+                onPick: @escaping (String, String) -> Void
+            ) {
+                self.onAddress = onAddress
+                self.onPick = onPick
+            }
 
             func contactPicker(
                 _ picker: CNContactPickerViewController,
@@ -697,6 +797,12 @@ struct StarsAndBucks: View {
                 let name = [contact.givenName, contact.familyName]
                     .filter { !$0.isEmpty }.joined(separator: " ")
                 let phone = contact.phoneNumbers.first?.value.stringValue ?? ""
+                let address =
+                    contact.postalAddresses.first.map {
+                        CNPostalAddressFormatter.string(from: $0.value, style: .mailingAddress)
+                            .split(whereSeparator: \.isNewline).joined(separator: ", ")
+                    } ?? ""
+                onAddress(address)
                 onPick(name, phone)
             }
         }
@@ -742,15 +848,20 @@ struct BenchIcon: View {
 /// Zoom back to the vehicle: a car under a magnifying glass.
 struct VehicleZoomIcon: View {
     var size: CGFloat = 22
+    /// The driver's own vehicle picture (a bus shows a bus), seen side on.
+    var symbol: String = "car.fill"
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Image(systemName: "car.fill")
-                .font(.system(size: size * 0.82, weight: .semibold))
+            Image(systemName: symbol)
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .frame(width: size * 1.15, height: size * 0.9, alignment: .bottomLeading)
                 .frame(width: size * 1.3, height: size * 1.1, alignment: .bottomLeading)
             Image(systemName: "magnifyingglass")
                 .font(.system(size: size * 0.62, weight: .heavy))
-                .padding(1)
+                .goldenPadding(1)
                 .background(Circle().fill(.background.opacity(0.85)))
                 .offset(x: size * 0.12, y: -size * 0.12)
         }

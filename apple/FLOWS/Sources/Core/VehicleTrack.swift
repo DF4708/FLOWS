@@ -167,13 +167,11 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
     /// The shape that matches the vehicle on file, so a driver who already
     /// entered their truck doesn't have to pick a truck here too.
     ///
-    /// Weight decides first, because it is a fact rather than a guess: past
-    /// 26,000 lb GVWR you are in a rig that needs a CDL, and past 10,000 lb
-    /// you are in something box-shaped. Below that the model name is the
-    /// only signal there is, so the common US body names are matched
-    /// directly and anything unrecognized stays a car. The exceptions are
-    /// the bodies weight cannot tell apart: a bus weighs what a semi does,
-    /// so a named bus (or motorcycle) is taken at its word before the ladder.
+    /// The name decides first: the common US body names are matched
+    /// directly, so a heavy pickup stays a pickup and a box truck is one
+    /// whatever it weighs. A name that says nothing falls to the weight:
+    /// past 26,000 lb GVWR it is a rig that needs a CDL, past 10,000 lb it
+    /// is something box-shaped. Anything else with a name stays a car.
     static func matching(
         make: String?, model: String?,
         gvwrLbs: Double?, isTrucker: Bool
@@ -182,20 +180,20 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
         func has(_ words: [String]) -> Bool { words.contains { name.contains($0) } }
         if has(["motorcycle", "harley", "ducati", "kawasaki ninja"]) { return .motorcycle }
         if has(["bus", "coach"]) { return .bus }
-        if let gvwr = gvwrLbs {
-            if gvwr >= 26_000 { return .semi }
-            if gvwr >= 10_000 { return .box }
-        }
+        // The name says more than the weight: a heavy pickup is a pickup,
+        // and a box truck is one whatever it weighs (owner, 2026-11-14).
+        if has(["(semi)", "semi truck"]) { return .semi }
+        if has(["box truck", "straight truck", "cutaway"]) { return .box }
         if has([
             "silverado", "f-150", "f150", "f-250", "f-350", "ram 1500",
-            "sierra", "tacoma", "tundra", "colorado", "ranger",
-            "ridgeline", "frontier", "titan", "canyon",
+            "ram 2500", "sierra", "tacoma", "tundra", "colorado", "ranger",
+            "ridgeline", "frontier", "titan", "canyon", "pickup",
         ]) {
             return .pickup
         }
         if has([
             "odyssey", "sienna", "pacifica", "transit", "sprinter",
-            "promaster", "carnival", "metris", "express van",
+            "promaster", "carnival", "metris", "express van", "cargo van",
         ]) {
             return .van
         }
@@ -204,9 +202,13 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
             "cr-v", "crv", "pilot", "4runner", "wrangler", "bronco",
             "escape", "equinox", "rogue", "outback", "telluride",
             "palisade", "expedition", "durango", "grand cherokee",
-            "model y", "model x",
+            "model y", "model x", "suv",
         ]) {
             return .suv
+        }
+        if let gvwr = gvwrLbs {
+            if gvwr >= 26_000 { return .semi }
+            if gvwr >= 10_000 { return .box }
         }
         if !name.trimmingCharacters(in: .whitespaces).isEmpty { return .car }
         return isTrucker ? .semi : .car

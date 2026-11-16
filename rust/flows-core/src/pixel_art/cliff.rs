@@ -19,8 +19,8 @@ use super::anim::{beat, notes, passing_clouds, tick, unit, wave};
 use super::canvas::{fbm, hash01, mix, shade, Canvas, Ramp, Rgb, Rng, H, W};
 use super::coast::{bloom, palm_scaled, sand, sea, sunset_sky, waves_fine};
 use super::props::Light;
-use super::Picks;
 use super::vehicles::{self, Kind, Style};
+use super::Picks;
 
 const HORIZON: i32 = 116;
 /// The waterline of the beach far below.
@@ -89,7 +89,12 @@ pub fn base(c: &mut Canvas, _picks: &Picks) -> i32 {
         asphalt.dither(0.5 - f * 0.18 + sun + grain * 0.16 + patch * 0.22, x, y)
     });
     for x in 0..W {
-        for (y, a) in [(ROAD_TOP + 3, 0.95), (ROAD_TOP + 4, 0.7), (ROAD_BOTTOM - 5, 0.95), (ROAD_BOTTOM - 4, 0.7)] {
+        for (y, a) in [
+            (ROAD_TOP + 3, 0.95),
+            (ROAD_TOP + 4, 0.7),
+            (ROAD_BOTTOM - 5, 0.95),
+            (ROAD_BOTTOM - 4, 0.7),
+        ] {
             c.tint(x, y, 0xF4F0EA, a);
         }
     }
@@ -118,8 +123,13 @@ fn beach_life(c: &mut Canvas, seed: u32) {
         c.tint(x + 1, y + 2, 0x2A1838, 0.35);
     }
     // Umbrellas: a dome, a pole, a towel beside it and a long shadow toward us.
-    let domes: [(Rgb, Rgb); 5] =
-        [(0xE8483C, 0xFFF0E0), (0x28B8C8, 0xFFF0E0), (0xFFC83C, 0xE8483C), (0xF070A8, 0xFFF0E0), (0x4A78E0, 0xFFE070)];
+    let domes: [(Rgb, Rgb); 5] = [
+        (0xE8483C, 0xFFF0E0),
+        (0x28B8C8, 0xFFF0E0),
+        (0xFFC83C, 0xE8483C),
+        (0xF070A8, 0xFFF0E0),
+        (0x4A78E0, 0xFFE070),
+    ];
     for (i, &(a, b)) in domes.iter().enumerate() {
         let x = 112 + i as i32 * 41 + (rng.unit() * 14.0) as i32;
         let y = 162 + (rng.unit() * 9.0) as i32;
@@ -206,7 +216,9 @@ const AIR: Rgb = 0xE8787C;
 /// Draws a bluff: rock in layers with cracks, dark scrub over the top, a warm
 /// edge wherever the rock faces the sun, and foam breaking at its foot.
 fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
-    let rock = Ramp::new(&[0x1A1226, 0x2E2038, 0x4C3444, 0x7A5058, 0xB87C70, 0xF0A878, 0xFFD0A0]);
+    let rock = Ramp::new(&[
+        0x1A1226, 0x2E2038, 0x4C3444, 0x7A5058, 0xB87C70, 0xF0A878, 0xFFD0A0,
+    ]);
     let scrub = Ramp::new(&[0x101A22, 0x1A2C28, 0x284430, 0x44643A, 0x869848]);
     let x0 = b.pts.first().map_or(0.0, |p| p.0).floor() as i32;
     let x1 = b.pts.last().map_or(0.0, |p| p.0).ceil() as i32;
@@ -216,7 +228,10 @@ fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
         match ridge(b.pts, x as f32) {
             Some(y) => {
                 let room = ((foot - y) / 24.0).clamp(0.0, 1.0);
-                y + (fbm(x as f32 / 9.0, tag, seed ^ 0x77A, 3) - 0.5) * 9.0 * room * (1.0 - b.haze * 0.5)
+                y + (fbm(x as f32 / 9.0, tag, seed ^ 0x77A, 3) - 0.5)
+                    * 9.0
+                    * room
+                    * (1.0 - b.haze * 0.5)
             }
             None => 1.0e9,
         }
@@ -235,7 +250,8 @@ fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
             let f = depth / (foot - top).max(1.0);
             let lit = at(x + b.sun * 2) > yf;
             let near_lit = at(x + b.sun * 6) > yf;
-            let strata = ((yf * 0.9 + fbm(x as f32 / 26.0, yf / 5.0, seed ^ 0x77E, 2) * 7.0).sin()) * 0.07;
+            let strata =
+                ((yf * 0.9 + fbm(x as f32 / 26.0, yf / 5.0, seed ^ 0x77E, 2) * 7.0).sin()) * 0.07;
             let crack = fbm(x as f32 / 2.4 + tag, yf / 13.0, seed ^ 0x77B, 3) - 0.5;
             let mut t = 0.24 + crack * 0.42 + strata + f * 0.1;
             if lit {
@@ -247,7 +263,11 @@ fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
                 t += 0.16;
             }
             let green = depth < cap && !lit;
-            let col = if green { scrub.dither(t + 0.12, x, y) } else { rock.dither(t, x, y) };
+            let col = if green {
+                scrub.dither(t + 0.12, x, y)
+            } else {
+                rock.dither(t, x, y)
+            };
             c.put(x, y, mix(col, AIR, b.haze));
         }
     }
@@ -258,8 +278,14 @@ fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
             continue;
         }
         for d in 0..3 {
-            if hash01(x / 2, d + step * 7 + b.tag as i32 * 5, seed ^ 0x77C) < 0.75 - d as f32 * 0.24 {
-                c.tint(x, b.foot + 1 - d, 0xFFFFFF, (0.85 - d as f32 * 0.22) * (1.0 - b.haze * 0.5));
+            if hash01(x / 2, d + step * 7 + b.tag as i32 * 5, seed ^ 0x77C) < 0.75 - d as f32 * 0.24
+            {
+                c.tint(
+                    x,
+                    b.foot + 1 - d,
+                    0xFFFFFF,
+                    (0.85 - d as f32 * 0.22) * (1.0 - b.haze * 0.5),
+                );
             }
         }
     }
@@ -270,17 +296,90 @@ fn bluff(c: &mut Canvas, seed: u32, frame: u32, b: &Bluff) {
 /// with its lighthouse.
 fn coast(c: &mut Canvas, seed: u32, frame: u32) {
     let foot = SHORE + 5;
-    let far: [(f32, f32); 6] = [(232.0, 152.0), (246.0, 140.0), (264.0, 133.0), (292.0, 127.0), (332.0, 121.0), (480.0, 114.0)];
-    bluff(c, seed, frame, &Bluff { pts: &far, foot, haze: 0.62, sun: -1, tag: 1 });
-    let mid: [(f32, f32); 6] = [(268.0, 152.0), (280.0, 134.0), (298.0, 123.0), (322.0, 113.0), (352.0, 103.0), (480.0, 90.0)];
-    bluff(c, seed, frame, &Bluff { pts: &mid, foot, haze: 0.36, sun: -1, tag: 2 });
-    let near: [(f32, f32); 8] =
-        [(322.0, 153.0), (332.0, 130.0), (350.0, 113.0), (378.0, 100.0), (408.0, 84.0), (438.0, 72.0), (462.0, 66.0), (480.0, 62.0)];
-    bluff(c, seed, frame, &Bluff { pts: &near, foot: foot + 1, haze: 0.06, sun: -1, tag: 3 });
+    let far: [(f32, f32); 6] = [
+        (232.0, 152.0),
+        (246.0, 140.0),
+        (264.0, 133.0),
+        (292.0, 127.0),
+        (332.0, 121.0),
+        (480.0, 114.0),
+    ];
+    bluff(
+        c,
+        seed,
+        frame,
+        &Bluff {
+            pts: &far,
+            foot,
+            haze: 0.62,
+            sun: -1,
+            tag: 1,
+        },
+    );
+    let mid: [(f32, f32); 6] = [
+        (268.0, 152.0),
+        (280.0, 134.0),
+        (298.0, 123.0),
+        (322.0, 113.0),
+        (352.0, 103.0),
+        (480.0, 90.0),
+    ];
+    bluff(
+        c,
+        seed,
+        frame,
+        &Bluff {
+            pts: &mid,
+            foot,
+            haze: 0.36,
+            sun: -1,
+            tag: 2,
+        },
+    );
+    let near: [(f32, f32); 8] = [
+        (322.0, 153.0),
+        (332.0, 130.0),
+        (350.0, 113.0),
+        (378.0, 100.0),
+        (408.0, 84.0),
+        (438.0, 72.0),
+        (462.0, 66.0),
+        (480.0, 62.0),
+    ];
+    bluff(
+        c,
+        seed,
+        frame,
+        &Bluff {
+            pts: &near,
+            foot: foot + 1,
+            haze: 0.06,
+            sun: -1,
+            tag: 3,
+        },
+    );
     far_road(c);
     // The point behind us, with the lighthouse on its brow.
-    let left: [(f32, f32); 6] = [(0.0, 94.0), (22.0, 99.0), (44.0, 110.0), (62.0, 126.0), (76.0, 141.0), (86.0, 153.0)];
-    bluff(c, seed, frame, &Bluff { pts: &left, foot, haze: 0.3, sun: 1, tag: 4 });
+    let left: [(f32, f32); 6] = [
+        (0.0, 94.0),
+        (22.0, 99.0),
+        (44.0, 110.0),
+        (62.0, 126.0),
+        (76.0, 141.0),
+        (86.0, 153.0),
+    ];
+    bluff(
+        c,
+        seed,
+        frame,
+        &Bluff {
+            pts: &left,
+            foot,
+            haze: 0.3,
+            sun: 1,
+            tag: 4,
+        },
+    );
     let (lx, ly) = (30, 100);
     c.rect(lx, ly - 13, 3, 13, 0xF0D8D0);
     c.rect(lx, ly - 9, 3, 2, 0xD05048);
@@ -292,7 +391,13 @@ fn coast(c: &mut Canvas, seed: u32, frame: u32) {
     let lamp = ((wave(frame, 2.0, 0.0) - 0.55) / 0.45).max(0.0);
     c.put(lx + 1, ly - 14, mix(0x8A6A60, 0xFFFFE8, 0.4 + 0.6 * lamp));
     if lamp > 0.0 {
-        c.glow(lx as f32 + 1.5, ly as f32 - 13.5, 14.0, 0xFFF0C0, 0.9 * lamp);
+        c.glow(
+            lx as f32 + 1.5,
+            ly as f32 - 13.5,
+            14.0,
+            0xFFF0C0,
+            0.9 * lamp,
+        );
     }
 }
 
@@ -362,7 +467,8 @@ fn edge(c: &mut Canvas, slide: i32, seed: u32) {
     for x in 0..W {
         let s = (x + slide).rem_euclid(EDGE_PERIOD);
         let boulder = (tiled(s, EDGE_PERIOD, 16, seed ^ 0xE7) - 0.62).max(0.0) * 22.0;
-        let top = LIP + ((tiled(s, EDGE_PERIOD, 8, seed ^ 0xE6) - 0.5) * 7.0 - boulder).round() as i32;
+        let top =
+            LIP + ((tiled(s, EDGE_PERIOD, 8, seed ^ 0xE6) - 0.5) * 7.0 - boulder).round() as i32;
         for y in top..188 {
             let k = (y - top) as f32 / (188 - top).max(1) as f32;
             let n = hash01(s, y, seed ^ 0xE8) - 0.5;
@@ -375,7 +481,11 @@ fn edge(c: &mut Canvas, slide: i32, seed: u32) {
         if g > 0.58 && boulder < 0.5 {
             let h = 2 + ((g - 0.58) * 14.0) as i32;
             for k in 1..=h {
-                let col = if k == h { 0xFFE090 } else { mix(0x6A5028, 0xD8A848, k as f32 / h as f32) };
+                let col = if k == h {
+                    0xFFE090
+                } else {
+                    mix(0x6A5028, 0xD8A848, k as f32 / h as f32)
+                };
                 c.put(x, top - k, col);
             }
         }
@@ -393,12 +503,23 @@ fn edge(c: &mut Canvas, slide: i32, seed: u32) {
 /// Gulls wheeling over the bluffs: each goes once round its circle a loop.
 fn gulls(c: &mut Canvas, frame: u32) {
     let tau = std::f32::consts::TAU;
-    let rings: [(f32, f32, f32, f32, f32); 4] =
-        [(404.0, 46.0, 34.0, 7.0, 0.0), (396.0, 52.0, 22.0, 5.0, 0.4), (112.0, 62.0, 30.0, 6.0, 0.7), (418.0, 40.0, 16.0, 4.0, 0.2)];
+    let rings: [(f32, f32, f32, f32, f32); 4] = [
+        (404.0, 46.0, 34.0, 7.0, 0.0),
+        (396.0, 52.0, 22.0, 5.0, 0.4),
+        (112.0, 62.0, 30.0, 6.0, 0.7),
+        (418.0, 40.0, 16.0, 4.0, 0.2),
+    ];
     for (i, &(cx, cy, rx, ry, off)) in rings.iter().enumerate() {
         let a = tau * (unit(frame) + off);
-        let (x, y) = ((cx + rx * a.cos()).round() as i32, (cy + ry * a.sin()).round() as i32);
-        let wing = if (tick(frame) as usize + i) % 4 < 2 { -1 } else { 0 };
+        let (x, y) = (
+            (cx + rx * a.cos()).round() as i32,
+            (cy + ry * a.sin()).round() as i32,
+        );
+        let wing = if (tick(frame) as usize + i) % 4 < 2 {
+            -1
+        } else {
+            0
+        };
         for (dx, dy) in [(-2, wing), (-1, 0), (0, 0), (1, 0), (2, wing)] {
             c.put(x + dx, y + dy, 0x2A1838);
         }
@@ -426,7 +547,12 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     ];
     for (i, &(x, y, h, lean)) in small.iter().enumerate() {
         for d in 1..6 {
-            c.tint(x as i32 + d / 2, y as i32 + d, 0x3A2440, 0.3 - d as f32 * 0.04);
+            c.tint(
+                x as i32 + d / 2,
+                y as i32 + d,
+                0x3A2440,
+                0.3 - d as f32 * 0.04,
+            );
         }
         palm_scaled(c, x, y, h, lean, frame, 20 + i as u32, 0.3);
     }
@@ -486,7 +612,13 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
     };
     vehicles::draw(c, Kind::Car, CAR_X, CAR_ROW, &st, 0, 0);
     occupants(c, CAR_X, CAR_ROW - 34, frame);
-    notes(c, CAR_X + 50, CAR_ROW - 38, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
+    notes(
+        c,
+        CAR_X + 50,
+        CAR_ROW - 38,
+        frame,
+        &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30],
+    );
 }
 
 /// The grass strip's flowers and tufts, as a tile `STRIP_PERIOD` wide.
@@ -521,7 +653,11 @@ fn near_grass(c: &mut Canvas, slide: i32, seed: u32) {
         let s = (x + slide).rem_euclid(NEAR_PERIOD);
         let h = 2 + (hash01(s / 2, 1, seed ^ 0xD1) * 5.0) as i32;
         for k in 0..h {
-            c.put(x, ROAD_BOTTOM + 1 - k, g.pick(0.3 + k as f32 / h as f32 * 0.6));
+            c.put(
+                x,
+                ROAD_BOTTOM + 1 - k,
+                g.pick(0.3 + k as f32 / h as f32 * 0.6),
+            );
         }
         if hash01(s, 2, seed ^ 0xD2) > 0.55 {
             let tall = 6 + (hash01(s, 3, seed ^ 0xD3) * 12.0) as i32;
@@ -572,16 +708,33 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
             ((wx + 2) as f32, (belt - 22) as f32),
             ((wx + 4) as f32, belt as f32),
         ],
-        |x, y| Some(Ramp::new(&[0xA84A5A, 0xD8667A, 0xF08A9C, 0xFFB0BC]).dither(0.4 + (x - wx) as f32 * 0.04 - (y - belt) as f32 * 0.003, x, y)),
+        |x, y| {
+            Some(Ramp::new(&[0xA84A5A, 0xD8667A, 0xF08A9C, 0xFFB0BC]).dither(
+                0.4 + (x - wx) as f32 * 0.04 - (y - belt) as f32 * 0.003,
+                x,
+                y,
+            ))
+        },
     );
     c.rect(wx - 3, belt - 26, 4, 5, skin.tone(3));
     let (hx, hy) = (wx - 1, belt - 32 + bob);
     for s in 0..5 {
         let mut prev = (hx - 3, hy - 3 + s * 2);
         for j in 1..=7 {
-            let swing = ((std::f32::consts::TAU * (unit(frame) * 2.0 + j as f32 * 0.12 + s as f32 * 0.1)).sin() * (1.0 + j as f32 * 0.35)).round() as i32;
+            let swing = ((std::f32::consts::TAU
+                * (unit(frame) * 2.0 + j as f32 * 0.12 + s as f32 * 0.1))
+                .sin()
+                * (1.0 + j as f32 * 0.35))
+                .round() as i32;
             let p = (hx - 3 - j * 2, hy - 2 + s * 2 + swing + j / 2);
-            c.line(prev.0, prev.1, p.0, p.1, [0xC88A3C, 0xE0A850, 0xF0C068, 0xB87430, 0xD89C48][s as usize], 1);
+            c.line(
+                prev.0,
+                prev.1,
+                p.0,
+                p.1,
+                [0xC88A3C, 0xE0A850, 0xF0C068, 0xB87430, 0xD89C48][s as usize],
+                1,
+            );
             prev = p;
         }
     }
@@ -589,7 +742,9 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
         let nx = (x as f32 - hx as f32) / 5.0;
         Some(skin.pick(0.72 + nx * 0.2 - (y - hy) as f32 * 0.01))
     });
-    c.ellipse(hx as f32 - 1.0, hy as f32 - 3.0, 5.4, 4.0, |_, _| Some(0xD8A048));
+    c.ellipse(hx as f32 - 1.0, hy as f32 - 3.0, 5.4, 4.0, |_, _| {
+        Some(0xD8A048)
+    });
     c.rect(hx + 1, hy - 1, 5, 2, 0x1A1418);
     c.put(hx + 5, hy + 2, skin.tone(1));
     c.put(hx + 2, hy + 3, 0xD04058);
@@ -605,7 +760,13 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
             ((mx + 3) as f32, (belt - 22) as f32),
             ((mx + 5) as f32, belt as f32),
         ],
-        |x, y| Some(Ramp::new(&[0x14506A, 0x2A8CA8, 0x4AB4CC, 0x8AD8E8]).dither(0.5 + (x - mx) as f32 * 0.03 - (y - belt) as f32 * 0.004, x, y)),
+        |x, y| {
+            Some(Ramp::new(&[0x14506A, 0x2A8CA8, 0x4AB4CC, 0x8AD8E8]).dither(
+                0.5 + (x - mx) as f32 * 0.03 - (y - belt) as f32 * 0.004,
+                x,
+                y,
+            ))
+        },
     );
     c.rect(mx - 2, belt - 26, 5, 5, skin.tone(2));
     let (hx, hy) = (mx - 1, belt - 32);
@@ -613,7 +774,9 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
         let nx = (x as f32 - hx as f32) / 5.0;
         Some(skin.pick(0.62 + nx * 0.24 - (y - hy) as f32 * 0.01))
     });
-    c.ellipse(hx as f32 - 1.0, hy as f32 - 4.0, 5.2, 3.6, |_, _| Some(0x2A1A12));
+    c.ellipse(hx as f32 - 1.0, hy as f32 - 4.0, 5.2, 3.6, |_, _| {
+        Some(0x2A1A12)
+    });
     c.rect(hx + 1, hy - 1, 5, 2, 0x101014);
     c.put(hx + 5, hy + 2, skin.tone(1));
     // Far arm out to the wheel.
@@ -621,7 +784,13 @@ fn occupants(c: &mut Canvas, cx: i32, belt: i32, frame: u32) {
     c.rect(mx + 13, belt - 20, 2, 12, 0x14141A);
     // Near arm: upper arm down to an elbow on the door top, forearm resting
     // along it, the hand lifting and dropping on every beat (10 a loop).
-    let lift = if pulse > 0.9 { 2 } else if pulse > 0.4 { 1 } else { 0 };
+    let lift = if pulse > 0.9 {
+        2
+    } else if pulse > 0.4 {
+        1
+    } else {
+        0
+    };
     c.line(mx + 1, belt - 17, mx - 5, belt - 7, skin.tone(3), 4);
     c.line(mx + 1, belt - 17, mx - 2, belt - 12, 0x4AB4CC, 5);
     c.rect(mx - 6, belt - 6, 14, 3, skin.tone(3));

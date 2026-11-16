@@ -37,7 +37,11 @@ struct RestState: Equatable, Sendable {
 
 /// The rest rules live in rust/flows-core/src/rest_clock.rs.
 enum RestClock {
-    static func evaluate(_ log: DriveLogSummary) -> RestState {
+    /// `tripMeters` over `tripSeconds` is the trip's own pace; with it the
+    /// time left reads as miles ("Rest in X mi") for trucks too.
+    static func evaluate(
+        _ log: DriveLogSummary, tripMeters: Double = .nan, tripSeconds: Double = .nan
+    ) -> RestState {
         let inputs: [Double] = [
             log.isTruck ? 1 : 0, log.drivingSecondsSinceBreak, log.milesSinceBreak,
             log.drivingSecondsSinceTenHoursOff, log.secondsSinceWindowOpened,
@@ -47,10 +51,11 @@ enum RestClock {
         guard out.count >= 5 else { return .rested }
         let phase: RestState.Phase = out[0] >= 2 ? .due : out[0] >= 1 ? .warn : .ok
         let tooLong: RestState.TooLong = out[4] >= 2 ? .hard : out[4] >= 1 ? .warn : .none
+        let miles = flows_rest_miles_shown(out[2], out[3], tripMeters, tripSeconds)
         return RestState(
             phase: phase,
             minutesToRest: out[2].isFinite ? Int((max(0, out[2]) / 60).rounded(.up)) : nil,
-            milesToRest: out[3].isFinite ? max(0, out[3]) : nil,
+            milesToRest: miles.isFinite ? max(0, miles) : nil,
             tooLong: tooLong)
     }
 }

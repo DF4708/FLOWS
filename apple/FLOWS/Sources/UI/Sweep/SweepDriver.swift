@@ -78,6 +78,23 @@ import SwiftUI
         /// Each window box as it really drew (the anchor reports can stay on
         /// the frame from before a resize).
         var drawn: [String: CGRect] = [:]
+        /// Which view on screen made each report (see `SweepDrawnReport`).
+        var drawnOwner: [String: UUID] = [:]
+    }
+
+    /// The sweep asks every box on screen for its place right before it
+    /// judges. An observer can miss a move that follows another measurement
+    /// in the same frame; a fresh read cannot.
+    @MainActor
+    final class SweepPulse: ObservableObject {
+        static let shared = SweepPulse()
+        @Published var count = 0
+    }
+
+    /// A box's place at one ask.
+    struct SweepRead: Equatable {
+        var frame: CGRect
+        var pulse: Int
     }
 
     /// The state changes the driving HUD can make that live in its own
@@ -134,13 +151,24 @@ import SwiftUI
             }
             // Each drawn window is where the registry put it.
             for slot in WindowSlot.allCases {
-                guard let planned = registry.frame(for: slot),
+                guard var planned = registry.frame(for: slot),
                     let drawn = frames["window.\(slot.rawValue)"]
                 else { continue }
+                // The drive bar's row is the whole width; the card stands in
+                // its middle, as wide as its buttons and never wider.
+                if slot == .bottomBar, drawn.width <= planned.width + 1 {
+                    planned = CGRect(
+                        x: planned.midX - drawn.width / 2, y: planned.minY, width: drawn.width,
+                        height: planned.height)
+                }
                 if abs(planned.minX - drawn.minX) > 1 || abs(planned.minY - drawn.minY) > 1
                     || abs(planned.width - drawn.width) > 1 || abs(planned.height - drawn.height) > 1
                 {
-                    found.append("slot \(slot.rawValue) planned \(describe(planned)) drew \(describe(drawn))")
+                    let measured = registry.measuredHeight(slot).map { "\(Int($0))" } ?? "none"
+                    found.append(
+                        "slot \(slot.rawValue) planned \(describe(planned)) drew \(describe(drawn))"
+                            + " measured \(measured) open "
+                            + registry.open.map(\.rawValue).joined(separator: ","))
                 }
             }
             // The panel windows are one width.
@@ -163,19 +191,31 @@ import SwiftUI
                 frames["icon.noroom.vehicleLimits"] == nil
             {
                 let seen = frames.keys.sorted().joined(separator: " ")
-                found.append("vehicle limits has neither its window nor its icon (on screen: \(seen))")
+                let why =
+                    "state \(registry.state.rawValue), class \(registry.windowClass), open "
+                    + registry.open.map(\.rawValue).joined(separator: ",")
+                    + ", no room " + registry.collapsedSlots.map(\.rawValue).joined(separator: ",")
+                    + ", planned \(registry.frame(for: .vehicleLimits).map(describe) ?? "none")"
+                    + ", tucked " + model.collapsedPanels.order.joined(separator: ",")
+                found.append("vehicle limits has neither its window nor its icon (on screen: \(seen); \(why))")
             }
             // The slender trip pill never collapses to its icon while there is room.
-            if model.mode == .choosing, size.height >= 600,
+            // Not on a phone: there one card shows at a time and the last opened
+            // wins (design-screens.md, section 1, rule 5), so the pill gives way
+            // to the limits window however much room an upright phone has.
+            if model.mode == .choosing, size.height >= 600, registry.windowClass != .phone,
                 !model.collapsedPanels.contains("summary"),
                 frames["icon.noroom.tripPill"] != nil
             {
-                let seen = frames.sorted { $0.key < $1.key }.map { "\($0.key) \(describe($0.value))" }.joined(separator: ", ")
+                let seen = frames.sorted { $0.key < $1.key }.map { "\($0.key) \(describe($0.value))" }.joined(
+                    separator: ", ")
                 found.append("trip pill collapsed to its icon with room to spare (in \(describe(size)): \(seen))")
             }
             // Every X is one size (owner: one X size app-wide, the size of the
             // travel buttons), and square.
-            let closes = registry.closeButtonSizes.sorted(by: { $0.key < $1.key })
+            // The Routes X is the size of the travel icons beside it (owner,
+            // 2026-11-15), so it is not one of the line-high ones.
+            let closes = registry.closeButtonSizes.filter { $0.key != "routes-x" }.sorted(by: { $0.key < $1.key })
             if let first = closes.first {
                 for (id, button) in closes
                 where abs(button.width - first.value.width) > 1 || abs(button.height - button.width) > 1 {
@@ -221,8 +261,16 @@ import SwiftUI
             let start = ContinuousClock.now
             run()
             var shown = false
+            var last = start
+            lastStall = 0
             while start.duration(to: .now) < .seconds(3) {
                 try? await Task.sleep(for: .milliseconds(8))
+                // The longest the main thread went without a turn: a stall
+                // here is work on the main thread, not a late drawing.
+                let now = ContinuousClock.now
+                lastStall = max(lastStall, millis(last.duration(to: now)))
+                if last == start { firstLook = look(registry) }
+                last = now
                 if let rect = SweepState.shared.drawn["window.cards"],
                     rect.width > 0, rect.height > 0
                 {
@@ -232,9 +280,28 @@ import SwiftUI
             }
             // The next display tick has to pass before it counts as drawn.
             try? await Task.sleep(for: .milliseconds(17))
-            let span = start.duration(to: .now)
-            let ms = Int(span.components.seconds * 1000 + span.components.attoseconds / 1_000_000_000_000_000)
+            let ms = millis(start.duration(to: .now))
             return shown ? ms : 3000
+        }
+
+        /// The longest main-thread stall of the last open, in ms.
+        static var lastStall = 0
+        /// Where the windows stood one tick after the button.
+        static var firstLook = ""
+
+        static func look(_ registry: WindowRegistry) -> String {
+            let slots: [WindowSlot] = [.directions, .banners, .popup, .rest, .cards, .bottomBar, .checkIn]
+            let frames = slots.compactMap { slot -> String? in
+                guard let rect = registry.result.frames[slot] else { return nil }
+                return "\(slot.rawValue) y\(Int(rect.minY))+\(Int(rect.height))"
+            }
+            let icons = registry.result.collapsed.map(\.rawValue).joined(separator: " ")
+            let cards = registry.measuredHeight(.cards).map { "\(Int($0))" } ?? "none"
+            return frames.joined(separator: ", ") + "; icons: \(icons); cards measured \(cards)"
+        }
+
+        private static func millis(_ span: Duration) -> Int {
+            Int(span.components.seconds * 1000 + span.components.attoseconds / 1_000_000_000_000_000)
         }
     }
 
@@ -294,6 +361,8 @@ import SwiftUI
                     quiet = 0
                 }
             }
+            SweepPulse.shared.count &+= 1
+            try? await Task.sleep(for: .milliseconds(34))
         }
 
         private func check(_ after: String) {
@@ -362,6 +431,15 @@ import SwiftUI
                 for id in ["radio", "music", "shelter", "close"] {
                     list.append(Step(name: "menu.\(id)") { SweepActions.shared.table["menu.\(id)"]?() })
                 }
+                // The call window, shown without dialing anything.
+                list.append(
+                    Step(name: "call") { [model] in
+                        model.activeCall =
+                            model.activeCall == nil
+                            ? ActiveCall(
+                                name: "Sample Fuel Stop", number: "(555) 010-0199", started: Date())
+                            : nil
+                    })
             }
             return list
         }
@@ -393,6 +471,7 @@ import SwiftUI
                 check(step.name)
             }
             if config.state == .driving { await timeMenus() }
+            model.activeCall = nil
             model.tooLongPrompt = nil
             stage.backToRoutes()
             model.showTowingCard = false
@@ -436,8 +515,16 @@ import SwiftUI
                     if ms > 500 {
                         let open = registry.open.map(\.rawValue).joined(separator: " ")
                         let tucked = registry.result.collapsed.map(\.rawValue).joined(separator: " ")
-                        report("SLOW \(id) round \(round) \(ms) ms, open: \(open), as icons: \(tucked)")
+                        report(
+                            "SLOW \(id) round \(round) \(ms) ms, longest stall \(MenuProbe.lastStall) ms, "
+                                + "open: \(open), as icons: \(tucked), towing \(model.showTowingCard), "
+                                + "popup \(model.tooLongPrompt != nil), call \(model.activeCall != nil)")
+                        report("SLOW at the tap: \(MenuProbe.firstLook)")
+                        report("SLOW once shown: \(MenuProbe.look(registry))")
                     }
+                    // The window is timed at its first drawn frame; its place is
+                    // judged once its list has been measured and placed.
+                    await settle(2)
                     check("open.\(id)")
                 }
                 worstOpen = max(worstOpen, slowest)
@@ -455,11 +542,24 @@ import SwiftUI
         @ObservedObject private var sweep = SweepState.shared
 
         func body(content: Content) -> some View {
-            if let size = sweep.size {
-                content.frame(width: size.width, height: size.height).clipped()
-            } else {
-                content
-            }
+            // One view either way: an if/else here gave the whole screen a
+            // new identity when the size was set, so for a moment two copies
+            // drew and the leaving one overwrote the heights and frames of
+            // the one that stayed.
+            content
+                .frame(width: sweep.size?.width, height: sweep.size?.height)
+                // Clipped only while a size is set: with none the screen must
+                // still reach under the status bar and the home bar.
+                .clipShape(SweepClip(on: sweep.size != nil))
+        }
+    }
+
+    /// The virtual screen's edge while a sweep size is set, and no edge otherwise.
+    private struct SweepClip: Shape {
+        let on: Bool
+
+        func path(in rect: CGRect) -> Path {
+            Path(on ? rect : rect.insetBy(dx: -10_000, dy: -10_000))
         }
     }
 

@@ -72,7 +72,9 @@ pub struct Ramp {
 impl Ramp {
     #[must_use]
     pub fn new(tones: &[Rgb]) -> Self {
-        Self { tones: tones.to_vec() }
+        Self {
+            tones: tones.to_vec(),
+        }
     }
 
     /// Seven tones from one base colour: shadows lean cool and deep, lights
@@ -133,8 +135,7 @@ impl Ramp {
 
 #[must_use]
 pub fn hash(x: i32, y: i32, seed: u32) -> u32 {
-    let mut h = (x as u32)
-        .wrapping_mul(0x85EB_CA6B)
+    let mut h = (x as u32).wrapping_mul(0x85EB_CA6B)
         ^ (y as u32).wrapping_mul(0xC2B2_AE35)
         ^ seed.wrapping_mul(0x27D4_EB2F);
     h ^= h >> 15;
@@ -217,7 +218,13 @@ impl Mask {
     #[must_use]
     pub fn new(x0: i32, y0: i32, w: i32, h: i32) -> Self {
         let (w, h) = (w.max(1), h.max(1));
-        Self { x0, y0, w, h, bits: vec![false; (w * h) as usize] }
+        Self {
+            x0,
+            y0,
+            w,
+            h,
+            bits: vec![false; (w * h) as usize],
+        }
     }
 
     #[must_use]
@@ -336,7 +343,10 @@ pub struct Canvas {
 impl Canvas {
     #[must_use]
     pub fn new(seed: u32) -> Self {
-        Self { px: vec![0xFF00_0000; (W * H) as usize], seed }
+        Self {
+            px: vec![0xFF00_0000; (W * H) as usize],
+            seed,
+        }
     }
 
     /// A canvas that starts from a finished picture (the cached still layer).
@@ -417,7 +427,13 @@ impl Canvas {
             let t = i as f32 / steps as f32;
             let x = x0 as f32 + (x1 - x0) as f32 * t;
             let y = y0 as f32 + (y1 - y0) as f32 * t;
-            self.rect(x.round() as i32 - off, y.round() as i32 - off, thick, thick, c);
+            self.rect(
+                x.round() as i32 - off,
+                y.round() as i32 - off,
+                thick,
+                thick,
+                c,
+            );
         }
     }
 

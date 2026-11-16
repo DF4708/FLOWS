@@ -56,9 +56,15 @@ pub fn base(c: &mut Canvas, picks: &Picks) -> i32 {
     // The one work light on the ceiling, its cone of light on the floor.
     let (lx, ly) = (CAR_X as f32, 18.0);
     c.rect(CAR_X, 0, 1, 14, 0x15131C);
-    c.poly(&[(lx - 14.0, ly + 6.0), (lx + 15.0, ly + 6.0), (lx + 6.0, ly - 2.0), (lx - 5.0, ly - 2.0)], |x, _y| {
-        Some(if x as f32 > lx { 0x6A6E7C } else { 0x3A3E4C })
-    });
+    c.poly(
+        &[
+            (lx - 14.0, ly + 6.0),
+            (lx + 15.0, ly + 6.0),
+            (lx + 6.0, ly - 2.0),
+            (lx - 5.0, ly - 2.0),
+        ],
+        |x, _y| Some(if x as f32 > lx { 0x6A6E7C } else { 0x3A3E4C }),
+    );
     c.rect(CAR_X - 12, 24, 26, 2, 0xFFF4C8);
     c.glow(lx, 26.0, 70.0, 0xFFEBB0, 0.85);
 
@@ -120,14 +126,21 @@ pub fn moving(c: &mut Canvas, _picks: &Picks, frame: u32) {
             let t = (u + m as f32 / 6.0).fract();
             let y = y0 as f32 + t * (y1 - y0) as f32;
             let k = t;
-            let bx = x as f32 + 6.0 + (m * 37 % 40) as f32 - k * 56.0 + wave(frame, 1.0, m as f32 * 0.2) * 3.0;
+            let bx = x as f32 + 6.0 + (m * 37 % 40) as f32 - k * 56.0
+                + wave(frame, 1.0, m as f32 * 0.2) * 3.0;
             let fade = (std::f32::consts::PI * t).sin();
             c.tint(bx as i32, y as i32, 0xFFF0D0, 0.8 * fade);
         }
     }
 
     radio(c, 62, TABLE_TOP, frame);
-    notes(c, 83, TABLE_TOP - 34, frame, &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30]);
+    notes(
+        c,
+        83,
+        TABLE_TOP - 34,
+        frame,
+        &[0xFFD000, 0xFF4FA0, 0x20E0FF, 0x7CFF30],
+    );
 
     // The mechanic's arm: shoulder at the edge of his chest, forearm turning a
     // wrench up under the car's floor.
@@ -200,7 +213,11 @@ fn wall_clock(c: &mut Canvas, x: i32, y: i32) {
     c.disc(x as f32, y as f32, 11.0, 0xF4EEDC);
     for k in 0..12 {
         let a = k as f32 * std::f32::consts::TAU / 12.0;
-        c.put(x + (a.sin() * 9.0).round() as i32, y - (a.cos() * 9.0).round() as i32, 0x2A2A32);
+        c.put(
+            x + (a.sin() * 9.0).round() as i32,
+            y - (a.cos() * 9.0).round() as i32,
+            0x2A2A32,
+        );
     }
     c.line(x, y, x + 3, y - 5, 0x1A1A22, 1);
     c.line(x, y, x - 6, y + 1, 0x1A1A22, 1);
@@ -209,7 +226,13 @@ fn wall_clock(c: &mut Canvas, x: i32, y: i32) {
 
 fn fuel_can(c: &mut Canvas, x: i32, table: i32) {
     let red = Ramp::new(&[0x400C0C, 0x801818, 0xC02A22, 0xE85A44]);
-    c.fill(x, table - 24, 18, 24, |px, py| red.dither(0.4 + (px - x) as f32 * 0.02 - (py - (table - 24)) as f32 * 0.005, px, py));
+    c.fill(x, table - 24, 18, 24, |px, py| {
+        red.dither(
+            0.4 + (px - x) as f32 * 0.02 - (py - (table - 24)) as f32 * 0.005,
+            px,
+            py,
+        )
+    });
     c.rect(x, table - 24, 18, 2, 0xFF9A80);
     c.rect(x + 4, table - 28, 6, 4, 0x2A2E38);
     c.rect(x + 12, table - 28, 4, 4, 0x2A2E38);
@@ -246,7 +269,11 @@ fn floor(c: &mut Canvas, light: Light) {
         let n = fbm(x as f32 / 6.0, y as f32 / 3.0, seed ^ 0x82, 4) - 0.5;
         let grain = hash01(x / 2, y / 2, seed ^ 0x83) - 0.5;
         // Perspective: nearer is darker at the edges, lit pool under lamp.
-        concrete.dither(0.22 + k * 0.5 + (1.0 - f) * 0.05 + n * 0.22 + grain * 0.1, x, y)
+        concrete.dither(
+            0.22 + k * 0.5 + (1.0 - f) * 0.05 + n * 0.22 + grain * 0.1,
+            x,
+            y,
+        )
     });
     // Expansion joints in perspective and an oil stain.
     for x in (-100..W + 200).step_by(80) {
@@ -284,9 +311,21 @@ fn pegboard(c: &mut Canvas, x: i32, y: i32) {
     c.rect(x + 40, y + 10, 4, 30, 0xA0A8B8);
     c.disc(x as f32 + 42.0, y as f32 + 10.0, 6.0, 0xA0A8B8);
     c.disc(x as f32 + 42.0, y as f32 + 10.0, 3.0, 0x3A2C1C);
-    c.poly(&[(x as f32 + 70.0, y as f32 + 10.0), (x as f32 + 100.0, y as f32 + 14.0), (x as f32 + 100.0, y as f32 + 30.0), (x as f32 + 70.0, y as f32 + 20.0)], |px, py| {
-        Some(if (px + py) % 4 == 0 { 0x6A7484 } else { 0xB8C0CC })
-    });
+    c.poly(
+        &[
+            (x as f32 + 70.0, y as f32 + 10.0),
+            (x as f32 + 100.0, y as f32 + 14.0),
+            (x as f32 + 100.0, y as f32 + 30.0),
+            (x as f32 + 70.0, y as f32 + 20.0),
+        ],
+        |px, py| {
+            Some(if (px + py) % 4 == 0 {
+                0x6A7484
+            } else {
+                0xB8C0CC
+            })
+        },
+    );
     c.rect(x + 66, y + 8, 6, 14, 0xB84A2A);
     // Hanging shadows, offset down and right.
     for (sx, sy, w, h) in [(14, 14, 3, 22), (42, 12, 4, 30), (68, 10, 30, 20)] {
@@ -346,7 +385,13 @@ fn bench(c: &mut Canvas, x: i32, ground: i32) {
 fn charger(c: &mut Canvas, x: i32, y: i32) {
     // A wall charger: white case, a green status light, a holster.
     let case = Ramp::new(&[0x5A6272, 0x98A2B4, 0xD0D8E4, 0xF6FAFF]);
-    c.fill(x, y, 22, 34, |px, py| case.dither(0.8 - (px - x) as f32 * 0.02 - (py - y) as f32 * 0.005, px, py));
+    c.fill(x, y, 22, 34, |px, py| {
+        case.dither(
+            0.8 - (px - x) as f32 * 0.02 - (py - y) as f32 * 0.005,
+            px,
+            py,
+        )
+    });
     c.rect(x, y, 22, 1, 0xFFFFFF);
     c.rect(x + 4, y + 4, 14, 8, 0x14202A);
     c.rect(x + 6, y + 6, 10, 4, 0x3AE08A);

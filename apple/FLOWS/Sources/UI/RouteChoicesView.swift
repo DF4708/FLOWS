@@ -21,6 +21,14 @@ struct RouteChoicesView: View {
     @Environment(\.golden) private var golden
     /// The Trip Options grid's own height, so its window hugs the rows.
     @State private var tripGridHeight: CGFloat = 0
+    /// The "Stop on the way" line's height: the list under it gives that room
+    /// back, so the window does not grow over the route when a stop is added.
+    @State private var stopRowHeight: CGFloat = 0
+    /// How tall the route cards are together: the list is no taller, so one
+    /// card leaves no empty room under it.
+    @State private var routeListHeight: CGFloat = 0
+    /// The room the route list really got: shorter than the list, its foot fades.
+    @State private var routeListRoom: CGFloat = 0
     @Binding var camera: MapCameraPosition
     /// Compact stacks this panel across the BOTTOM (the map's top half is
     /// the most valuable space on the screen, and the cards sit near the
@@ -1187,10 +1195,20 @@ struct RouteChoicesView: View {
         let cruise = await cruiseTerminal(near: start)
         if Task.isCancelled { return }
         var links: [LabeledLink] = []
-        if let url = ShipTravel.ferrySearchURL(from: startName, to: destName) {
-            links.append(LabeledLink(label: "Look for a ferry to \(destName)", url: url))
+        // The ferry list is the federal census of United States ferries. With
+        // both ends inside it the answer is known, and a web search would
+        // only waste the rider's time (owner, 2026-11-14). Outside it FLOWS
+        // has no list, says so, and the search is the honest next step.
+        let listed =
+            !PlacesStore.states(containing: start).isEmpty
+            && !PlacesStore.states(containing: dest.placemark.coordinate).isEmpty
+        var detail = "No ferry sails between these two places."
+        if !listed {
+            detail = "FLOWS has no ferry list outside the United States."
+            if let url = ShipTravel.ferrySearchURL(from: startName, to: destName) {
+                links.append(LabeledLink(label: "Look for a ferry to \(destName)", url: url))
+            }
         }
-        var detail = "No ferry FLOWS knows of sails between these two places."
         if let cruise, let url = ShipTravel.cruiseSearchURL(from: cruise.name, toward: destName) {
             detail += " Cruises sail from \(cruise.name), \(cruise.miles.fixed(0)) mi from the start."
             links.append(LabeledLink(label: "Find cruises from \(cruise.name)", url: url))
@@ -1527,7 +1545,7 @@ struct RouteChoicesView: View {
         } label: {
             // Golden sizing AND Dynamic Type — both sides improved this.
             Image(systemName: symbol)
-                .scaledFont(size: golden.iconSmall * 0.46, weight: .bold)
+                .font(.system(size: golden.iconSmall * 0.46, weight: .bold))
                 .foregroundStyle(isOn ? .white : .primary)
                 .frame(width: golden.iconSmall, height: golden.iconSmall)
                 .background(isOn ? tint : Theme.fill(0.06))
@@ -1670,6 +1688,44 @@ struct RouteChoicesView: View {
         return "Need a car there? Rental cars near \(alight)"
     }
 
+    /// Where and when on the trip the rental car is used, in one line.
+    private func rentalUse(_ itinerary: TransitItinerary, place: String?) -> String {
+        let town = place.flatMap { $0.isEmpty ? nil : $0 }
+        if let ride = itinerary.mainRide {
+            let off = ride.toName.isEmpty ? "where you get off" : "at \(ride.toName)"
+            return "For the last part of the trip. Get off \(off), pick the car up"
+                + (town.map { " in \($0)" } ?? " nearby") + " and drive the rest."
+        }
+        return "For the drive itself. Pick the car up"
+            + (town.map { " in \($0)" } ?? " near the start") + " before you set off."
+    }
+
+    /// The rental car offer: what it is, where and when it is used, and its
+    /// own pink Buy button (owner, 2026-11-14). The button opens the partner
+    /// page that compares every company renting in that place.
+    private func rentalBuyRow(heading: String, use: String, compare: URL) -> some View {
+        HStack(alignment: .center, spacing: GoldenLive.gap(8)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(heading, systemImage: "car.2.fill")
+                    .scaledFont(.caption2, weight: .bold)
+                Text(use)
+                    .scaledFont(size: 10)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Link(destination: compare) {
+                Label("Buy", systemImage: "key.fill")
+                    .scaledFont(.caption, weight: .bold)
+                    .goldenPadding(.horizontal, 10).goldenPadding(.vertical, 6)
+                    .background(Theme.buyPink)
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+            }
+            .accessibilityLabel("Buy: compare rental car prices and book")
+        }
+    }
+
     /// The timetable's own words: when it leaves, when it gets in, what it is
     /// called, and when the next one goes. Extracted so the compiler does not
     /// have to type-check it inside the already-large detail builder.
@@ -1708,7 +1764,7 @@ struct RouteChoicesView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
+        .goldenPadding(.vertical, 4)
     }
 
     /// The open itinerary under a transit card: its legs, what the drawn
@@ -1766,7 +1822,7 @@ struct RouteChoicesView: View {
                 Link(destination: url) {
                     Label(label, systemImage: "ticket.fill")
                         .scaledFont(.caption, weight: .bold)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .goldenPadding(.horizontal, 10).goldenPadding(.vertical, 6)
                         .background(Color.purple.opacity(0.9))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
@@ -1789,10 +1845,9 @@ struct RouteChoicesView: View {
             let compare = t.rentalCompareURL
         {
             Divider()
-            Label(rentalHeading(itin, place: t.rentalPlace), systemImage: "car.2.fill")
-                .scaledFont(.caption2, weight: .bold)
-            Link("Compare rental car prices and book", destination: compare)
-                .scaledFont(size: 10, weight: .semibold)
+            rentalBuyRow(
+                heading: rentalHeading(itin, place: t.rentalPlace),
+                use: rentalUse(itin, place: t.rentalPlace), compare: compare)
         }
     }
 
@@ -1805,7 +1860,7 @@ struct RouteChoicesView: View {
             case .ship: "ferry.fill"
             case .rental: "key.fill"
             }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             HStack {
                 Label(t.title, systemImage: symbol)
                     .scaledFont(size: 13, weight: .bold)
@@ -1821,7 +1876,7 @@ struct RouteChoicesView: View {
                     {
                         Text("Cheapest")
                             .scaledFont(size: 10, weight: .heavy)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .goldenPadding(.horizontal, 6).goldenPadding(.vertical, 2)
                             .background(Color.orange.opacity(0.9))
                             .foregroundStyle(.white).clipShape(Capsule())
                     }
@@ -1830,7 +1885,7 @@ struct RouteChoicesView: View {
                     if mode != .plane, mode != .rental, mode != .ship {
                         Text("Less pollution")
                             .scaledFont(size: 10, weight: .heavy)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .goldenPadding(.horizontal, 6).goldenPadding(.vertical, 2)
                             .background(Color.mint.opacity(0.9))
                             .foregroundStyle(.white).clipShape(Capsule())
                             .help("A train or bus makes far less pollution per rider than a car")
@@ -1880,7 +1935,7 @@ struct RouteChoicesView: View {
                     } label: {
                         Label("Show flights anyway", systemImage: "airplane")
                             .scaledFont(.caption, weight: .bold)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .goldenPadding(.horizontal, 10).goldenPadding(.vertical, 6)
                             .background(Color.indigo.opacity(0.9))
                             .foregroundStyle(.white)
                             .clipShape(Capsule())
@@ -1890,8 +1945,9 @@ struct RouteChoicesView: View {
                 // No counter found near the start: the partner page for the
                 // place still lists every company that rents there.
                 if mode == .rental, let compare = t.rentalCompareURL {
-                    Link("Compare prices and book", destination: compare)
-                        .scaledFont(size: 10, weight: .semibold)
+                    rentalBuyRow(
+                        heading: "Rental cars", use: "Pick the car up at the start of the trip.",
+                        compare: compare)
                 }
             }
             // Searches the card points to when it has no timetable of its own
@@ -1903,9 +1959,9 @@ struct RouteChoicesView: View {
                 }
             }
         }
-        .padding(8)
+        .goldenPadding(8)
         .background(Color.blue.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10)))
         // Tapping a transit card draws ITS itinerary on the map (rail and bus
         // cards can both be open; the tapped one is shown).
         .onTapGesture {
@@ -1958,13 +2014,13 @@ struct RouteChoicesView: View {
                             ? "Sail \(leg.fromName) → \(leg.toName)"
                             : "Ride the \(leg.fromName) → \(leg.toName)"
             }
-        return HStack(alignment: .top, spacing: 8) {
+        return HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
             Image(systemName: symbol)
                 .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(color)
-                .frame(width: 18)
+                .goldenFrame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
+                HStack(spacing: GoldenLive.gap(4)) {
                     Text(title)
                         .scaledFont(size: 11, weight: .semibold)
                     Spacer(minLength: 4)
@@ -1991,6 +2047,9 @@ struct RouteChoicesView: View {
     private struct CardContext {
         let choices: [PlannedRoute]
         let fastestETA: TimeInterval
+        /// Every road on offer is checked and Clear: the "Overall Clear" badge
+        /// then tells no road from another, so no card shows it.
+        let everyRouteClear: Bool
         let safestID: UUID?
         let cheapestID: UUID?
         let efficientID: UUID?
@@ -2002,6 +2061,11 @@ struct RouteChoicesView: View {
         return CardContext(
             choices: choices,
             fastestETA: FastestRoute.eta(choices.map(\.eta)) ?? 0,
+            // A road still being checked does not count: "Overall Clear" shows
+            // only once some checked road is known to be worse (it flashed on
+            // every card while the last road was still loading).
+            everyRouteClear: !choices.isEmpty
+                && !choices.contains { $0.weatherScored && $0.riskBand != .clear },
             safestID: safestID(in: choices),
             cheapestID: cheapestID(in: choices),
             efficientID: efficientID(in: choices),
@@ -2033,38 +2097,73 @@ struct RouteChoicesView: View {
     /// walk costs nothing — so it shows no fuel line, and a transit fare is
     /// never "Cheapest" beside it.
     private func fuelCost(_ route: PlannedRoute) -> Double {
-        let mpu = model.vehicle.profile?.ratedMilesPerUnit ?? TripCosts.defaultMilesPerUnit
         let fuel = model.vehicle.profile?.fuelType ?? TripCosts.defaultFuel
         let price = FuelPrices.estimate(fuel: fuel, state: model.currentStateCode)
+        // The money is the fuel the route burns (speed, traffic, hills and
+        // wind counted) times the price; the plain length-only figure only
+        // where no burn estimate exists.
+        if let units = fuelUnits(route) { return units * price }
+        let mpu = model.vehicle.profile?.ratedMilesPerUnit ?? TripCosts.defaultMilesPerUnit
         return TripCosts.routeFuelCostUSD(
             isWalk: route.isWalk, miles: route.distanceMeters / 1609.344,
             milesPerUnit: mpu, pricePerUnit: price) ?? 0
+    }
+
+    /// Gallons (or kWh) a drive route burns: its length at the speed it is
+    /// driven, plus time stopped in traffic, the hills (once the grade table
+    /// lands) and the wind against it. The weight is the towing card's when
+    /// the driver set one. nil for a walk.
+    private func fuelUnits(_ route: PlannedRoute) -> Double? {
+        let profile = model.vehicle.profile
+        let hills = route.climbAndDescentFeet
+        var weight: Double? = model.towVehicleWeightLbs > 0 ? model.towVehicleWeightLbs : nil
+        if model.towingActive, model.towTrailerWeightLbs > 0 {
+            weight = (weight ?? 4000) + model.towTrailerWeightLbs
+        }
+        return TripCosts.routeFuelUnits(
+            isWalk: route.isWalk, miles: route.distanceMeters / 1609.344,
+            etaSeconds: route.eta, hasHighways: route.hasHighways,
+            fuel: profile?.fuelType ?? TripCosts.defaultFuel,
+            ratedMilesPerUnit: profile?.ratedMilesPerUnit ?? TripCosts.defaultMilesPerUnit,
+            cityMilesPerUnit: profile?.cityMilesPerUnit,
+            highwayMilesPerUnit: profile?.highwayMilesPerUnit,
+            climbFeet: hills.up, descentFeet: hills.down,
+            weightLbs: weight, headwindMph: route.headwindMph)
     }
 
     /// "Cheapest" = lowest estimated fuel cost, with a toll counted against
     /// a route (CheapestRoute). Decided once all routes are scored so the
     /// banner doesn't jump mid-hydration.
     private func cheapestID(in choices: [PlannedRoute]) -> UUID? {
-        let scored = choices.filter(\.weatherScored)
+        // Waits for the hills and the toll roads as well as the weather, so
+        // the chip does not move when they land.
+        let scored = choices.filter { $0.weatherScored && $0.attributesScored }
         guard scored.count == choices.count, scored.count > 1 else { return nil }
+        // The money is fuel plus the toll estimate. Only a toll FLOWS could
+        // not put a figure on still counts as the unseen toll (the allowance).
         return CheapestRoute.pick(
             scored.map {
                 CheapestRoute.Candidate(
-                    id: $0.id, fuelUSD: fuelCost($0), hasTolls: $0.hasTolls,
+                    id: $0.id, fuelUSD: fuelCost($0) + ($0.tollEstimateUSD ?? 0),
+                    hasTolls: $0.hasTolls && $0.tollEstimateUSD == nil,
                     isWalk: $0.isWalk)
             })
     }
 
-    /// "Efficient" = least fuel burned (car) — with one vehicle the shortest
-    /// distance wins (EfficientRoute; walks burn none and earn no chip);
-    /// CO₂-efficiency for mass transit is flagged on the transit card instead
-    /// (per-passenger-mile emissions beat any car).
+    /// "Efficient" = least fuel burned (car): the route's burn estimate, so
+    /// a longer road that is flat, flowing and wind-behind can beat a shorter
+    /// one over a pass or through stopped traffic (EfficientRoute; walks burn
+    /// none and earn no chip). Waits for the hills as well as the weather, so
+    /// the chip does not move when the grade table lands. CO₂-efficiency for
+    /// mass transit is flagged on the transit card instead.
     private func efficientID(in choices: [PlannedRoute]) -> UUID? {
-        let scored = choices.filter(\.weatherScored)
+        let scored = choices.filter { $0.weatherScored && $0.attributesScored }
         guard scored.count == choices.count, scored.count > 1 else { return nil }
         return EfficientRoute.pick(
             scored.map {
-                EfficientRoute.Candidate(id: $0.id, meters: $0.distanceMeters, isWalk: $0.isWalk)
+                EfficientRoute.Candidate(
+                    id: $0.id, meters: $0.distanceMeters, isWalk: $0.isWalk,
+                    fuelUnits: fuelUnits($0))
             })
     }
 
@@ -2118,7 +2217,7 @@ struct RouteChoicesView: View {
     /// at the top right; the trip pill's Edit is how a plan is actually
     /// discarded.
     private var tuckButton: some View {
-        WindowCloseButton(id: "routes-x", label: "Tuck the route list away") {
+        WindowCloseButton(id: "routes-x", label: "Tuck the route list away", iconSide: golden.iconSmall) {
             withAnimation(.easeInOut(duration: 0.2)) {
                 _ = model.collapsedPanels.insert("routes")
             }
@@ -2126,7 +2225,7 @@ struct RouteChoicesView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             // One row when it fits; in a narrow list (the Mac with settings
             // open) the mode toggles fold onto a second line instead of
             // pushing the card past its column. The header holds no state
@@ -2135,7 +2234,7 @@ struct RouteChoicesView: View {
                 // Routes and Plan trip stacked to one travel button's height, left
                 // of the travel buttons, and the X: one row (the printer is on Trip Options only).
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: GoldenLive.gap(8)) {
                         travelRows
                         modeToggles
                         Spacer(minLength: 0)
@@ -2143,9 +2242,9 @@ struct RouteChoicesView: View {
                     }
                     // Too narrow for one row: the travel buttons and the
                     // X share the second row, under Routes and Plan trip.
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                         travelRows
-                        HStack(spacing: 8) {
+                        HStack(spacing: GoldenLive.gap(8)) {
                             modeToggles
                             Spacer(minLength: 0)
                             tuckButton
@@ -2153,18 +2252,18 @@ struct RouteChoicesView: View {
                     }
                     // Narrower still (settings open): the X stays up
                     // on the Routes row and the toggles take their own row.
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+                        HStack(spacing: GoldenLive.gap(8)) {
                             travelRows
                             Spacer(minLength: 0)
                             tuckButton
                         }
-                        HStack(spacing: 8) { modeToggles }
+                        HStack(spacing: GoldenLive.gap(8)) { modeToggles }
                     }
                 }
             } else {
                 // Trip Options: its title, the printer and the X. No travel rows.
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     tripOptionsTitle
                     Spacer(minLength: 0)
                     PrinterMenuButton()
@@ -2174,9 +2273,9 @@ struct RouteChoicesView: View {
             if let notice = model.plannerNotice {
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .scaledFont(.caption, weight: .semibold)
-                    .padding(8)
+                    .goldenPadding(8)
                     .background(Theme.riskYellow.opacity(0.25))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(8)))
             }
             if stage.stage == .routes {
                 if !model.walkingMode { filterChips }
@@ -2185,6 +2284,10 @@ struct RouteChoicesView: View {
             // GO drives there first, then on.
             if let stop = model.plannedStop {
                 plannedStopRow(stop)
+                    .onGeometryChange(
+                        for: CGFloat.self,
+                        of: { $0.size.height },
+                        action: { stopRowHeight = $0 })
             }
             if stage.stage == .tripOptions {
                 // The window hugs its rows: a ScrollView takes every point it is
@@ -2202,7 +2305,15 @@ struct RouteChoicesView: View {
                         of: { $0.size.height },
                         action: { tripGridHeight = $0 })
                 }
-                .frame(height: min(tripGridHeight, golden.size.height * 0.6))
+                .frame(
+                    height: min(
+                        tripGridHeight,
+                        golden.size.height / goldenRatio
+                            - (model.plannedStop == nil ? 0 : stopRowHeight + GoldenLive.gap(8)))
+                )
+                .footFade(
+                    tripGridHeight > golden.size.height / goldenRatio
+                        - (model.plannedStop == nil ? 0 : stopRowHeight + GoldenLive.gap(8)) + 0.5)
                 // GO sits below the list, centred, so it never covers an Add.
                 GoButton()
                     .frame(maxWidth: .infinity)
@@ -2212,7 +2323,7 @@ struct RouteChoicesView: View {
                     // cards share is computed here exactly once per render.
                     let ctx = makeCardContext()
                     // Lazy: only the cards on screen are built when the window opens (W13).
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: GoldenLive.gap(8)) {
                         // Transit cards scroll WITH the route cards: three open
                         // itineraries stack taller than a phone screen, and
                         // outside the scroll they pushed the route list off the
@@ -2242,7 +2353,7 @@ struct RouteChoicesView: View {
                         // closed — flooded, washed out, under work. None is
                         // offered, not even as a closest match.
                         if model.everyRouteClosed {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
                                 Label(
                                     "Every road found is closed ahead",
                                     systemImage: "water.waves"
@@ -2259,7 +2370,7 @@ struct RouteChoicesView: View {
                             }
                         }
                         if ctx.choices.isEmpty, !model.routeChoices.isEmpty, !model.everyRouteClosed {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                                 // "Looking" only while a search really runs;
                                 // it used to say so forever.
                                 Text(
@@ -2298,6 +2409,7 @@ struct RouteChoicesView: View {
                                         // (every route on offer: one through a
                                         // closed road is not).
                                         fastestETA: FastestRoute.eta(model.passableChoices.map(\.eta)) ?? closest.eta,
+                                        everyRouteClear: ctx.everyRouteClear,
                                         isSafest: false,
                                         isCheapest: false,
                                         isEfficient: false,
@@ -2305,16 +2417,18 @@ struct RouteChoicesView: View {
                                         fuelCostText: fuelCostText(closest),
                                         isHighlighted: closest.id == model.highlightedRouteID,
                                         onHighlight: { highlight(closest) },
-                                        onGo: { goOn(closest) })
+                                        onGo: { goOn(closest) },
+                                        goOpensOptions: stage.planTrip)
                                 }
                             }
-                            .padding(.vertical, 6)
+                            .goldenPadding(.vertical, 6)
                         }
                         ForEach(ctx.choices) { route in
                             RouteCard(
                                 route: route,
                                 keyPoints: keyPoints(for: route, ctx: ctx),
                                 fastestETA: ctx.fastestETA,
+                                everyRouteClear: ctx.everyRouteClear,
                                 isSafest: route.id == ctx.safestID,
                                 isCheapest: route.id == ctx.cheapestID,
                                 isEfficient: route.id == ctx.efficientID,
@@ -2322,14 +2436,28 @@ struct RouteChoicesView: View {
                                 fuelCostText: fuelCostText(route),
                                 isHighlighted: route.id == model.highlightedRouteID,
                                 onHighlight: { highlight(route) },
-                                onGo: { goOn(route) })
+                                onGo: { goOn(route) },
+                                goOpensOptions: stage.planTrip)
                         }
                     }
                     // Cards align to their own edges, so scrolling never leaves
                     // one sliced across the panel's bottom.
                     .scrollTargetLayout()
+                    .onGeometryChange(
+                        for: CGFloat.self,
+                        of: { $0.size.height },
+                        action: { routeListHeight = $0 })
                 }
                 .scrollTargetBehavior(.viewAligned)
+                // A ScrollView takes every point it is offered: one short
+                // card left the window half empty.
+                .frame(maxHeight: routeListHeight > 0 ? routeListHeight : nil)
+                .onGeometryChange(
+                    for: CGFloat.self,
+                    of: { $0.size.height },
+                    action: { routeListRoom = $0 }
+                )
+                .footFade(routeListHeight > routeListRoom + 0.5)
             }
         }
         .collapsibleMenu("routes")
@@ -2345,22 +2473,24 @@ struct RouteChoicesView: View {
 
     /// The stop the rider added for this trip, with the way to take it back.
     private func plannedStopRow(_ stop: MKMapItem) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: "mappin.and.ellipse")
                 .scaledFont(size: 13, weight: .bold)
                 .foregroundStyle(Theme.cta)
-            Text("Stop on the way: \(stop.name ?? "your stop") — GO drives there first")
+            Text("Stop on the way: \(BrandMark.displayName(stop.name ?? "your stop")) — GO drives there first")
                 .scaledFont(.caption, weight: .semibold)
-                .lineLimit(2)
+                .lineLimit(3)
+                // The words wrap to a second line and are never cut off.
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("Remove") { model.plannedStop = nil }
                 .scaledFont(.caption, weight: .bold)
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
         }
-        .padding(8)
+        .goldenPadding(8)
         .background(Theme.fill(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
     }
 
     /// Plan identity for the walk+ride offer: the walking toggle + the plan's
@@ -2377,13 +2507,13 @@ struct RouteChoicesView: View {
         let savedPct = Int(
             ((h.walkAloneSeconds - h.offer.totalSeconds)
                 / max(h.walkAloneSeconds, 1) * 100).rounded())
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             HStack {
                 Label("Walk + a paid ride", systemImage: "figure.walk.motion")
                     .scaledFont(size: 13, weight: .bold)
                 Text("Best time for the money")
                     .scaledFont(size: 10, weight: .heavy)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .goldenPadding(.horizontal, 6).goldenPadding(.vertical, 2)
                     .background(Color.orange.opacity(0.9))
                     .foregroundStyle(.white).clipShape(Capsule())
                 Spacer()
@@ -2411,7 +2541,7 @@ struct RouteChoicesView: View {
             ForEach(Array(h.itinerary.legs.enumerated()), id: \.offset) { i, leg in
                 transitLegRow(leg, isLast: i == h.itinerary.legs.count - 1, hail: true)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 if let uber = h.uberURL {
                     Link(destination: uber) { hailButtonLabel("Open Uber") }
                 }
@@ -2423,9 +2553,9 @@ struct RouteChoicesView: View {
             Text("Uber and Lyft set the real price — $\(cost) is our guess from the miles.")
                 .scaledFont(size: 9).foregroundStyle(.secondary)
         }
-        .padding(8)
+        .goldenPadding(8)
         .background(Color.green.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10)))
         // Tapping draws the ride + walk legs on the map, like the transit cards.
         .onTapGesture {
             model.roadChosenOverTransit = false
@@ -2436,7 +2566,7 @@ struct RouteChoicesView: View {
     private func hailButtonLabel(_ text: String) -> some View {
         Label(text, systemImage: "car.fill")
             .scaledFont(.caption, weight: .bold)
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .goldenPadding(.horizontal, 10).goldenPadding(.vertical, 6)
             .background(Color.black.opacity(0.85))
             .foregroundStyle(.white)
             .clipShape(Capsule())
@@ -2447,7 +2577,7 @@ struct RouteChoicesView: View {
     /// until we have truck-attribute / elevation data.
     private var filterChips: some View {
         // Even rows, never one chip alone on the last (BalancedRows).
-        BalancedRowsLayout(minItemWidth: 106, spacing: 6) {
+        BalancedRowsLayout(minItemWidth: 106, spacing: GoldenLive.gap(6)) {
             ForEach(RouteFilter.allCases) { filter in
                 let active = model.routeFilters.contains(filter)
                 Button {
@@ -2457,7 +2587,7 @@ struct RouteChoicesView: View {
                         .scaledFont(.caption, weight: .semibold)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .goldenPadding(.vertical, 6)
                         .background(active ? Theme.cta : Theme.fill(0.05))
                         .foregroundStyle(active ? Theme.onCTA : Color.primary)
                         .clipShape(Capsule())
@@ -2498,7 +2628,11 @@ struct RouteChoicesView: View {
         guard !others.isEmpty else { return points }
 
         if let behind = FastestRoute.keyPointMinutes(eta: route.eta, fastest: fastestETA) {
-            points.append(("+\(behind) min vs fastest", false))
+            // The chip beside the time rounds and this rule counts whole
+            // minutes: one card said "+28 min" and "+27 min vs fastest".
+            // The line shows the chip's number, so the two always agree.
+            let shown = FastestRoute.chipMinutes(eta: route.eta, fastest: fastestETA) ?? behind
+            points.append(("+\(shown) min vs fastest", false))
         }
         // The overall band is distance-weighted; the worst STRETCH still gets
         // named so a short bad section is never hidden by a green majority.
@@ -2507,9 +2641,12 @@ struct RouteChoicesView: View {
             if peakBand != FlowsCore.riskBand(score: route.weatherRisk),
                 let miles = route.milesByBand.first(where: { $0.band == peakBand })?.miles
             {
+                // A worst stretch that is only Green is good news: it had a
+                // yellow "watch out" dot beside the word Green.
                 points.append(
                     (
-                        "Worst stretch: \(peakBand.rawValue) for \(miles.fixed(0)) mi", false
+                        "Worst stretch: \(peakBand.rawValue) for \(miles.fixed(0)) mi",
+                        peakBand == .green
                     ))
             }
         }
@@ -2542,8 +2679,8 @@ struct RouteChoicesView: View {
         if RouteTraffic.busier(route, among: choices) {
             points.append(("More traffic than a similar route right now", false))
         }
-        if (route.familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin {
-            points.append(("Strong winds — take care in a tall vehicle", false))
+        if route.windIsHard {
+            points.append(("Strong winds or gusts — take care in a tall vehicle", false))
         }
         return Array(points.prefix(4))
     }
@@ -2844,6 +2981,8 @@ private struct RouteCard: View {
     let route: PlannedRoute
     let keyPoints: [(text: String, good: Bool)]
     let fastestETA: TimeInterval
+    /// Every road on offer is Clear: this card leaves "Overall Clear" out.
+    var everyRouteClear = false
     let isSafest: Bool
     let isCheapest: Bool
     let isEfficient: Bool
@@ -2854,6 +2993,9 @@ private struct RouteCard: View {
     let isHighlighted: Bool
     let onHighlight: () -> Void
     let onGo: () -> Void
+    /// Plan Trip Yes: GO only opens this road's options, so it need not wait
+    /// for the weather check. The GO that starts the drive still waits.
+    var goOpensOptions = false
 
     /// Full risk description is collapsed by default so GO stays above the
     /// fold on every card; the strip + key points carry the summary.
@@ -2868,21 +3010,26 @@ private struct RouteCard: View {
         // Not a Button: the GO Button nests inside, and nested buttons double-
         // fire on macOS. Tap anywhere else on the card to highlight.
         Group {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                 // Profile chips — the web router's fastest/safest/metro triad.
-                HStack(spacing: 5) {
+                HStack(spacing: GoldenLive.gap(5)) {
                     // The chips a route earned. On a narrow card they scroll
                     // sideways rather than squeezing each other into
                     // unreadable slivers.
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
+                        HStack(spacing: GoldenLive.gap(5)) {
                             if route.isWalkingEstimate { profileChip("Walking est.", .green) }
                             if deltaText == "Fastest" { profileChip("Fastest", Theme.cta) }
                             if isSafest { profileChip("Safest", Theme.riskGreen) }
                             if isCheapest { profileChip("Cheapest", .orange) }
                             if isEfficient { profileChip("Efficient", .mint) }
                             if route.planKind == .avoidHighways { profileChip("Local roads", .blue) }
-                            if route.planKind == .tollFree { profileChip("Toll-free", .teal) }
+                            // Asking the router to avoid tolls is a wish, not
+                            // a promise: a road it answered that still has
+                            // tolls is not called toll-free.
+                            if route.planKind == .tollFree, !route.hasTolls {
+                                profileChip("Toll-free", .teal)
+                            }
                         }
                     }
                     // A chip cut mid-word at the clip edge ("Cheapes") read as
@@ -2894,7 +3041,7 @@ private struct RouteCard: View {
                                 colors: [.black, .clear],
                                 startPoint: .leading, endPoint: .trailing
                             )
-                            .frame(width: 14)
+                            .goldenFrame(width: 14)
                         })
                     Spacer(minLength: 4)
                     // ALWAYS-designated trucker pick: high clearance, gentle
@@ -2904,7 +3051,7 @@ private struct RouteCard: View {
                         Image(systemName: "truck.box.fill")
                             .scaledFont(size: 14, weight: .bold)
                             .foregroundStyle(.white)
-                            .frame(width: 26, height: 26)
+                            .goldenFrame(width: 26, height: 26)
                             .background(Color.brown)
                             .clipShape(Circle())
                             .help("Best route for trucks: clearance, grades, wind, amenities")
@@ -2921,21 +3068,30 @@ private struct RouteCard: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: GoldenLive.gap(6)) {
                     Text("\(milesText) · via \(route.via)")
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if route.hasTolls {
-                        Label("Tolls", systemImage: "dollarsign.circle")
-                            .scaledFont(.caption2, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                            .labelStyle(.titleAndIcon)
-                    }
                     if let fuelCostText {
                         Text(fuelCostText)
                             .scaledFont(.caption2, weight: .semibold)
                             .foregroundStyle(.secondary)
+                    }
+                    // The toll in green beside the fuel (owner, 2026-11-14):
+                    // "+$X toll est." when FLOWS found the toll roads, plain
+                    // "Tolls" when Apple says there are some and the dollars
+                    // are not known.
+                    if let toll = route.tollEstimateUSD, toll > 0 {
+                        Text(String("+$\(toll.rounded().fixed(0)) toll est."))
+                            .scaledFont(.caption2, weight: .semibold)
+                            .foregroundStyle(Theme.riskGreen)
+                            .lineLimit(1)
+                    } else if route.hasTolls, route.tollEstimateUSD == nil {
+                        Label("Tolls", systemImage: "dollarsign.circle")
+                            .scaledFont(.caption2, weight: .semibold)
+                            .foregroundStyle(Theme.riskGreen)
+                            .labelStyle(.titleAndIcon)
                     }
                     // (No bare highway icon here: nothing said what it meant,
                     // and the "via" road already names the highway.)
@@ -2944,7 +3100,7 @@ private struct RouteCard: View {
                 if !keyPoints.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(keyPoints.enumerated()), id: \.offset) { _, point in
-                            HStack(spacing: 5) {
+                            HStack(spacing: GoldenLive.gap(5)) {
                                 Image(
                                     systemName: point.good
                                         ? "checkmark.circle.fill" : "minus.circle.fill"
@@ -2957,7 +3113,7 @@ private struct RouteCard: View {
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .goldenPadding(.vertical, 2)
                 }
                 if route.weatherScored && !route.riskFractions.isEmpty {
                     riskStrip
@@ -2994,14 +3150,25 @@ private struct RouteCard: View {
                     // on a route whose risk is still being computed — the card
                     // shows a progress capsule until hydration lands, so the
                     // sequencing (plan → score → GO) is enforced, not implied.
-                    if route.weatherScored {
-                        Button("GO", action: onGo)
-                            .scaledFont(size: 15, weight: .heavy)
-                            .buttonStyle(.plain)
-                            .frame(width: 72, height: 36)
-                            .background(Theme.cta)
-                            .foregroundStyle(Theme.onCTA)
-                            .clipShape(Capsule())
+                    // With Plan Trip on, this GO opens the options window and
+                    // nothing drives yet: it shows at once, and the window's
+                    // own GO keeps the wait (GoButton).
+                    if route.weatherScored || goOpensOptions {
+                        // The whole capsule is the button. With the shape
+                        // outside the label only the two letters took the
+                        // press: a press beside them fell to the card, which
+                        // moved the map instead, and GO needed a second press.
+                        Button(action: onGo) {
+                            Text("GO")
+                                .scaledFont(size: 15, weight: .heavy)
+                                .goldenFrame(width: 72, height: 36)
+                                .background(Theme.cta)
+                                .foregroundStyle(Theme.onCTA)
+                                .clipShape(Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Go")
                     } else if weatherCheckGaveUp {
                         // The retries ran out: an outcome and a way to try
                         // again, not a spinner that never stops. GO stays
@@ -3011,47 +3178,59 @@ private struct RouteCard: View {
                         } label: {
                             Label("Try again", systemImage: "arrow.clockwise")
                                 .scaledFont(.caption, weight: .bold)
-                                .frame(minWidth: 92)
-                                .frame(height: 36)
-                                .padding(.horizontal, 8)
+                                .goldenFrame(minWidth: 92)
+                                .goldenFrame(height: 36)
+                                .goldenPadding(.horizontal, 8)
                                 .background(Theme.fill(0.06))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .help("GO unlocks when the weather check is done")
                     } else {
-                        HStack(spacing: 6) {
+                        HStack(spacing: GoldenLive.gap(6)) {
                             ProgressView().controlSize(.small)
                             // Percent of corridor cells already checked — the
                             // driver sees scoring MOVE on a slow connection.
-                            Text(
-                                route.scoringProgress > 0
-                                    ? "Checking weather… \(Int((route.scoringProgress * 100).rounded()))%"
-                                    : "Checking weather…"
-                            )
+                            // The longest wording that fits whole: at a large
+                            // text size the full line was cut short.
+                            let percent = Int((route.scoringProgress * 100).rounded())
+                            ViewThatFits(in: .horizontal) {
+                                Text(
+                                    route.scoringProgress > 0
+                                        ? "Checking weather… \(percent)%" : "Checking weather…")
+                                Text(route.scoringProgress > 0 ? "Weather… \(percent)%" : "Weather…")
+                                Text(route.scoringProgress > 0 ? "\(percent)%" : "…")
+                            }
                             .scaledFont(.caption, weight: .semibold)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                             .lineLimit(1)
                         }
-                        .frame(minWidth: 92)
-                        .frame(height: 36)
-                        .padding(.horizontal, 8)
+                        .goldenFrame(minWidth: 92)
+                        .goldenFrame(height: 36)
+                        .goldenPadding(.horizontal, 8)
                         .background(Theme.fill(0.06))
                         .clipShape(Capsule())
+                        .layoutPriority(1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            route.scoringProgress > 0
+                                ? "Checking weather, \(Int((route.scoringProgress * 100).rounded())) percent"
+                                : "Checking weather"
+                        )
                         .help("GO unlocks when the weather check is done")
                     }
                 }
             }
-            .padding(10)
+            .goldenPadding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.black.opacity(isHighlighted ? 0.07 : 0.03))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous)
                     .stroke(isHighlighted ? Theme.cta : .clear, lineWidth: 2))
         }
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
         .onTapGesture(perform: onHighlight)
     }
 
@@ -3068,7 +3247,7 @@ private struct RouteCard: View {
                 }
             }
         }
-        .frame(height: 5)
+        .goldenFrame(height: 5)
         .clipShape(Capsule())
     }
 
@@ -3089,7 +3268,7 @@ private struct RouteCard: View {
                 }
             }
         }
-        .frame(height: 5)
+        .goldenFrame(height: 5)
         .clipShape(Capsule())
     }
 
@@ -3098,9 +3277,9 @@ private struct RouteCard: View {
     /// the riskiest ZIPs' hazard descriptions, and active alert events.
     @ViewBuilder
     private var riskDescription: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(3)) {
             // Peak / average in band words — decimals are engineer-speak.
-            HStack(spacing: 4) {
+            HStack(spacing: GoldenLive.gap(4)) {
                 Text("Peaks")
                 let peakBand = FlowsCore.riskBand(score: route.peakRisk)
                 Text(peakBand.rawValue)
@@ -3126,10 +3305,10 @@ private struct RouteCard: View {
 
             // Exposure miles per band — where the risk physically is.
             if !route.milesByBand.isEmpty {
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     ForEach(Array(route.milesByBand.enumerated()), id: \.offset) { _, item in
-                        HStack(spacing: 3) {
-                            Circle().fill(item.band.color).frame(width: 7, height: 7)
+                        HStack(spacing: GoldenLive.gap(3)) {
+                            Circle().fill(item.band.color).goldenFrame(width: 7, height: 7)
                             Text(String("\(item.miles.fixed(0)) mi \(item.band.rawValue.lowercased())"))
                         }
                     }
@@ -3354,8 +3533,8 @@ private struct RouteCard: View {
             // a label anyone can read at a glance.
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .goldenPadding(.horizontal, 8)
+            .goldenPadding(.vertical, 3)
             .background(color.opacity(0.14))
             .foregroundStyle(color)
             .clipShape(Capsule())
@@ -3397,7 +3576,7 @@ private struct RouteCard: View {
                 // clearly in progress (spinner stays). Never a final claim —
                 // GO stays locked until the full verdict.
                 let band = FlowsCore.riskBand(score: worst)
-                HStack(spacing: 5) {
+                HStack(spacing: GoldenLive.gap(5)) {
                     // No spinner once the check has given up.
                     if !weatherCheckGaveUp { ProgressView().controlSize(.mini) }
                     // Given up part-way: "Clear so far" with nothing still
@@ -3409,8 +3588,8 @@ private struct RouteCard: View {
                             : weatherCheckGaveUp ? "Weather unknown" : "Clear so far")
                 }
                 .scaledFont(.caption, weight: .semibold)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .goldenPadding(.horizontal, 10)
+                .goldenPadding(.vertical, 4)
                 .background(
                     (band == .clear ? Color.secondary : band.color)
                         .opacity(band == .clear ? 0.12 : 0.2)
@@ -3420,17 +3599,20 @@ private struct RouteCard: View {
             } else {
                 // Routes render before their corridor weather has been scored;
                 // the badge hydrates in place a few seconds later.
-                HStack(spacing: 5) {
+                HStack(spacing: GoldenLive.gap(5)) {
                     if !weatherCheckGaveUp { ProgressView().controlSize(.mini) }
                     Text(weatherCheckGaveUp ? "Weather unknown" : "Weather…")
                 }
                 .scaledFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .goldenPadding(.horizontal, 10)
+                .goldenPadding(.vertical, 4)
                 .background(Color.black.opacity(0.06))
                 .clipShape(Capsule())
             }
+        } else if everyRouteClear, route.riskBand == .clear {
+            // Nothing: when every road is Clear the badge sets none apart.
+            EmptyView()
         } else {
             // Labeled so it can't be misread against the peak line: this is
             // the whole-route normalized band, peaks can be worse. Named as
@@ -3439,8 +3621,8 @@ private struct RouteCard: View {
                 .scaledFont(.caption, weight: .bold)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .goldenPadding(.horizontal, 10)
+                .goldenPadding(.vertical, 4)
                 .background(badgeColor.opacity(route.riskBand == .clear ? 0.12 : 0.2))
                 .foregroundStyle(route.riskBand == .clear ? .secondary : badgeColor)
                 .clipShape(Capsule())

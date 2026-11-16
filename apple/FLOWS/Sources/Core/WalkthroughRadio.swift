@@ -24,7 +24,15 @@ struct WalkthroughStation: Equatable, Sendable {
 final class WalkthroughRadio: ObservableObject {
     static let shared = WalkthroughRadio()
 
-    @Published private(set) var isMuted = false
+    /// A test launch can start silent (`-flows.walkthrough.muted YES`, owner
+    /// 2026-11-15); the mute button still turns the radio on.
+    @Published private(set) var isMuted: Bool = {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "flows.walkthrough.muted")
+        #else
+            false
+        #endif
+    }()
     @Published private(set) var current: WalkthroughStation?
     private var player: AVPlayer?
 
@@ -67,9 +75,31 @@ final class WalkthroughRadio: ObservableObject {
     }
 
     func stop() {
+        fade?.cancel()
+        fade = nil
         player?.pause()
         player = nil
         current = nil
+    }
+
+    private var fade: Task<Void, Never>?
+
+    /// The walkthrough ended: the music gets quieter over `seconds`, then
+    /// stops (owner, 2026-11-14). A new `start` or a `stop` ends the fade.
+    func fadeOut(seconds: Double = 2) {
+        guard let fading = player, fade == nil else { return }
+        let from = fading.volume
+        fade = Task { [weak self] in
+            let steps = 20
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(Int(seconds * 1000) / steps))
+                if Task.isCancelled { return }
+                fading.volume = from * Float(steps - step) / Float(steps)
+            }
+            guard let self, self.player === fading else { return }
+            self.fade = nil
+            self.stop()
+        }
     }
 
     func setMuted(_ muted: Bool) {

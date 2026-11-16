@@ -38,6 +38,13 @@ struct FavoriteAddress: Codable, Identifiable, Equatable {
     var symbol: Symbol
     var latitude: Double
     var longitude: Double
+    /// The address as the traveler typed it (owner, 2026-11-14). A favourite
+    /// whose address no lookup matched is still saved: it keeps these words
+    /// and no point, and is looked up again when a trip to it is planned.
+    var address: String?
+
+    /// False for a favourite saved with words only.
+    var isLocated: Bool { !(latitude == 0 && longitude == 0) }
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

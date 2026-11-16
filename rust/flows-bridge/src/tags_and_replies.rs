@@ -70,6 +70,20 @@ mod ffi {
             way_tags_joined: &str,
             way_tag_lens: &[i64],
         ) -> Vec<u8>;
+        fn flows_tags_toll_stretches(
+            route_lats: &[f64],
+            route_lons: &[f64],
+            way_point_counts: &[i64],
+            way_lats: &[f64],
+            way_lons: &[f64],
+        ) -> Vec<f64>;
+        fn flows_tags_toll_estimate_usd(stretches: &[f64]) -> f64;
+        fn flows_tags_inspection_stops(
+            route_lats: &[f64],
+            route_lons: &[f64],
+            post_lats: &[f64],
+            post_lons: &[f64],
+        ) -> Vec<f64>;
 
         // ---- sensors ----
         fn flows_tags_parse_tpms(
@@ -366,6 +380,74 @@ pub fn flows_tags_limits_on_route(
             .into_iter()
             .map(u8::from)
             .collect()
+    })
+}
+
+/// `tr::toll_stretches` as `[start, end, start, end, ...]` meters along the
+/// route. The ways are toll roads already kept to drivable public roads
+/// (their points in order, `way_point_counts` per way). Input that doesn't
+/// add up, and containment, answer no stretch: an unknown toll is shown as
+/// "Tolls" with no dollar figure, never as a made-up one.
+pub fn flows_tags_toll_stretches(
+    route_lats: &[f64],
+    route_lons: &[f64],
+    way_point_counts: &[i64],
+    way_lats: &[f64],
+    way_lons: &[f64],
+) -> Vec<f64> {
+    contain(Vec::new(), || {
+        let route: Vec<tr::Point> = route_lats
+            .iter()
+            .zip(route_lons)
+            .map(|(&a, &b)| (a, b))
+            .collect();
+        let mut lines: Vec<Vec<tr::Point>> = Vec::with_capacity(way_point_counts.len());
+        let mut at = 0usize;
+        for &count in way_point_counts {
+            let Ok(count) = usize::try_from(count) else {
+                return Vec::new();
+            };
+            let Some(end) = at
+                .checked_add(count)
+                .filter(|&e| e <= way_lats.len() && e <= way_lons.len())
+            else {
+                return Vec::new();
+            };
+            lines.push((at..end).map(|i| (way_lats[i], way_lons[i])).collect());
+            at = end;
+        }
+        let ways: Vec<&[tr::Point]> = lines.iter().map(Vec::as_slice).collect();
+        tr::toll_stretches(&route, &ways)
+            .into_iter()
+            .flat_map(|(lo, hi)| [lo, hi])
+            .collect()
+    })
+}
+
+/// `tr::toll_estimate_usd` over `[start, end, ...]` pairs. A panic answers 0.
+pub fn flows_tags_toll_estimate_usd(stretches: &[f64]) -> f64 {
+    contain(0.0, || {
+        let pairs: Vec<(f64, f64)> = stretches.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+        tr::toll_estimate_usd(&pairs)
+    })
+}
+
+/// `tr::inspection_stops`: meters along the route to each inspection stop.
+/// Lists of unequal length, and containment, answer no stop.
+pub fn flows_tags_inspection_stops(
+    route_lats: &[f64],
+    route_lons: &[f64],
+    post_lats: &[f64],
+    post_lons: &[f64],
+) -> Vec<f64> {
+    contain(Vec::new(), || {
+        if route_lats.len() != route_lons.len() || post_lats.len() != post_lons.len() {
+            return Vec::new();
+        }
+        let pair = |lats: &[f64], lons: &[f64]| -> Vec<tr::Point> {
+            lats.iter().zip(lons).map(|(&a, &b)| (a, b)).collect()
+        };
+        tr::inspection_stops(&pair(route_lats, route_lons), &pair(post_lats, post_lons))
     })
 }
 

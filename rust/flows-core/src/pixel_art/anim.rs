@@ -54,10 +54,36 @@ fn dot(c: &mut Canvas, x: i32, y: i32, col: Rgb, a: f32) {
 }
 
 const HEAD: [(i32, i32); 18] = [
-    (-1, -1), (0, -1), (1, -1), (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (-2, 1), (-1, 1), (0, 1), (1, 1), (2, 1),
-    (-1, 2), (0, 2), (1, 2), (-2, 2), (2, 2),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-2, 0),
+    (-1, 0),
+    (0, 0),
+    (1, 0),
+    (2, 0),
+    (-2, 1),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+    (2, 1),
+    (-1, 2),
+    (0, 2),
+    (1, 2),
+    (-2, 2),
+    (2, 2),
 ];
-const FLAG: [(i32, i32); 9] = [(4, -12), (5, -12), (5, -11), (6, -11), (6, -10), (7, -10), (7, -9), (7, -8), (6, -7)];
+const FLAG: [(i32, i32); 9] = [
+    (4, -12),
+    (5, -12),
+    (5, -11),
+    (6, -11),
+    (6, -10),
+    (7, -10),
+    (7, -9),
+    (7, -8),
+    (6, -7),
+];
 
 /// One note (an eighth note, or two joined by a beam), drawn with a dark edge
 /// so it reads on any picture, faded by `a`.
@@ -143,10 +169,20 @@ pub fn radio(c: &mut Canvas, x: i32, y: i32, frame: u32) {
     c.rect(sx - 10, sy - 10, 21, 21, 0x2A1A0E);
     c.rect(sx - 9, sy - 9, 19, 19, 0x1A0F08);
     let grow = if beat > 0.5 { 1.0 } else { 0.0 };
-    for (r, lit) in [(8.0, 0.35), (5.5 + grow, 0.6 + beat * 0.3), (2.6 + grow * 0.6, 0.9)] {
+    for (r, lit) in [
+        (8.0, 0.35),
+        (5.5 + grow, 0.6 + beat * 0.3),
+        (2.6 + grow * 0.6, 0.9),
+    ] {
         let ring = mix(0x5A4020, 0xFFD27A, lit * (0.55 + 0.45 * beat));
         c.ellipse(sx as f32 + 0.5, sy as f32 + 0.5, r, r, |_, _| Some(ring));
-        c.ellipse(sx as f32 + 0.5, sy as f32 + 0.5, r - 1.2, r - 1.2, |_, _| Some(0x1E120A));
+        c.ellipse(
+            sx as f32 + 0.5,
+            sy as f32 + 0.5,
+            r - 1.2,
+            r - 1.2,
+            |_, _| Some(0x1E120A),
+        );
     }
     c.disc(sx as f32 + 0.5, sy as f32 + 0.5, 1.6 + grow * 0.5, 0xFFE8B0);
     if beat > 0.3 {
@@ -173,7 +209,12 @@ pub fn puff(c: &mut Canvas, cx: f32, cy: f32, s: f32, a: f32, top: Rgb, bottom: 
     if a <= 0.02 {
         return;
     }
-    let lobes = [(-1.1, 0.12, 0.9, 0.5), (-0.35, -0.22, 1.0, 0.72), (0.5, -0.05, 0.95, 0.58), (1.25, 0.14, 0.6, 0.36)];
+    let lobes = [
+        (-1.1, 0.12, 0.9, 0.5),
+        (-0.35, -0.22, 1.0, 0.72),
+        (0.5, -0.05, 0.95, 0.58),
+        (1.25, 0.14, 0.6, 0.36),
+    ];
     let base = cy + 0.34 * s;
     let (y_top, y_bot) = (cy - 0.9 * s, base);
     let mut hits: Vec<(i32, i32)> = Vec::new();
@@ -203,7 +244,12 @@ pub fn puff(c: &mut Canvas, cx: f32, cy: f32, s: f32, a: f32, top: Rgb, bottom: 
 /// Small clouds drifting right `drift` pixels over one loop and fading in and
 /// out so a cloud is invisible at the moment its position starts over.
 pub fn passing_clouds(c: &mut Canvas, frame: u32, rows: (f32, f32), drift: f32) {
-    let spots = [(40.0, 0.0, 15.0), (170.0, 0.33, 11.0), (300.0, 0.66, 17.0), (420.0, 0.15, 12.0)];
+    let spots = [
+        (40.0, 0.0, 15.0),
+        (170.0, 0.33, 11.0),
+        (300.0, 0.66, 17.0),
+        (420.0, 0.15, 12.0),
+    ];
     for (i, &(x0, off, size)) in spots.iter().enumerate() {
         let u = (unit(frame) + off).fract();
         let env = (std::f32::consts::PI * u).sin().powi(2);

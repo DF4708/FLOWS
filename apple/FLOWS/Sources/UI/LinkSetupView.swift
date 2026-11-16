@@ -26,14 +26,14 @@ struct LinkSetupView: View {
     private var fields: [LinkField] { LinkSetup.fields(service) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(10)) {
             if walkthroughLook {
                 Text(title).walkthroughOptionFont()
             } else {
                 Text(title).scaledFont(size: 15, weight: .bold)
             }
             ForEach(Array(LinkSetup.steps(service).enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .top, spacing: 8) {
+                HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
                     if walkthroughLook {
                         Text("\(index + 1).").scaledFont(.callout, weight: .semibold)
                     } else {
@@ -61,7 +61,7 @@ struct LinkSetupView: View {
             ForEach(fields, id: \.key) { field in
                 fieldRow(field)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 if walkthroughLook {
                     let enabled = !testing && readyToTest
                     Button {
@@ -70,13 +70,13 @@ struct LinkSetupView: View {
                         Text(testing ? "Testing..." : "Test")
                             .walkthroughOptionFont()
                             .foregroundStyle(enabled ? Theme.onCTA : Color.secondary)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: Theme.tapMinimum)
+                            .goldenPadding(.horizontal, 16)
+                            .goldenFrame(minHeight: Theme.tapMinimum)
                             .background(
                                 enabled ? Theme.cta : Color.gray.opacity(0.18),
-                                in: RoundedRectangle(cornerRadius: 10)
+                                in: RoundedRectangle(cornerRadius: GoldenLive.gap(10))
                             )
-                            .contentShape(RoundedRectangle(cornerRadius: 10))
+                            .contentShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10)))
                     }
                     .buttonStyle(.plain)
                     .disabled(!enabled)
@@ -86,8 +86,8 @@ struct LinkSetupView: View {
                     } label: {
                         Text(testing ? "Testing..." : "Test")
                             .scaledFont(size: 14, weight: .bold)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: Theme.tapMinimum)
+                            .goldenPadding(.horizontal, 16)
+                            .goldenFrame(minHeight: Theme.tapMinimum)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.cta)
@@ -110,7 +110,7 @@ struct LinkSetupView: View {
                 values[field.key] = $0
                 setup.noteEdited(field)
             })
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
             HStack {
                 if walkthroughLook, field.label == title {
                     // The box title and the step link already say this once.
@@ -137,7 +137,7 @@ struct LinkSetupView: View {
             .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: GoldenLive.gap(6))
                     .stroke(Self.boxColor(state), lineWidth: 2))
         }
     }
@@ -170,9 +170,9 @@ struct LinkSetupView: View {
         return Text(text)
             .scaledFont(walkthroughLook ? .callout : .caption, weight: .semibold)
             .foregroundStyle(color)
-            .padding(8)
+            .goldenPadding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: GoldenLive.gap(8)))
     }
 
     private func test() {

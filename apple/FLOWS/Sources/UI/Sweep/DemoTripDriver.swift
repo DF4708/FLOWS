@@ -56,6 +56,9 @@ import SwiftUI
             FlowsDiag.log(.warn, "demo", line)
         }
 
+        /// Added to each picture's name when a virtual screen size was asked for.
+        private var sizeTag = ""
+
         private func expect(_ name: String, _ ok: Bool, _ detail: String = "") {
             if ok { passed += 1 } else { failed += 1 }
             say("\(ok ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : ": \(detail)")")
@@ -129,6 +132,14 @@ import SwiftUI
 
         private func run() async {
             await pause(3)
+            if let text = ProcessInfo.processInfo.environment["FLOWS_DEMO_SIZE"] {
+                let sides = text.lowercased().split(separator: "x").compactMap { Double($0) }
+                if sides.count == 2, sides[0] >= 200, sides[1] >= 200 {
+                    SweepState.shared.size = CGSize(width: sides[0], height: sides[1])
+                    sizeTag = "-" + text.lowercased()
+                }
+            }
+            await still("planning")
             say("start")
             // Hold the real GPS back from the first step on.
             await feed(Self.from)
@@ -157,16 +168,21 @@ import SwiftUI
             model.present(routes: routes)
             await pause(0.5)
             expect("roads are shown to pick from", model.mode == .choosing && !model.routeChoices.isEmpty)
-            expect("Plan Trip starts at No", !stage.planTrip || UserDefaults.standard.bool(forKey: PlannerStageModel.stickyKey))
+            await still("routes")
+            expect(
+                "Plan Trip starts at No",
+                !stage.planTrip || UserDefaults.standard.bool(forKey: PlannerStageModel.stickyKey))
 
             guard let first = model.routeChoices.first else { return nil }
             stage.planTrip = true
             stage.openOptions(for: first.id)
             await pause(0.3)
             expect("Trip Options opens for the road", stage.stage == .tripOptions && stage.routeID == first.id)
+            await still("tripOptions")
             stage.choose(.fuel)
             await pause(0.3)
             expect("an option opens", stage.option == .fuel)
+            await still("tripFuel", extra: 6)
             stage.choose(.fuel)
             expect("the same option closes again", stage.option == nil)
 
@@ -190,12 +206,17 @@ import SwiftUI
             model.select(route: picked)
             await pause(0.5)
             expect("GO starts the drive", model.mode == .navigating && model.navigation.route != nil)
-            expect("Plan Trip is back at No after GO", !stage.planTrip || UserDefaults.standard.bool(forKey: PlannerStageModel.stickyKey))
+            expect(
+                "Plan Trip is back at No after GO",
+                !stage.planTrip || UserDefaults.standard.bool(forKey: PlannerStageModel.stickyKey))
             if hadStop {
                 let toStop = await wait(20) {
                     self.model.pendingStopName == "Demo stop" && self.model.navigation.route?.id != picked.id
                 }
-                expect("the drive goes to the stop first", toStop)
+                expect(
+                    "the drive goes to the stop first", toStop,
+                    "stop \(model.pendingStopName ?? "none"), new leg \(model.navigation.route?.id != picked.id), "
+                        + "queued \(model.plannedStops.count), adding \(model.addingStop)")
             }
 
             var routeID: UUID?
@@ -242,6 +263,7 @@ import SwiftUI
                     eventsDone = true
                     await detour(from: point, ahead: road.point(at: along + 30) ?? point)
                     prompts(near: point)
+                    await gallery(near: point)
                 }
             }
 
@@ -278,6 +300,85 @@ import SwiftUI
                 !self.model.navigation.isRerouting && self.model.navigation.route?.id != before
             }
             expect("a new road is planned from where the car is", replanned)
+        }
+
+        /// With `FLOWS_DEMO_HOLD=seconds` each pop-up stays up that long, one
+        /// after another, so the screen can be looked at. Checks nothing.
+        private func gallery(near point: CLLocationCoordinate2D) async {
+            guard let hold = ProcessInfo.processInfo.environment["FLOWS_DEMO_HOLD"].flatMap(Double.init),
+                hold > 0
+            else { return }
+            say("SHOW directions")
+            await pause(hold)
+            snap("directions")
+            model.demoRedAlert(near: point)
+            say("SHOW redAlert")
+            await pause(hold)
+            snap("redAlert")
+            model.dismissImminentWarning()
+            model.trafficAheadPrompt = TrafficAhead.prompt(
+                mph: 12, delayMinutes: 9, clearMinutes: 20, toJamMinutes: 4)
+            say("SHOW traffic")
+            await pause(hold)
+            snap("traffic")
+            model.trafficAheadPrompt = nil
+            model.fuelPrompt = FuelPrompt(lineIndex: 0, colour: .yellow)
+            say("SHOW fuel")
+            await pause(hold)
+            snap("fuel")
+            model.fuelPrompt = nil
+            model.chargePrompt = true
+            say("SHOW charge")
+            await pause(hold)
+            snap("charge")
+            model.chargePrompt = false
+            model.shortFuelPrompt = ShortFuelPrompt(
+                text:
+                    "Not enough fuel stations were selected to safely reach your destination. Please consider adding more.",
+                shortfallMiles: 40)
+            say("SHOW shortFuel")
+            await pause(hold)
+            snap("shortFuel")
+            model.shortFuelPrompt = nil
+            model.tooLongPrompt = AppModel.tooLongText
+            say("SHOW tooLong")
+            await pause(hold)
+            snap("tooLong")
+            model.tooLongPrompt = nil
+            model.activeCall = ActiveCall(name: "Demo Diner", number: "555 0100", started: Date())
+            say("SHOW call")
+            await pause(hold)
+            snap("call")
+            model.activeCall = nil
+            model.crash.showCheckInForLayoutDemo()
+            say("SHOW crash")
+            await pause(hold)
+            snap("crash")
+            model.crash.standDown()
+            say("SHOW done")
+        }
+
+        /// Holds a screen still and saves its picture, when a gallery was asked for.
+        private func still(_ name: String, extra: Double = 0) async {
+            guard let hold = ProcessInfo.processInfo.environment["FLOWS_DEMO_HOLD"].flatMap(Double.init),
+                hold > 0
+            else { return }
+            await pause(hold + extra)
+            snap(name)
+        }
+
+        /// Saves the window as a picture in the app's own temporary folder.
+        private func snap(_ name: String) {
+            #if os(macOS)
+                guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
+                    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                else { return }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                guard let data = rep.representation(using: .png, properties: [:]) else { return }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("gallery-\(name)\(sizeTag).png")
+                try? data.write(to: url)
+                say("SNAP \(url.path)")
+            #endif
         }
 
         /// The pop-ups a trip can raise: each one shows and closes.

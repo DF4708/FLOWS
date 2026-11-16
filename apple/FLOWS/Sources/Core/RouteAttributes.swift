@@ -128,6 +128,64 @@ extension RouteAttributes {
         guard mask.count == limits.count else { return limits.map { _ in true } }
         return mask.map { $0 != 0 }
     }
+
+    /// The stretches of `route` that run on a toll road, as (start, end)
+    /// meters along it, and a rough dollar figure for them
+    /// (rust/flows-core tags_and_replies.rs `toll_stretches`,
+    /// `toll_estimate_usd`). `tolls` are the corridor's toll ways; only the
+    /// public roads the route drives along count, and a divided road's two
+    /// sides count once. The dollars are an ESTIMATE from a flat per-mile
+    /// figure, labeled so on the card.
+    static func tollStretches(_ tolls: [PostedLimit], route: [CLLocationCoordinate2D])
+        -> (stretches: [(start: Double, end: Double)], usd: Double)
+    {
+        let kept = zip(tolls, onRoute(tolls, route: route)).filter(\.1).map(\.0)
+            .filter { !$0.line.isEmpty }
+        // The bridge never sees an empty buffer.
+        guard !kept.isEmpty, route.count > 1 else { return ([], 0) }
+        let counts = kept.map { Int64($0.line.count) }
+        let wayLats = kept.flatMap { $0.line.map(\.latitude) }
+        let wayLons = kept.flatMap { $0.line.map(\.longitude) }
+        let flat = route.map(\.latitude).lent { rla in
+            route.map(\.longitude).lent { rlo in
+                counts.lent { c in
+                    wayLats.lent { wla in
+                        wayLons.lent { wlo in
+                            Array(flows_tags_toll_stretches(rla, rlo, c, wla, wlo))
+                        }
+                    }
+                }
+            }
+        }
+        guard flat.count >= 2, flat.count % 2 == 0 else { return ([], 0) }
+        return tollAnswer(flat)
+    }
+
+    /// Meters along `route` to each stop where the driver is inspected: the
+    /// border-control posts standing on the road, one figure per border
+    /// (rust/flows-core tags_and_replies.rs `inspection_stops`).
+    static func inspectionStops(_ posts: [PostedLimit], route: [CLLocationCoordinate2D]) -> [Double] {
+        let points = posts.compactMap(\.line.first)
+        // The bridge never sees an empty buffer.
+        guard !points.isEmpty, route.count > 1 else { return [] }
+        return route.map(\.latitude).lent { rla in
+            route.map(\.longitude).lent { rlo in
+                points.map(\.latitude).lent { pla in
+                    points.map(\.longitude).lent { plo in
+                        Array(flows_tags_inspection_stops(rla, rlo, pla, plo))
+                    }
+                }
+            }
+        }
+    }
+
+    private static func tollAnswer(_ flat: [Double])
+        -> (stretches: [(start: Double, end: Double)], usd: Double)
+    {
+        let usd = flat.lent { flows_tags_toll_estimate_usd($0) }
+        let pairs = stride(from: 0, to: flat.count, by: 2).map { (start: flat[$0], end: flat[$0 + 1]) }
+        return (pairs, usd)
+    }
 }
 
 /// Network side: cached, capped, best-effort fetchers for the attributes.
@@ -146,8 +204,27 @@ actor RouteAttributeFetcher {
             (
                 fetched: Date,
                 clearances: [PostedLimit],
-                weights: [PostedLimit]
+                weights: [PostedLimit],
+                tolls: [PostedLimit],
+                posts: [PostedLimit]
             )] = [:]
+    /// The exact boxes each cached answer looked at (south, west, north,
+    /// east, flat), so a road almost the same as one already checked (the
+    /// same trip through an added stop) is answered from what is held.
+    private var restrictionBoxes: [String: [Double]] = [:]
+
+    /// The limits held by every fresh answer, each once.
+    private static func merged(_ lists: [[PostedLimit]]) -> [PostedLimit] {
+        var seen = Set<String>()
+        var out: [PostedLimit] = []
+        for limit in lists.joined() {
+            let first = limit.line.first
+            let id =
+                "\(limit.value)|\(first?.latitude ?? 0)|\(first?.longitude ?? 0)|\(limit.line.count)"
+            if seen.insert(id).inserted { out.append(limit) }
+        }
+        return out
+    }
 
     private func key(_ c: CLLocationCoordinate2D) -> String {
         "\(Int((c.latitude * 100).rounded()))|\(Int((c.longitude * 100).rounded()))"
@@ -299,10 +376,19 @@ actor RouteAttributeFetcher {
     /// ±3 km corridor boxes also catch parking garages, driveways and roads
     /// crossing under or over the route (a 6 ft garage bar was failing whole
     /// interstates like I-65, and every route into downtown Milwaukee).
+    /// The corridor's TOLL ROADS (`toll=yes` on a road) ride the same query:
+    /// their lines say which stretches of the route cost a toll
+    /// (`RouteAttributes.tollStretches`). Their `value` is unused (0).
+    /// So do the corridor's INSPECTION POSTS (`barrier=border_control`
+    /// points: country borders and other posts where drivers stop to be
+    /// checked), each a one-point line (`RouteAttributes.inspectionStops`).
     func postedRestrictions(inBoxes boxes: [(s: Double, w: Double, n: Double, e: Double)])
-        async -> (clearances: [PostedLimit], weights: [PostedLimit])?
+        async -> (
+            clearances: [PostedLimit], weights: [PostedLimit], tolls: [PostedLimit],
+            posts: [PostedLimit]
+        )?
     {
-        guard !boxes.isEmpty else { return ([], []) }
+        guard !boxes.isEmpty else { return ([], [], [], []) }
         // Bridges are static infrastructure — re-scoring the same route (same
         // corridor boxes) must not re-query Overpass, which is strictly
         // rate-limited. Key on the rounded boxes; only successes are cached
@@ -313,11 +399,29 @@ actor RouteAttributeFetcher {
         if let c = restrictionCache[cacheKey],
             Date().timeIntervalSince(c.fetched) < AdaptiveTuning.shared.ttl(6 * 3600)
         {
-            return (c.clearances, c.weights)
+            return (c.clearances, c.weights, c.tolls, c.posts)
+        }
+        // Adding a stop bends the road a little, so its boxes are new but
+        // lie inside boxes already looked at. Then the held answers are the
+        // answer: more limits than these boxes hold is harmless (the caller
+        // keeps only limits on roads the route drives), and "covered" is
+        // exact, never a guess (flows_core::box_cover).
+        let ttl = AdaptiveTuning.shared.ttl(6 * 3600)
+        let fresh = restrictionCache.filter { Date().timeIntervalSince($0.value.fetched) < ttl }
+        let have = fresh.keys.flatMap { restrictionBoxes[$0] ?? [] }
+        let need = boxes.flatMap { [$0.s, $0.w, $0.n, $0.e] }
+        if !have.isEmpty, need.lent({ n in have.lent { h in flows_geo_boxes_cover(n, h) } }) {
+            let held = Array(fresh.values)
+            return (
+                Self.merged(held.map(\.clearances)), Self.merged(held.map(\.weights)),
+                Self.merged(held.map(\.tolls)), Self.merged(held.map(\.posts))
+            )
         }
         let clauses = boxes.map {
             let bbox = "\($0.s.fixed(4)),\($0.w.fixed(4)),\($0.n.fixed(4)),\($0.e.fixed(4))"
             return "way[\"maxheight\"](\(bbox));way[\"maxweight\"](\(bbox));"
+                + "way[\"toll\"=\"yes\"][\"highway\"](\(bbox));"
+                + "node[\"barrier\"=\"border_control\"](\(bbox));"
         }.joined()
         let query = "[out:json][timeout:10];(\(clauses));out geom tags;"
         // Through the shared mirror ladder — the main instance rate-limits
@@ -330,9 +434,22 @@ actor RouteAttributeFetcher {
         else { return nil }
         var clearanceHits: [PostedLimit] = []
         var weightHits: [PostedLimit] = []
+        var tollHits: [PostedLimit] = []
+        var postHits: [PostedLimit] = []
         for el in elements {
             guard let rawTags = el["tags"] as? [String: Any] else { continue }
             let tags = rawTags.compactMapValues { $0 as? String }
+            // An inspection post is a point, not a road: a border-control
+            // booth where drivers stop to be checked.
+            if tags["barrier"] == "border_control",
+                let lat = el["lat"] as? Double, let lon = el["lon"] as? Double
+            {
+                postHits.append(
+                    PostedLimit(
+                        value: 0, line: [CLLocationCoordinate2D(latitude: lat, longitude: lon)],
+                        tags: tags))
+                continue
+            }
             let line: [CLLocationCoordinate2D] = (el["geometry"] as? [[String: Any]] ?? [])
                 .compactMap { node in
                     guard let lat = node["lat"] as? Double, let lon = node["lon"] as? Double
@@ -350,11 +467,16 @@ actor RouteAttributeFetcher {
             {
                 weightHits.append(PostedLimit(value: lbs, line: line, tags: tags))
             }
+            if tags["toll"] == "yes", tags["highway"] != nil {
+                tollHits.append(PostedLimit(value: 0, line: line, tags: tags))
+            }
         }
-        restrictionCache[cacheKey] = (Date(), clearanceHits, weightHits)
+        restrictionCache[cacheKey] = (Date(), clearanceHits, weightHits, tollHits, postHits)
+        restrictionBoxes[cacheKey] = need
         if restrictionCache.count > 60 {
             CacheEviction.dropOldestHalf(&restrictionCache) { $0.fetched }
+            restrictionBoxes = restrictionBoxes.filter { restrictionCache[$0.key] != nil }
         }
-        return (clearanceHits, weightHits)
+        return (clearanceHits, weightHits, tollHits, postHits)
     }
 }

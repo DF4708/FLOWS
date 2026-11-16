@@ -33,11 +33,27 @@ pub fn range_miles(inp: &[f64]) -> f64 {
     if inp.len() < 9 {
         return f64::NAN;
     }
-    let level = if inp[1].is_nan() { 1.0 } else { inp[1].clamp(0.0, 1.0) };
+    let level = if inp[1].is_nan() {
+        1.0
+    } else {
+        inp[1].clamp(0.0, 1.0)
+    };
     let learned = if good(inp[5]) { inp[5] } else { 1.0 };
-    let loss = if inp[7].is_nan() { 0.0 } else { inp[7].clamp(0.0, 0.95) };
-    let share = if inp[6].is_nan() { 0.7 } else { inp[6].clamp(0.0, 1.0) };
-    let reserve = if inp[8].is_finite() { inp[8].max(0.0) } else { 0.0 };
+    let loss = if inp[7].is_nan() {
+        0.0
+    } else {
+        inp[7].clamp(0.0, 0.95)
+    };
+    let share = if inp[6].is_nan() {
+        0.7
+    } else {
+        inp[6].clamp(0.0, 1.0)
+    };
+    let reserve = if inp[8].is_finite() {
+        inp[8].max(0.0)
+    } else {
+        0.0
+    };
     let full = if good(inp[0]) && good(inp[3]) && good(inp[4]) {
         let blended = 1.0 / (share / inp[3] + (1.0 - share) / inp[4]);
         inp[0] * blended
@@ -51,13 +67,27 @@ pub fn range_miles(inp: &[f64]) -> f64 {
 
 /// `[status, shortfall_miles, count, (mile, colour 0 yellow/1 red, leg) x count]`.
 #[must_use]
-pub fn points(trip_miles: f64, dest_to_station_miles: f64, full_range: f64, cur_range: f64, stops: &[f64]) -> Vec<f64> {
+pub fn points(
+    trip_miles: f64,
+    dest_to_station_miles: f64,
+    full_range: f64,
+    cur_range: f64,
+    stops: &[f64],
+) -> Vec<f64> {
     if !good(full_range) || !good(trip_miles) || !cur_range.is_finite() {
         return vec![STATUS_UNKNOWN, 0.0, 0.0];
     }
-    let beyond = if dest_to_station_miles.is_finite() { dest_to_station_miles.max(0.0) } else { 0.0 };
+    let beyond = if dest_to_station_miles.is_finite() {
+        dest_to_station_miles.max(0.0)
+    } else {
+        0.0
+    };
     let needed = trip_miles + beyond;
-    let mut marks: Vec<f64> = stops.iter().copied().filter(|m| m.is_finite() && *m > 0.0 && *m < trip_miles).collect();
+    let mut marks: Vec<f64> = stops
+        .iter()
+        .copied()
+        .filter(|m| m.is_finite() && *m > 0.0 && *m < trip_miles)
+        .collect();
     marks.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let mut out: Vec<f64> = Vec::new();
     let mut status = STATUS_COVERED;
@@ -127,6 +157,8 @@ pub fn miles_past_end(trip_miles: f64, stations: &[f64]) -> f64 {
         .chunks_exact(2)
         .filter(|s| s[0].is_finite() && s[1].is_finite())
         .map(|s| (trip_miles - s[0]).max(0.0) + s[1].max(0.0))
-        .fold(None, |best: Option<f64>, d| Some(best.map_or(d, |b| b.min(d))))
+        .fold(None, |best: Option<f64>, d| {
+            Some(best.map_or(d, |b| b.min(d)))
+        })
         .unwrap_or(0.0)
 }

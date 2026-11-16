@@ -69,6 +69,10 @@ public func flows_corridor_fold(_ route: Span<Double>, _ route_codes: Span<Int64
     _flowsLend(route) { (route: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(route_codes) { (route_codes: UnsafeBufferPointer<Int64>) -> RustVec<Double> in _flowsLend(window) { (window: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(window_codes) { (window_codes: UnsafeBufferPointer<Int64>) -> RustVec<Double> in flows_corridor_fold(route, route_codes, route_count, window, window_codes, window_count) } } } }
 }
 
+public func flows_geo_boxes_cover(_ need: Span<Double>, _ have: Span<Double>) -> Bool {
+    _flowsLend(need) { (need: UnsafeBufferPointer<Double>) -> Bool in _flowsLend(have) { (have: UnsafeBufferPointer<Double>) -> Bool in flows_geo_boxes_cover(need, have) } }
+}
+
 public func flows_geo_fuel_station_is_reachable(_ station_lat: Double, _ station_lon: Double, _ here_lat: Double, _ here_lon: Double, _ course_degrees: Double, _ route_lats: Span<Double>, _ route_lons: Span<Double>, _ route_count: Int64, _ corridor_meters: Double) -> Bool {
     _flowsLend(route_lats) { (route_lats: UnsafeBufferPointer<Double>) -> Bool in _flowsLend(route_lons) { (route_lons: UnsafeBufferPointer<Double>) -> Bool in flows_geo_fuel_station_is_reachable(station_lat, station_lon, here_lat, here_lon, course_degrees, route_lats, route_lons, route_count, corridor_meters) } }
 }
@@ -202,6 +206,10 @@ public func flows_intl_wind_mph<GenericToRustStr: ToRustStr>(_ keys_joined: Gene
 
 public func flows_learning_everyday_quantile(_ values: Span<Double>, _ q: Double) -> FlowsLearningOptional {
     _flowsLend(values) { (values: UnsafeBufferPointer<Double>) -> FlowsLearningOptional in flows_learning_everyday_quantile(values, q) }
+}
+
+public func flows_preload_pick(_ counts: Span<Double>) -> Int64 {
+    _flowsLend(counts) { (counts: UnsafeBufferPointer<Double>) -> Int64 in flows_preload_pick(counts) }
 }
 
 public func flows_learning_everyday_radius_miles(_ trip_miles: Span<Double>) -> Double {
@@ -663,6 +671,18 @@ public func flows_tags_max_grade_percent(_ elevations: Span<Double>, _ present: 
 
 public func flows_tags_limits_on_route<GenericToRustStr: ToRustStr>(_ route_lats: Span<Double>, _ route_lons: Span<Double>, _ way_point_counts: Span<Int64>, _ way_lats: Span<Double>, _ way_lons: Span<Double>, _ way_tags_joined: GenericToRustStr, _ way_tag_lens: Span<Int64>) -> RustVec<UInt8> {
     _flowsLend(route_lats) { (route_lats: UnsafeBufferPointer<Double>) -> RustVec<UInt8> in _flowsLend(route_lons) { (route_lons: UnsafeBufferPointer<Double>) -> RustVec<UInt8> in _flowsLend(way_point_counts) { (way_point_counts: UnsafeBufferPointer<Int64>) -> RustVec<UInt8> in _flowsLend(way_lats) { (way_lats: UnsafeBufferPointer<Double>) -> RustVec<UInt8> in _flowsLend(way_lons) { (way_lons: UnsafeBufferPointer<Double>) -> RustVec<UInt8> in _flowsLend(way_tag_lens) { (way_tag_lens: UnsafeBufferPointer<Int64>) -> RustVec<UInt8> in flows_tags_limits_on_route(route_lats, route_lons, way_point_counts, way_lats, way_lons, way_tags_joined, way_tag_lens) } } } } } }
+}
+
+public func flows_tags_toll_stretches(_ route_lats: Span<Double>, _ route_lons: Span<Double>, _ way_point_counts: Span<Int64>, _ way_lats: Span<Double>, _ way_lons: Span<Double>) -> RustVec<Double> {
+    _flowsLend(route_lats) { (route_lats: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(route_lons) { (route_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(way_point_counts) { (way_point_counts: UnsafeBufferPointer<Int64>) -> RustVec<Double> in _flowsLend(way_lats) { (way_lats: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(way_lons) { (way_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_tags_toll_stretches(route_lats, route_lons, way_point_counts, way_lats, way_lons) } } } } }
+}
+
+public func flows_tags_toll_estimate_usd(_ stretches: Span<Double>) -> Double {
+    _flowsLend(stretches) { (stretches: UnsafeBufferPointer<Double>) -> Double in flows_tags_toll_estimate_usd(stretches) }
+}
+
+public func flows_tags_inspection_stops(_ route_lats: Span<Double>, _ route_lons: Span<Double>, _ post_lats: Span<Double>, _ post_lons: Span<Double>) -> RustVec<Double> {
+    _flowsLend(route_lats) { (route_lats: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(route_lons) { (route_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(post_lats) { (post_lats: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(post_lons) { (post_lons: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_tags_inspection_stops(route_lats, route_lons, post_lats, post_lons) } } } }
 }
 
 public func flows_tags_parse_tpms<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr, _ has_name: Bool, _ data: Span<UInt8>, _ data_count: Int64, _ has_data: Bool) -> RustVec<Double> {

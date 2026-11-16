@@ -1,0 +1,86 @@
+set	picture	x	y	w	h	title	words
+phone	tut_phone_plan	0.0565	0.6630	0.7326	0.0490	Where to?	Type a place, a city or a ZIP here. Every trip starts in this box.
+phone	tut_phone_plan	0.8065	0.6630	0.1370	0.0490	Saved places	Press the star to pick a place you saved.
+phone	tut_phone_plan	0.0543	0.5870	0.3043	0.0315	GPS	When this is green, your trip starts from where you are now. Turn it off to type a start place.
+phone	tut_phone_plan	0.3804	0.5870	0.4022	0.0315	Round trip	Turn this on to plan the way back too.
+phone	tut_phone_plan	0.0565	0.7245	0.8870	0.1485	Past places	Places you went before show here. Press one to use it again.
+phone	tut_phone_plan	0.0565	0.8855	0.8870	0.0495	Plan route	Press this to see the ways you can go.
+phone	tut_phone_icons	0.8870	0.0805	0.0913	0.0420	Settings	The gear opens Settings. It stays here on every screen.
+phone	tut_phone_icons	0.8870	0.1315	0.0913	0.0420	Trip planner	When you close the trip planner, this icon stays. Press it to open the planner again.
+phone	tut_phone_icons	0.8870	0.1825	0.0913	0.0420	Map key	Press this to see what the colors and marks on the map mean.
+phone	tut_phone_plan	0.0565	0.0950	0.7750	0.0660	Risk colors	Pale green means clear. Yellow means take care. Red means danger.
+phone	tut_phone_plan	0.0565	0.1640	0.7750	0.0940	Hazards	Each small picture is one kind of danger, like a storm, ice or a fire.
+phone	tut_phone_plan	0.7880	0.0915	0.0543	0.0250	Close a window	Press the X to close a window. Its icon stays on the right side, so you can open it again.
+phone	tut_phone_routes	0.0217	0.0810	0.8446	0.0455	Your trip	This bar shows where you start and where you go. Press Edit to change it. Press the X to clear it.
+phone	tut_phone_routes	0.1880	0.5225	0.2543	0.0140	Drive or Walk	Pick if you drive or walk. The dark side is the one picked.
+phone	tut_phone_routes	0.1880	0.5405	0.2543	0.0135	Plan Trip	Pick Yes to choose stops before you go. Pick No to just go.
+phone	tut_phone_routes	0.0565	0.5610	0.4011	0.0310	Other ways to go	Press one to add another way to travel, like a train, a bus, a plane or a ship.
+phone	tut_phone_routes	0.0565	0.6010	0.8870	0.0665	Things to stay away from	Press one to keep your trip away from it, like tolls or low bridges.
+phone	tut_phone_routes	0.0565	0.6775	0.8870	0.1955	A way to go	Each card is one way to go. It shows the time, the miles, the fuel cost and the worst part.
+phone	tut_phone_routes	0.6772	0.6900	0.2424	0.0275	Overall risk	This tells you how safe the whole way is.
+phone	tut_phone_routes	0.0815	0.8275	0.2228	0.0265	Risk details	Press this to see each danger on the way.
+phone	tut_phone_routes	0.7413	0.8210	0.1783	0.0400	GO	Press GO on the way you want. Nothing starts until you press it or say yes.
+phone	tut_phone_options	0.0565	0.7860	0.8870	0.1055	Trip Options	Press what you want to find on the way, like fuel, food or a hotel. A pressed button turns dark.
+phone	tut_phone_options	0.8196	0.7490	0.0543	0.0250	Print	Press the printer to print your trip.
+phone	tut_phone_options	0.0565	0.9015	0.8870	0.0335	GO	Press GO when your stops are picked.
+phone	tut_phone_drive	0.0217	0.0995	0.9565	0.0960	Next turn	This shows your next turn and how far away it is.
+phone	tut_phone_drive	0.0565	0.7100	0.3457	0.0400	Time and miles left	This is how long and how far you still have to go.
+phone	tut_phone_drive	0.0565	0.7600	0.1130	0.0510	Back to your car	If you moved the map, press this to go back to your car.
+phone	tut_phone_drive	0.1957	0.8215	0.2717	0.0515	Music	Go back, play or pause, and skip.
+phone	tut_phone_drive	0.8304	0.8215	0.1130	0.0515	Towing	Press this if you pull a trailer. FLOWS then watches for wind, hills and low bridges.
+phone	tut_phone_drive	0.7609	0.7610	0.1826	0.0490	End	Press End to stop the trip.
+phone	tut_phone_drive	0.0565	0.8835	0.8870	0.0515	Find a stop	Press one to find fuel, food, stores, rest stops, parking or hotels near your way.
+phone	tut_phone_fuel	0.0565	0.8835	0.1370	0.0515	A pressed button	A pressed button turns dark and opens its list. Press it again to close the list.
+phone	tut_phone_fuel	0.0217	0.3965	0.6957	0.2885	The list	The list shows the places it found. The nearest ones are first.
+phone	tut_phone_fuel	0.4554	0.5205	0.2076	0.0350	Add stop	Press Add stop to put that place in your trip.
+phone	tut_phone_crash	0.0217	0.0995	0.9565	0.1845	Crash check	If FLOWS thinks you crashed, it asks if you need help. It keeps asking until you answer.
+phone	tut_phone_crash	0.0565	0.2185	0.4304	0.0495	I'm OK	Press this, or say I'm okay, if you are fine.
+phone	tut_phone_crash	0.5130	0.2185	0.4304	0.0495	Get help	Press this, or say yes, if you need help.
+phone	tut_phone_alert	0.0217	0.0810	0.9565	0.2705	Lost child alert	This shows the car to look for and where it was last seen. If you see it, call 911. Do not go near it.
+phone	tut_phone_alert	0.0522	0.3000	0.3207	0.0380	Official alert	Press this to read the alert from the people who sent it.
+phone	tut_phone_alert	0.8989	0.0925	0.0543	0.0250	Close the alert	Press the X when you have read it.
+phone	tut_phone_drive	0.0565	0.8215	0.1130	0.0515	Red risk area	When you drive into a red area, FLOWS turns the weather radio on and tells you out loud. This button opens the radio.
+phone	tut_phone_settings	0.0717	0.2500	0.8554	0.1350	Fuel type	Turn the wheel to pick what your vehicle runs on.
+phone	tut_phone_settings	0.0511	0.5600	0.3837	0.0400	Music	Pick where your music comes from.
+phone	tut_phone_settings	0.7989	0.7990	0.1554	0.0310	Switches	A green switch is on. A gray switch is off.
+phone	tut_phone_settings	0.9000	0.0840	0.0543	0.0250	Close Settings	Press the X to go back to the map. You can open this tutorial again in Settings.
+wide	tut_wide_plan	0.3314	0.8037	0.2847	0.0537	Where to?	Type a place, a city or a ZIP here. Every trip starts in this box.
+wide	tut_wide_plan	0.6220	0.8037	0.0458	0.0537	Saved places	Press the star to pick a place you saved.
+wide	tut_wide_plan	0.3314	0.7195	0.1025	0.0415	GPS	When this is green, your trip starts from where you are now. Turn it off to type a start place.
+wide	tut_wide_plan	0.4424	0.7195	0.1373	0.0415	Round trip	Turn this on to plan the way back too.
+wide	tut_wide_plan	0.3314	0.8695	0.3373	0.0524	Plan route	Press this to see the ways you can go.
+wide	tut_wide_plan	0.9390	0.0610	0.0458	0.0659	Settings	The gear opens Settings. It stays here on every screen.
+wide	tut_wide_plan	0.0364	0.7268	0.2364	0.0707	Risk colors	Pale green means clear. Yellow means take care. Red means danger.
+wide	tut_wide_plan	0.0364	0.8000	0.2364	0.1244	Hazards	Each small picture is one kind of danger, like a storm, ice or a fire.
+wide	tut_wide_plan	0.2551	0.7207	0.0237	0.0341	Close a window	Press the X to close a window. Its icon goes to the right side, so you can open it again.
+wide	tut_wide_routes	0.6975	0.4244	0.2881	0.0488	Your trip	This bar shows where you start and where you go. Press Edit to change it. Press the X to clear it.
+wide	tut_wide_routes	0.0822	0.0915	0.0856	0.0232	Drive or Walk	Pick if you drive or walk. The dark side is the one picked.
+wide	tut_wide_routes	0.0822	0.1171	0.0856	0.0232	Plan Trip	Pick Yes to choose stops before you go. Pick No to just go.
+wide	tut_wide_routes	0.0364	0.1476	0.1966	0.0488	Other ways to go	Press one to add another way to travel, like a train, a bus, a plane or a ship.
+wide	tut_wide_routes	0.0364	0.2049	0.3364	0.0744	Things to stay away from	Press one to keep your trip away from it, like tolls or low bridges.
+wide	tut_wide_routes	0.0364	0.2890	0.3373	0.1780	A way to go	Each card is one way to go. It shows the time, the miles, the fuel cost and the worst part.
+wide	tut_wide_routes	0.0449	0.4207	0.0780	0.0256	Risk details	Press this to see each danger on the way.
+wide	tut_wide_routes	0.3042	0.4122	0.0602	0.0427	GO	Press GO on the way you want. Nothing starts until you press it or say yes.
+wide	tut_wide_options	0.0364	0.1500	0.3373	0.1146	Trip Options	Press what you want to find on the way, like fuel, food or a hotel. A pressed button turns dark.
+wide	tut_wide_options	0.3220	0.0988	0.0237	0.0341	Print	Press the printer to print your trip.
+wide	tut_wide_options	0.0364	0.2732	0.3373	0.0366	GO	Press GO when your stops are picked.
+wide	tut_wide_drive	0.1534	0.0890	0.6178	0.1061	Next turn	This shows your next turn and how far away it is.
+wide	tut_wide_drive	0.2644	0.8049	0.1186	0.0488	Time and miles left	This is how long and how far you still have to go.
+wide	tut_wide_drive	0.4102	0.8012	0.0390	0.0561	Back to your car	If you moved the map, press this to go back to your car.
+wide	tut_wide_drive	0.5051	0.8012	0.0932	0.0561	Music	Go back, play or pause, and skip.
+wide	tut_wide_drive	0.6068	0.8012	0.0390	0.0561	Towing	Press this if you pull a trailer. FLOWS then watches for wind, hills and low bridges.
+wide	tut_wide_drive	0.6729	0.8012	0.0627	0.0561	End	Press End to stop the trip.
+wide	tut_wide_drive	0.2644	0.8659	0.4712	0.0573	Find a stop	Press one to find fuel, food, stores, rest stops, parking and more near your way.
+wide	tut_wide_radio	0.4576	0.8012	0.0390	0.0561	A pressed button	A pressed button changes color and opens its window. Press it again to close the window.
+wide	tut_wide_radio	0.2424	0.2341	0.5153	0.5134	The radio	Pick a kind of music, or press play on a station near you.
+wide	tut_wide_crash	0.2966	0.0890	0.4068	0.2085	Crash check	If FLOWS thinks you crashed, it asks if you need help. It keeps asking until you answer.
+wide	tut_wide_crash	0.3186	0.2134	0.1771	0.0524	I'm OK	Press this, or say I'm okay, if you are fine.
+wide	tut_wide_crash	0.5042	0.2134	0.1771	0.0524	Get help	Press this, or say yes, if you need help.
+wide	tut_wide_alert	0.2966	0.0598	0.4068	0.2305	Lost child alert	This shows the car to look for and where it was last seen. If you see it, call 911. Do not go near it.
+wide	tut_wide_alert	0.3068	0.2354	0.1093	0.0390	Official alert	Press this to read the alert from the people who sent it.
+wide	tut_wide_alert	0.6737	0.0695	0.0220	0.0317	Close the alert	Press the X when you have read it.
+wide	tut_wide_radio	0.4576	0.8012	0.0390	0.0561	Red risk area	When you drive into a red area, FLOWS turns the weather radio on and tells you out loud. This button opens the radio.
+wide	tut_wide_settings	0.2712	0.3232	0.4576	0.1220	Fuel type	Turn the wheel to pick what your vehicle runs on.
+wide	tut_wide_settings	0.2797	0.6061	0.1229	0.0341	Music	Pick where your music comes from.
+wide	tut_wide_settings	0.6763	0.8195	0.0542	0.0378	Switches	A green switch is on. A gray switch is off.
+wide	tut_wide_settings	0.7093	0.1085	0.0220	0.0317	Close Settings	Press the X to go back to the map. You can open this tutorial again in Settings.

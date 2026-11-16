@@ -9,6 +9,12 @@
 import FlowsBridge
 import Foundation
 
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
+
 /// A service FLOWS can be linked to (S1).
 enum LinkService: Hashable, Sendable {
     case spotify
@@ -61,8 +67,8 @@ final class LinkSetup: ObservableObject {
         case .spotify:
             return [
                 LinkField(
-                    key: "spotify.token", label: "Spotify token",
-                    whereToGetURL: URL(string: "https://developer.spotify.com/documentation/web-api")!,
+                    key: "spotify.clientID", label: "Spotify Client ID",
+                    whereToGetURL: URL(string: "https://developer.spotify.com/dashboard")!,
                     isSecret: true)
             ]
         case .appleMusic:
@@ -102,22 +108,32 @@ final class LinkSetup: ObservableObject {
         .other("googlePlaces.key"), .other("yelp.key"), .other("tomtom.key"),
     ]
 
+    /// The key services with nothing stored on this device yet.
+    static func missingOtherServices() -> [LinkService] {
+        otherServices.filter {
+            guard case .other(let key) = $0 else { return false }
+            return (SecureStore.get(key) ?? "").isEmpty
+        }
+    }
+
     static func steps(_ s: LinkService) -> [LinkStep] {
         func u(_ t: String) -> URL? { URL(string: t) }
         switch s {
         case .spotify:
             return [
                 LinkStep(
-                    text: "Open the Spotify developer page.",
-                    url: u("https://developer.spotify.com/documentation/web-api")),
-                LinkStep(text: "Make an app and get a token that can control the player.", url: nil),
-                LinkStep(text: "Paste the token here.", url: nil),
-                LinkStep(text: "Tap Test. The box turns green when it works.", url: nil),
+                    text: "Open the Spotify dashboard and make an app.",
+                    url: u("https://developer.spotify.com/dashboard")),
+                LinkStep(text: "Add this web address as a redirect: flows://spotify", url: nil),
+                LinkStep(text: "Paste the Client ID here. The Client Secret is not needed.", url: nil),
+                LinkStep(
+                    text: "Tap Test, then sign in to Spotify. The box turns green when Spotify answers.",
+                    url: nil),
             ]
         case .appleMusic:
             return [
                 LinkStep(text: "Tap Test.", url: nil),
-                LinkStep(text: "Say yes when your phone asks to use Apple Music.", url: nil),
+                LinkStep(text: "Say yes when FLOWS asks to use Apple Music.", url: nil),
             ]
         case .smartcar:
             return [
@@ -162,7 +178,7 @@ final class LinkSetup: ObservableObject {
 
     private static func service(for key: String) -> LinkService {
         switch key {
-        case "spotify.token": return .spotify
+        case "spotify.clientID": return .spotify
         case "smartcar.id", "smartcar.secret": return .smartcar
         default: return .other(key)
         }
@@ -173,15 +189,30 @@ final class LinkSetup: ObservableObject {
     /// Test the values. A pass stores them in the Keychain; a fail keeps
     /// nothing. `values` is keyed by field key.
     func test(_ s: LinkService, values: [String: String]) async -> LinkResult {
-        let trimmed = values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // A key copied out of a message often comes with its quote marks.
+        let wrapping = CharacterSet.whitespacesAndNewlines.union(
+            CharacterSet(charactersIn: "\"'\u{201C}\u{201D}\u{2018}\u{2019}()"))
+        let trimmed = values.mapValues { $0.trimmingCharacters(in: wrapping) }
         let result: LinkResult
         switch s {
         case .spotify:
-            result = await testSpotify(trimmed["spotify.token"] ?? "")
+            result = testSpotify(trimmed["spotify.clientID"] ?? "")
         case .appleMusic:
-            result =
-                await MusicKitCatalog.probe()
-                ? .pass : .fail("Apple Music did not say yes. Check Settings, then Privacy, then Media & Apple Music.")
+            #if os(macOS)
+                // A Mac plays through the Music app, not MusicKit: the check
+                // is whether FLOWS may send that app commands.
+                result =
+                    MusicController.shared.appleMusicReachable()
+                    ? .pass
+                    : .fail(
+                        "FLOWS could not reach the Music app. Check System Settings, then Privacy & Security, then Automation."
+                    )
+            #else
+                result =
+                    await MusicKitCatalog.probe()
+                    ? .pass
+                    : .fail("Apple Music did not say yes. Check Settings, then Privacy, then Media & Apple Music.")
+            #endif
         case .smartcar:
             result = testSmartcar(
                 id: trimmed["smartcar.id"] ?? "", secret: trimmed["smartcar.secret"] ?? "")
@@ -193,18 +224,29 @@ final class LinkSetup: ObservableObject {
         return result
     }
 
-    private func testSpotify(_ token: String) async -> LinkResult {
-        guard !token.isEmpty else { return .fail("Paste the token first.") }
-        switch await SpotifyRemote.probe(token: token) {
-        case .some(true):
-            SpotifyRemote.shared.setToken(token)
-            AppModel.shared?.spotifyWebToken = token
-            return .pass
-        case .some(false):
-            return .fail("Spotify did not accept that token. Make a new one and paste it again.")
-        case .none:
-            return .fail("Spotify did not answer. Check your connection and try again.")
+    /// The Client ID opens Spotify's own sign-in page; the box turns green
+    /// when Spotify sends the driver back (owner, 2026-11-14: the box took
+    /// only a one-hour token and refused the Client ID). The Client Secret
+    /// is never asked for and never kept.
+    private func testSpotify(_ id: String) -> LinkResult {
+        guard !id.isEmpty else { return .fail("Paste the Client ID first.") }
+        guard SpotifyWebAPI.looksLikeClientID(id) else {
+            return .fail(
+                "That is not a Client ID. It is 32 letters and numbers, on your Spotify app's page.")
         }
+        let remote = SpotifyRemote.shared
+        guard let url = remote.signInURL(clientID: id) else {
+            return .fail("The Spotify page could not be made. Try again.")
+        }
+        remote.onSignIn = { [weak self] why in
+            self?.results[.spotify] = why.map { .fail($0) } ?? .pass
+        }
+        #if os(iOS)
+            UIApplication.shared.open(url)
+        #elseif os(macOS)
+            NSWorkspace.shared.open(url)
+        #endif
+        return .waiting("Sign in to Spotify in the page that opens, then come back.")
     }
 
     private func testSmartcar(id: String, secret: String) -> LinkResult {
@@ -231,19 +273,14 @@ final class LinkSetup: ObservableObject {
         guard let request = Self.otherRequest(key, value: value) else {
             return .fail("That service is not known.")
         }
-        guard let (data, resp) = try? await ThrottledNet.fetch(request),
+        guard let (_, resp) = try? await ThrottledNet.fetch(request),
             let code = (resp as? HTTPURLResponse)?.statusCode
         else { return .fail("The service did not answer. Check your connection and try again.") }
-        let accepted: Bool
-        if key == "googlePlaces.key" {
-            // Google answers 200 with a status word in the body.
-            let body = String(data: data, encoding: .utf8) ?? ""
-            accepted = code == 200 && !body.contains("REQUEST_DENIED") && !body.contains("INVALID_REQUEST")
-        } else {
-            accepted = code == 200
-        }
-        guard accepted else {
-            return .fail("The service did not accept that key. Check it and paste it again.")
+        guard code == 200 else {
+            // The number tells which: 401 or 403 is a wrong or switched-off
+            // key, 429 is too many asks.
+            return .fail(
+                "The service did not accept that key (answer \(code)). Check it and paste it again.")
         }
         // The app's own property stores it in the Keychain.
         switch key {
@@ -274,27 +311,20 @@ final class LinkSetup: ObservableObject {
             r.setValue("Bearer \(value)", forHTTPHeaderField: "Authorization")
             return r
         case "googlePlaces.key":
-            var c = URLComponents(string: "https://maps.googleapis.com/maps/api/place/autocomplete/json")
-            c?.queryItems = [
-                URLQueryItem(name: "input", value: "coffee"), URLQueryItem(name: "key", value: value),
-            ]
-            return c?.url.map { URLRequest(url: $0, timeoutInterval: 10) }
+            // The same service the app reads places from (Places API, New).
+            // The older Places service refuses a key made for the new one,
+            // which is why a good key used to fail here.
+            guard let url = URL(string: "https://places.googleapis.com/v1/places:searchText")
+            else { return nil }
+            var r = URLRequest(url: url, timeoutInterval: 10)
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.setValue(value, forHTTPHeaderField: "X-Goog-Api-Key")
+            r.setValue("places.id", forHTTPHeaderField: "X-Goog-FieldMask")
+            r.httpBody = Data(#"{"textQuery":"coffee","pageSize":1}"#.utf8)
+            return r
         default:
             return nil
         }
-    }
-}
-
-extension SpotifyRemote {
-    /// Ask Spotify whether `token` works. true = accepted (200, or 204 when
-    /// no player is open), false = refused, nil = no answer.
-    nonisolated static func probe(token: String) async -> Bool? {
-        guard let request = SpotifyWebAPI.urlRequest(for: SpotifyWebAPI.playerState, token: token),
-            let (_, resp) = try? await ThrottledNet.fetch(request),
-            let code = (resp as? HTTPURLResponse)?.statusCode
-        else { return nil }
-        if code == 200 || code == 204 { return true }
-        if code == 401 || code == 403 { return false }
-        return nil
     }
 }

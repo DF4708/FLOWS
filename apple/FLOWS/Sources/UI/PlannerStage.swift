@@ -42,6 +42,21 @@ enum TripOption: CaseIterable, Identifiable {
         }
     }
 
+    /// The picture on the button: one of its own for each.
+    var symbol: String {
+        switch self {
+        case .tourist: "camera.fill"
+        case .fuel: "fuelpump.fill"
+        case .food: "fork.knife"
+        case .showers: "shower.fill"
+        case .weighStations: "scalemass.fill"
+        case .hotels: "bed.double.fill"
+        case .addStop: "mappin.and.ellipse"
+        case .rest: "toilet.fill"
+        case .truckParking: "box.truck.fill"
+        }
+    }
+
     /// The list this button opens; Add stop opens none.
     var kind: PlaceKind? {
         switch self {
@@ -68,7 +83,12 @@ final class PlannerStageModel: ObservableObject {
     /// The road chosen on the Routes screen.
     @Published var routeID: UUID?
     /// The Trip Options button that is lit.
-    @Published var option: TripOption?
+    @Published var option: TripOption? {
+        didSet { if option != .food { foodSearch = "" } }
+    }
+    /// The food kind or name asked for under the Food button. It lives here,
+    /// not in the view, so it outlasts the card tucking into its icon.
+    @Published var foodSearch = ""
     /// The next tap on the map places a stop.
     @Published var addingStop = false
     @Published var stopNotice: String?
@@ -130,7 +150,24 @@ final class PlannerStageModel: ObservableObject {
             addingStop = option == .addStop
         } else {
             option = (option == next) ? nil : next
+            if option == next, let rank = TripOption.allCases.firstIndex(of: next) {
+                // Every button is always shown, so the pick alone is kept.
+                ChoiceLogStore.shared.record(
+                    kind: Self.pickKind, options: [.init(shownRank: rank, chosen: true)])
+            }
         }
+    }
+
+    /// The kind the Trip Options picks are kept under in the choice log (one
+    /// of the stores the erase button empties).
+    static let pickKind = "tripOption"
+
+    /// The list the driver is likely to open next, from their own past
+    /// picks; nil unless one button is picked often enough to pass the
+    /// confidence rule (`flows_core::preload`).
+    static func likelyOption() -> TripOption? {
+        ChoiceLogStore.shared.log.likelyRank(kind: pickKind, of: TripOption.allCases.count)
+            .map { TripOption.allCases[$0] }
     }
 
     /// The map was tapped while Add stop is lit: the point becomes a stop.
@@ -167,6 +204,9 @@ struct MiniSegmented: View {
     let titles: [String]
     let selected: Int
     let height: CGFloat
+    /// Words every segment makes room for, so two toggles stacked on each
+    /// other come out the same width.
+    var widthOf: [String] = []
     let choose: (Int) -> Void
 
     var body: some View {
@@ -176,20 +216,26 @@ struct MiniSegmented: View {
                 Button {
                     choose(index)
                 } label: {
-                    Text(title)
-                        .scaledFont(.caption, weight: .semibold)
-                        .lineLimit(1)
-                        .foregroundStyle(on ? Theme.onCTA : Color.primary)
-                        .padding(.horizontal, 10)
-                        .frame(maxHeight: .infinity)
-                        .background(on ? Theme.cta : Color.clear)
-                        .contentShape(Rectangle())
+                    ZStack {
+                        ForEach(widthOf, id: \.self) { word in
+                            Text(word).hidden().accessibilityHidden(true)
+                        }
+                        Text(title)
+                            .foregroundStyle(on ? Theme.onCTA : Color.primary)
+                    }
+                    .scaledFont(.caption, weight: .semibold)
+                    .lineLimit(1)
+                    .goldenPadding(.horizontal, 10)
+                    // At least the asked height, and taller when the words are:
+                    // at a large text step the words stood out of a fixed pill.
+                    .frame(minHeight: height)
+                    .background(on ? Theme.cta : Color.clear)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .frame(height: height)
         .background(Theme.fill(0.06))
         .clipShape(Capsule())
         .fixedSize()
@@ -207,27 +253,32 @@ struct TravelAndPlanTripRows: View {
 
     var body: some View {
         // The two rows together are one travel button tall.
-        let gap: CGFloat = 2
+        // The gap is a share of the screen like every other gap, so the two
+        // toggles never touch (they did on a phone).
+        let gap = max(GoldenLive.gap(4), 2)
         let row = (ChromeMetrics.rowHeight(golden) - gap) / 2
-        VStack(alignment: .leading, spacing: gap) {
-            HStack(spacing: 4) {
+        let words = ["Drive", "Walk", "Yes", "No"]
+        Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: gap) {
+            GridRow {
                 Text("Routes")
                     .scaledFont(.caption2, weight: .bold)
                     .lineLimit(1)
                     .fixedSize()
                 MiniSegmented(
-                    titles: ["Drive", "Walk"], selected: model.walkingMode ? 1 : 0, height: row
+                    titles: ["Drive", "Walk"], selected: model.walkingMode ? 1 : 0, height: row,
+                    widthOf: words
                 ) { setWalking($0 == 1) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Travel by")
-            HStack(spacing: 4) {
+            GridRow {
                 Text("Plan Trip")
                     .scaledFont(.caption2, weight: .bold)
                     .lineLimit(1)
                     .fixedSize()
                 MiniSegmented(
-                    titles: ["Yes", "No"], selected: stage.planTrip ? 0 : 1, height: row
+                    titles: ["Yes", "No"], selected: stage.planTrip ? 0 : 1, height: row,
+                    widthOf: words
                 ) { stage.planTrip = ($0 == 0) }
             }
             .accessibilityElement(children: .contain)
@@ -248,38 +299,44 @@ struct StopSearchField: View {
     @State private var working = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Type or say a place", text: $text)
-                    .textFieldStyle(.plain)
-                    .scaledFont(.caption)
-                    .onChange(of: text) { _, new in
-                        search.update(fragment: new, near: model.location.coordinate)
+        VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
+            HStack(spacing: GoldenLive.gap(6)) {
+                // The blue mic sits left of the text box (owner): press it and
+                // say the place.
+                Button {
+                    guard !listening else { return }
+                    listening = true
+                    VoiceReply.shared.listenForDictation { transcript in
+                        listening = false
+                        guard let transcript, !transcript.isEmpty else { return }
+                        text = transcript
                     }
-                    .onSubmit { Task { await add(text: text, pick: nil) } }
-                    .accessibilityLabel("Place to stop at")
-                #if os(iOS)
-                    Button {
-                        guard !listening else { return }
-                        listening = true
-                        VoiceReply.shared.listenForDictation { transcript in
-                            listening = false
-                            guard let transcript, !transcript.isEmpty else { return }
-                            text = transcript
+                } label: {
+                    Image(systemName: listening ? "mic.fill" : "mic")
+                        .goldenFont(size: 15, weight: .semibold)
+                        .foregroundStyle(Color.blue)
+                        .goldenFrame(width: 32, height: 32)
+                        .background(Color.blue.opacity(listening ? 0.22 : 0.10))
+                        .clipShape(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(listening ? "Listening" : "Say a place")
+                HStack(spacing: GoldenLive.gap(6)) {
+                    TextField("Type or say a place", text: $text)
+                        .textFieldStyle(.plain)
+                        .scaledFont(.caption)
+                        .onChange(of: text) { _, new in
+                            search.update(fragment: new, near: model.location.coordinate)
                         }
-                    } label: {
-                        Image(systemName: listening ? "mic.fill" : "mic")
-                            .foregroundStyle(listening ? Theme.cta : Color.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Say a place")
-                #endif
+                        .onSubmit { Task { await add(text: text, pick: nil) } }
+                        .accessibilityLabel("Place to stop at")
+                }
+                .goldenPadding(.horizontal, 10)
+                .goldenFrame(minHeight: 32)
+                .background(Theme.fill(0.06))
+                .clipShape(Capsule())
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(Theme.fill(0.06))
-            .clipShape(Capsule())
             ForEach(search.suggestions.prefix(4)) { row in
                 Button {
                     Task { await add(text: row.searchText, pick: row.pick) }
@@ -332,21 +389,26 @@ struct TripOptionsGrid: View {
     let route: PlannedRoute?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BalancedRowsLayout(minItemWidth: 106, spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            BalancedRowsLayout(minItemWidth: 106, spacing: GoldenLive.gap(6)) {
                 ForEach(TripOption.allCases) { option in
                     let lit = stage.option == option
                     Button {
                         stage.choose(option)
                     } label: {
-                        Text(option.title)
-                            .scaledFont(.caption, weight: .semibold)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(lit ? Theme.cta : Theme.fill(0.05))
-                            .foregroundStyle(lit ? Theme.onCTA : Color.primary)
-                            .clipShape(Capsule())
+                        HStack(spacing: GoldenLive.gap(4)) {
+                            Image(systemName: option.symbol)
+                                .goldenFont(size: 11, weight: .semibold)
+                                .accessibilityHidden(true)
+                            Text(option.title)
+                                .scaledFont(.caption, weight: .semibold)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .goldenPadding(.vertical, 6)
+                        .background(lit ? Theme.cta : Theme.fill(0.05))
+                        .foregroundStyle(lit ? Theme.onCTA : Color.primary)
+                        .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -383,6 +445,16 @@ struct TripOptionsGrid: View {
                 }
             }
         }
+        // The list this driver most often opens starts loading before its
+        // button is pressed (owner 2026-11-15). Food opens its cuisine
+        // buttons first, so it has nothing to start. The task hangs on the
+        // column itself: an empty row for it added a second gap above GO.
+        .task(id: stage.option == nil ? route?.id : nil) {
+            guard stage.option == nil, let route else { return }
+            if let kind = PlannerStageModel.likelyOption()?.kind, kind != .food {
+                PlacesAlongRoute.preload(kind, route: route)
+            }
+        }
     }
 }
 
@@ -395,20 +467,58 @@ struct GoButton: View {
         if stage.tripPlanReady,
             let route = model.routeChoices.first(where: { $0.id == stage.routeID })
         {
-            Button {
-                model.select(route: route)
-                stage.backToRoutes()
-            } label: {
-                Text("GO")
-                    .scaledFont(size: 12, weight: .heavy)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 30)
-                    .background(Theme.cta)
-                    .foregroundStyle(Theme.onCTA)
+            // Nothing drives on a road whose weather is still being checked:
+            // the route card's GO opens this window at once, so the wait
+            // lives here.
+            if !route.weatherScored {
+                if model.weatherCheckGaveUp.contains(route.id) {
+                    Button {
+                        model.retryWeatherCheck()
+                    } label: {
+                        Label("Try again", systemImage: "arrow.clockwise")
+                            .scaledFont(size: 12, weight: .bold)
+                            .goldenPadding(.horizontal, 12)
+                            .goldenFrame(maxWidth: .infinity, minHeight: 30)
+                            .background(Theme.fill(0.06))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("GO unlocks when the weather check is done")
+                } else {
+                    HStack(spacing: GoldenLive.gap(6)) {
+                        ProgressView().controlSize(.small)
+                        Text(
+                            route.scoringProgress > 0
+                                ? "Checking weather… \(Int((route.scoringProgress * 100).rounded()))%"
+                                : "Checking weather…"
+                        )
+                        .scaledFont(.caption, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                    }
+                    .goldenPadding(.horizontal, 12)
+                    .goldenFrame(maxWidth: .infinity, minHeight: 30)
+                    .background(Theme.fill(0.06))
                     .clipShape(Capsule())
+                }
+            } else {
+                Button {
+                    model.select(route: route)
+                    stage.backToRoutes()
+                } label: {
+                    Text("GO")
+                        .scaledFont(size: 12, weight: .heavy)
+                        .goldenPadding(.horizontal, 12)
+                        .goldenFrame(maxWidth: .infinity, minHeight: 30)
+                        .background(Theme.cta)
+                        .foregroundStyle(Theme.onCTA)
+                        .clipShape(Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Go")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Go")
         }
     }
 }

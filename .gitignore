@@ -13,6 +13,9 @@
 
 # Local environment / secrets — never commit
 .Renviron
+# Demo keys for the development copy (scripts/install_demo_keys.sh). They
+# go from here to the Keychain and are never part of a build.
+apple/FLOWS/Local/
 
 # macOS
 .DS_Store

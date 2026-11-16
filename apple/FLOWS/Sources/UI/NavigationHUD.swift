@@ -52,6 +52,8 @@ struct NavigationHUD: View {
     /// replaces it.
     enum DrivingMenu: Equatable { case shelter, radio, music }
     @State private var openMenu: DrivingMenu?
+    /// The stop list's rows, measured: taller than its room, the foot fades.
+    @State private var poiListHeight: CGFloat = 0
     private var showRadio: Bool {
         get { openMenu == .radio }
         nonmutating set { setMenu(.radio, newValue) }
@@ -66,11 +68,24 @@ struct NavigationHUD: View {
     }
     private func setMenu(_ menu: DrivingMenu, _ on: Bool) {
         if on {
+            setAsideStopCard()
             openMenu = menu
             model.showTowingCard = false  // one card at a time
             registry.openWindow(.cards)
         } else if openMenu == menu {
             openMenu = nil
+        }
+    }
+    /// One card at a time: a stop picker that is still asking is dropped,
+    /// and an open stop list tucks into its own lit button. Without this
+    /// the Food button stayed lit under the Towing card, and the picker
+    /// came back by itself when that card closed.
+    private func setAsideStopCard() {
+        let poi = model.poi
+        if poi.pendingFoodChoice || poi.pendingStoreChoice || poi.pendingFuelChoice {
+            poi.clearResults()
+        } else if !poi.results.isEmpty {
+            model.collapsedPanels.insert("stops")
         }
     }
     /// Ticks once a second while sheltering so the countdown moves.
@@ -98,6 +113,15 @@ struct NavigationHUD: View {
     /// The genre last asked of the streaming service, so its chip reads as
     /// chosen.
     @State private var streamGenre: BroadcastRadio.Kind?
+    /// The driver's own playlist last pressed, so its button reads as chosen.
+    @State private var streamPlaylistID: String?
+    /// What the radio card has learned from use (owner, 2026-11-14).
+    @ObservedObject private var radioHabits = RadioHabits.shared
+    /// The counts as they stood when the card opened. The card's order is
+    /// worked from these, so nothing moves under a finger; the next opening
+    /// shows the new order.
+    @State private var radioHabitsAtOpen = RadioHabits.Stored()
+    @Environment(\.colorScheme) private var colorScheme
     /// Long-trip share banner: recipient list expanded / contacts sheet up.
     @State private var showShareChooser = false
     @State private var showShareContactPicker = false
@@ -120,6 +144,10 @@ struct NavigationHUD: View {
     @State private var overGlow = false
     /// Slow phase for the low-reachable-fuel tank.
     @State private var tankPulse = false
+    /// The instruments window's height without its speed bar.
+    @State private var instrumentRest: CGFloat = 0
+    /// The instruments' height with the speed bar out and "Average" in.
+    @State private var instrumentSlim: CGFloat = 0
 
     var body: some View {
         let icons = driveIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) }
@@ -147,7 +175,7 @@ struct NavigationHUD: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            WindowBox(slot: .bottomBar, measured: false, alignment: .bottom) {
+            WindowBox(slot: .bottomBar, measured: false, alignment: .bottom, tagsRegion: false) {
                 if !searchingInShortWindow {
                     bottomBar
                         .fixedSize(horizontal: false, vertical: true)
@@ -156,8 +184,11 @@ struct NavigationHUD: View {
             WindowBox(slot: .rest, alignment: .top) {
                 if showsRestWindow { RestWindow() }
             }
+            WindowBox(slot: .call, alignment: .top) {
+                if let call = model.activeCall { CallCard(call: call) }
+            }
             if instrumentsFit {
-                WindowBox(slot: .instruments, measured: false, alignment: .center) {
+                WindowBox(slot: .instruments, measured: false, alignment: .top) {
                     instrumentColumn
                 }
             }
@@ -171,9 +202,10 @@ struct NavigationHUD: View {
             }
             WindowBox(slot: .cards) {
                 cardsContent
-                    // Opaque cards: the radio card's station names once read
-                    // straight through a towing card that slid over it.
-                    .environment(\.solidCards, true)
+                    // Half see-through background, words and buttons solid
+                    // (owner, 2026-11-14). One card at a time, so none reads
+                    // through another.
+                    .environment(\.halfClearCards, true)
             }
             #if os(macOS)
                 WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
@@ -194,7 +226,10 @@ struct NavigationHUD: View {
         // A new stop list or picker is the last thing opened: it replaces
         // the radio or music card instead of stacking under it.
         .onChange(of: modelCardOpen) { _, open in
-            if open { openMenu = nil }
+            if open {
+                openMenu = nil
+                model.showTowingCard = false
+            }
         }
         #if FLOWS_SWEEP
             .sweepActions([
@@ -285,11 +320,7 @@ struct NavigationHUD: View {
     /// the gauge and the economy readouts follow it rather than testing only
     /// for a walking route.
     private var showsFuelCluster: Bool {
-        model.vehicle.profile != nil
-            && !model.walkingMode
-            && model.navigation.route?.isWalkingEstimate != true
-            && !model.isPassengerTransit
-            && !model.collapsedPanels.contains("fuel")
+        model.drivingInstrumentsApply && !model.collapsedPanels.contains("fuel")
     }
 
     /// On a phone or in a short window an emergency message (a red or yellow
@@ -321,12 +352,12 @@ struct NavigationHUD: View {
     /// pushing the drive bar off the bottom of it.
     @ViewBuilder
     private var bannerContent: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: golden.pad) {
             if OfflinePill.shows(model.breadcrumbs) {
                 OfflinePill()
             }
             do {
-                VStack {
+                Group {
                     if let warning = model.imminentWarning, !model.imminentWarningTucked {
                         imminentBanner(warning)
                     }
@@ -342,11 +373,13 @@ struct NavigationHUD: View {
                 }
             }
             do {
-                // Chips hug the leading edge instead of floating down the
-                // middle of the map: "Rest in 87 mi" sat centred over the
-                // road on every long trip, which is exactly where the driver
-                // is looking.
-                VStack(alignment: .leading, spacing: 6) {
+                // Every pop-up sits centred at the top, under the live
+                // directions (owner, 2026-11-16); the chips used to hug the
+                // leading edge.
+                Group {
+                    if let note = model.placeNote {
+                        PlaceNoteChip(note: note)
+                    }
                     // The one-line weather strip holds no state: it lies flat
                     // with the chips, so the map beside it still pans.
                     if model.escalation == nil, model.imminentWarning == nil,
@@ -357,7 +390,7 @@ struct NavigationHUD: View {
                     if model.stopDelayAheadSeconds > 0 {
                         shelterDelayChip
                     }
-                    if let need = model.nextTripNeed {
+                    if let need = model.nextTripNeedForChip {
                         tripNeedChip(need)
                     }
                     if let fuelNote = model.fuelRecommendation {
@@ -377,9 +410,9 @@ struct NavigationHUD: View {
                                 : "\(model.workZonesAhead) work zones ahead",
                             systemImage: "cone.fill"
                         )
-                        .scaledFont(.footnote, weight: .bold)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .scaledFont(size: 15, weight: .bold)
+                        .goldenPadding(.horizontal, 12)
+                        .goldenPadding(.vertical, 8)
                         .background(Color.orange.opacity(0.92))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
@@ -391,12 +424,14 @@ struct NavigationHUD: View {
                         let worst = model.towingViolations.first
                     {
                         Button {
+                            setAsideStopCard()
+                            openMenu = nil
                             model.showTowingCard = true
                         } label: {
                             Label(worst.title, systemImage: "exclamationmark.octagon.fill")
-                                .scaledFont(.footnote, weight: .heavy)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .scaledFont(size: 15, weight: .heavy)
+                                .goldenPadding(.horizontal, 12)
+                                .goldenPadding(.vertical, 8)
                                 .background(Theme.riskRed.opacity(0.95))
                                 .foregroundStyle(.white)
                                 .clipShape(Capsule())
@@ -406,9 +441,9 @@ struct NavigationHUD: View {
                     }
                     if let lowTire = model.lowTireWarning {
                         Label(lowTire, systemImage: "exclamationmark.tirepressure")
-                            .scaledFont(.footnote, weight: .bold)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .scaledFont(size: 15, weight: .bold)
+                            .goldenPadding(.horizontal, 12)
+                            .goldenPadding(.vertical, 8)
                             .background(Theme.riskYellow.opacity(0.92))
                             .foregroundStyle(.black)
                             .clipShape(Capsule())
@@ -422,9 +457,9 @@ struct NavigationHUD: View {
                             model.towingWarning = nil
                         } label: {
                             Label(towWarn, systemImage: "exclamationmark.triangle.fill")
-                                .scaledFont(.footnote, weight: .bold)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .scaledFont(size: 15, weight: .bold)
+                                .goldenPadding(.horizontal, 12)
+                                .goldenPadding(.vertical, 8)
                                 .background(Theme.riskRed.opacity(0.94))
                                 .foregroundStyle(.white)
                                 .clipShape(Capsule())
@@ -434,9 +469,9 @@ struct NavigationHUD: View {
                     }
                     if let message = model.poi.emptyResultMessage {
                         Text(message)
-                            .scaledFont(.footnote, weight: .semibold)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .scaledFont(size: 15, weight: .semibold)
+                            .goldenPadding(.horizontal, 12)
+                            .goldenPadding(.vertical, 8)
                             .background(Theme.cardBackground)
                             .clipShape(Capsule())
                             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -444,13 +479,13 @@ struct NavigationHUD: View {
                     if let saved = model.fasterRouteSavedMinutes {
                         // FLOWS took a faster road on its own (owner item 9):
                         // nothing to answer, gone in a few seconds.
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.triangle.branch")
+                        HStack(spacing: GoldenLive.gap(8)) {
+                            Image(systemName: "arrow.triangle.branch").scaledFont(size: 15, weight: .bold)
                             Text("Took a faster route — saves \(saved) min")
-                                .scaledFont(.footnote, weight: .bold)
+                                .scaledFont(size: 15, weight: .bold)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .goldenPadding(.horizontal, 12)
+                        .goldenPadding(.vertical, 8)
                         .background(Theme.riskGreen.opacity(0.92))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
@@ -459,10 +494,10 @@ struct NavigationHUD: View {
                     // The traffic switch hides the chip at once; FLOWS still
                     // weighs the jam and takes a road that adds no risk.
                     if model.notifyTraffic, let delay = model.trafficDelayMinutes {
-                        HStack(spacing: 8) {
-                            Image(systemName: "car.rear.waves.up.fill")
+                        HStack(spacing: GoldenLive.gap(8)) {
+                            Image(systemName: "car.rear.waves.up.fill").scaledFont(size: 15, weight: .bold)
                             Text("Traffic ahead — +\(delay) min")
-                                .scaledFont(.footnote, weight: .bold)
+                                .scaledFont(size: 15, weight: .bold)
                             // Nothing to take: red, no faster road, or past the turn.
                             if !model.trafficOfferBlocked {
                                 Button(
@@ -472,30 +507,50 @@ struct NavigationHUD: View {
                                 ) {
                                     Task { await model.rerouteForTraffic() }
                                 }
-                                .scaledFont(.footnote, weight: .heavy)
+                                .scaledFont(size: 15, weight: .heavy)
                                 .buttonStyle(.plain)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 32)
+                                .goldenPadding(.horizontal, 12)
+                                .goldenFrame(minHeight: 32)
                                 .background(Color.white)
                                 .foregroundStyle(.orange)
                                 .clipShape(Capsule())
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .goldenPadding(.horizontal, 12)
+                        .goldenPadding(.vertical, 8)
                         .background(Color.orange.opacity(0.92))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
                     }
+                    if let note = model.stopFailNote, !model.addingStop {
+                        Button {
+                            model.stopFailNote = nil
+                        } label: {
+                            HStack(spacing: GoldenLive.gap(6)) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                Text(note)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .scaledFont(size: 15, weight: .semibold)
+                            .goldenPadding(.horizontal, 12)
+                            .goldenPadding(.vertical, 8)
+                            .background(Theme.cardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(16), style: .continuous))
+                            .shadow(color: Theme.cardShadow, radius: 8, y: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Closes this note")
+                    }
                     if model.addingStop {
-                        HStack(spacing: 6) {
+                        HStack(spacing: GoldenLive.gap(6)) {
                             ProgressView().controlSize(.small)
                             Text("Adding stop — replanning route…")
                         }
-                        .scaledFont(.footnote, weight: .semibold)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .scaledFont(size: 15, weight: .semibold)
+                        .goldenPadding(.horizontal, 12)
+                        .goldenPadding(.vertical, 8)
                         .background(Theme.cardBackground)
                         .clipShape(Capsule())
                         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -514,11 +569,22 @@ struct NavigationHUD: View {
             || (!model.poi.results.isEmpty && !model.collapsedPanels.contains("stops"))
     }
 
-    private var cardsShown: Bool { openMenu != nil || modelCardOpen }
+    private var cardsShown: Bool { openMenu != nil || modelCardOpen || model.showTowingCard }
 
     /// The one menu card in the menu window: the one the driver opened last.
     @ViewBuilder
     private var cardsContent: some View {
+        // Towing opens from the drive bar, so it shows in the bar's window
+        // like the radio (owner, 2026-11-14), not in the detail column.
+        if model.showTowingCard {
+            TowingCard()
+        } else {
+            menuCard
+        }
+    }
+
+    @ViewBuilder
+    private var menuCard: some View {
         switch openMenu {
         case .shelter:
             shelterSheet
@@ -559,8 +625,10 @@ struct NavigationHUD: View {
     private var syncValue: PlanningSync {
         var open: [WindowSlot] = []
         if showsRestWindow { open.append(.rest) }
+        if model.activeCall != nil { open.append(.call) }
         if cardsShown { open.append(.cards) }
         if detailCards != nil { open.append(.infoCard) }
+        if instrumentsFit { open.append(.instruments) }
         #if os(macOS)
             if model.showSettings { open.append(.settings) }
         #endif
@@ -605,7 +673,7 @@ struct NavigationHUD: View {
     }
 
     /// How wide the instrument column on the right wall is.
-    private let instrumentWidth: CGFloat = 96
+    private var instrumentWidth: CGFloat { WindowLayout.instrumentWidth(golden) }
 
     /// The driving instruments, stacked down the right wall of the map
     /// (owner, 2026-10-01: "vertical instead of horizontal so that they sit
@@ -617,13 +685,13 @@ struct NavigationHUD: View {
         // Real fuel data when current — the same source as "mi left" below it.
         let fraction = min(max(vehicle.displayedFuelFraction ?? 0.5, 0), 1)
         let electric = vehicle.profile?.fuelType == .electric
-        return VStack(spacing: 8) {
+        return VStack(spacing: GoldenLive.gap(8)) {
             GaugeDial(
                 fraction: .constant(fraction),
                 alarming: model.fuelGaugeAlarming,
                 showsQuartileLabels: false
             )
-            .frame(width: instrumentWidth - 20, height: (instrumentWidth - 20) * 0.6)
+            .frame(width: instrumentWidth * 0.79, height: instrumentWidth * 0.79 * 0.6)
             .allowsHitTesting(false)
             if model.fuelReachabilityTight {
                 Image(systemName: "fuelpump.fill")
@@ -631,7 +699,7 @@ struct NavigationHUD: View {
                     .foregroundStyle(Theme.riskRed.opacity(tankPulse ? 1 : 0.15))
                     .help("Few fuel stops left within your range")
             }
-            if let economy = averageEconomy {
+            if let economy = averageEconomy, averageFits {
                 readout("Average") {
                     Text(
                         electric
@@ -644,21 +712,39 @@ struct NavigationHUD: View {
                     Text(String("\(range.fixed(0)) mi left"))
                 }
             }
-            if showsSpeedSign {
+            if showsSpeedSign, speedBarFits {
                 readout("Efficiency") { efficiencyIcon }
                 verticalSpeedBar
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        // The same edge all round: the X sits in the empty corner above the
+        // "F", so it adds no height (owner, 2026-11-14).
+        .goldenPadding(.horizontal, 8)
+        .goldenPadding(.top, 8)
+        .goldenPadding(.bottom, 10)
         .frame(width: instrumentWidth)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            // Measured only while the bar is up, so the answer to "does the
+            // bar fit" does not change because the bar left.
+            if !showsSpeedSign || speedBarFits {
+                instrumentRest = max($0 - speedBarHeight, 0)
+            } else if averageFits {
+                instrumentSlim = $0
+            }
+        }
         .background(Theme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         .overlay(alignment: .topTrailing) {
-            minimizeButton("fuel", help: "Tuck the driving instruments away")
-                .padding(3)
+            // A small X whose mark stays inside the corner, clear of the
+            // green arc; its tap room reaches past the corner instead.
+            minimizeButton("fuel", help: "Tuck the driving instruments away", lineSize: 10)
+                .goldenFrame(width: 18, height: 18)
+                .goldenPadding(13)
+                .contentShape(Rectangle())
+                .offset(x: 11, y: -11)
         }
         // Reduce Motion holds the tank at full strength instead.
         .animation(
@@ -677,13 +763,13 @@ struct NavigationHUD: View {
     }
 
     /// The shared X that tucks a driving instrument into the top-right tray.
-    private func minimizeButton(_ id: String, help: String) -> some View {
+    private func minimizeButton(_ id: String, help: String, lineSize: CGFloat = 15) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
                 _ = model.collapsedPanels.insert(id)
             }
         } label: {
-            CloseGlyph()
+            CloseGlyph(lineSize: lineSize)
         }
         .buttonStyle(.plain)
         .help(help)
@@ -702,7 +788,7 @@ struct NavigationHUD: View {
                 .fixedSize()
             Rectangle()
                 .fill(Color.secondary.opacity(0.45))
-                .frame(height: 1)
+                .goldenFrame(height: 1)
             content()
                 .scaledFont(size: 12, weight: .semibold)
                 .monospacedDigit()
@@ -794,10 +880,36 @@ struct NavigationHUD: View {
         }
     }
 
-    /// How tall the upright speed bar stands: a fifth of the window, kept
-    /// between a readable floor and a ceiling that leaves the cards room.
+    /// The shortest speed bar that still reads.
+    private static let speedBarFloor: CGFloat = 30
+
+    /// Whether the wall has room for the speed bar at its shortest. A phone
+    /// held sideways does not: the window hung 17 points off the screen's
+    /// foot (screen sweep, 874x402), so the bar and its efficiency mark step
+    /// out and the fuel readings stay.
+    private var speedBarFits: Bool {
+        guard instrumentRest > 0, registry.instrumentRoom > 0 else { return true }
+        return registry.instrumentRoom >= instrumentRest + Self.speedBarFloor * golden.unit - 0.5
+    }
+
+    /// Whether "Average" still fits once the speed bar has stepped out. On a
+    /// phone held sideways it does not: the window ran about 20 points over
+    /// the drive bar. The dial and the miles left stay.
+    private var averageFits: Bool {
+        if !showsSpeedSign || speedBarFits { return true }
+        guard instrumentSlim > 0, registry.instrumentRoom > 0 else { return true }
+        return registry.instrumentRoom >= instrumentSlim - 0.5
+    }
+
+    /// How tall the upright speed bar stands: the height over φ³ (23.6%), kept
+    /// over a readable floor.
     private var speedBarHeight: CGFloat {
-        min(max(golden.size.height * 0.2, 110), 200)
+        let wanted = max(golden.size.height / pow(goldenRatio, 3), 110 * golden.unit)
+        // Never taller than the wall has room for, so the window's top stays
+        // at its icon's height and its foot stays on screen.
+        guard instrumentRest > 0, registry.instrumentRoom > 0 else { return wanted }
+        let wall = registry.instrumentRoom
+        return min(wanted, max(wall - instrumentRest, Self.speedBarFloor * golden.unit))
     }
 
     /// The live speed bar, upright: 0 at the foot, the scale's top at the
@@ -814,8 +926,8 @@ struct NavigationHUD: View {
         let stateFrac = SpeedLaw.barFraction(stateMph, topMph: top)
         let fedFrac = SpeedLaw.barFraction(fedMph, topMph: top)
         let over = speedStanding == .federalViolation
-        return VStack(spacing: 4) {
-            HStack(alignment: .top, spacing: 4) {
+        return VStack(spacing: GoldenLive.gap(4)) {
+            HStack(alignment: .top, spacing: GoldenLive.gap(4)) {
                 // The scale's numbers, each beside its own line.
                 GeometryReader { geo in
                     let h = geo.size.height
@@ -851,7 +963,7 @@ struct NavigationHUD: View {
                             .position(x: w / 2, y: h - 6)
                     }
                 }
-                .frame(width: 26)
+                .goldenFrame(width: 26)
                 GeometryReader { geo in
                     let h = geo.size.height
                     ZStack(alignment: .bottom) {
@@ -874,7 +986,7 @@ struct NavigationHUD: View {
                     .animation(.easeOut(duration: 0.35), value: fill)
                     .animation(.easeInOut(duration: 0.5), value: top)
                 }
-                .frame(width: 16)
+                .goldenFrame(width: 16)
             }
             .frame(height: speedBarHeight)
             // Outlined only while yellow — the other two read on their own.
@@ -886,7 +998,7 @@ struct NavigationHUD: View {
                         font: .system(size: 18, weight: .heavy, design: .rounded))
                 } else {
                     Text(String(max(liveMph, 0).fixed(0)))
-                        .font(.system(size: 18, weight: .heavy, design: .rounded))
+                        .goldenFont(size: 18, weight: .heavy, design: .rounded)
                         .monospacedDigit()
                         .foregroundStyle(speedBarColor)
                 }
@@ -936,7 +1048,7 @@ struct NavigationHUD: View {
                 let major = mph.truncatingRemainder(dividingBy: 10) == 0
                 Rectangle()
                     .fill(Color.black.opacity(major ? 0.7 : 0.45))
-                    .frame(width: major ? 8 : 5, height: major ? 1.5 : 1)
+                    .goldenFrame(width: major ? 8 : 5, height: major ? 1.5 : 1)
                     .offset(y: -height * (mph / topMph))
             }
         }
@@ -955,11 +1067,11 @@ struct NavigationHUD: View {
             if passed {
                 Rectangle()
                     .fill(.white)
-                    .frame(width: 22, height: outer)
+                    .goldenFrame(width: 22, height: outer)
             }
             Rectangle()
                 .fill(color)
-                .frame(width: 18, height: core)
+                .goldenFrame(width: 18, height: core)
                 .overlay(
                     passed
                         ? nil
@@ -983,7 +1095,7 @@ struct NavigationHUD: View {
             Image(systemName: "leaf.fill")
                 .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(Theme.riskGreen)
-                .frame(width: 24)
+                .goldenFrame(width: 24)
                 .contentTransition(.symbolEffect(.replace))
                 .help(efficiencyHelp)
         case .wasteful:
@@ -991,12 +1103,12 @@ struct NavigationHUD: View {
             Image(systemName: "carbon.dioxide.cloud.fill")
                 .scaledFont(size: 17, weight: .bold)
                 .foregroundStyle(Theme.riskRed)
-                .frame(width: 24)
+                .goldenFrame(width: 24)
                 .contentTransition(.symbolEffect(.replace))
                 .help(efficiencyHelp)
         case .fair:
             MixedEfficiencyIcon(size: 20)
-                .frame(width: 24)
+                .goldenFrame(width: 24)
                 .help(efficiencyHelp)
         }
     }
@@ -1012,7 +1124,7 @@ struct NavigationHUD: View {
     // MARK: food category picker — shown when Food is tapped
 
     private var foodCategoryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Text("What kind of food?")
                     .scaledFont(size: 15, weight: .bold)
@@ -1039,7 +1151,7 @@ struct NavigationHUD: View {
     // MARK: store category picker — shown when Stores is tapped
 
     private var storeCategoryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Text("What kind of store?")
                     .scaledFont(size: 15, weight: .bold)
@@ -1051,7 +1163,7 @@ struct NavigationHUD: View {
                 }
                 .buttonStyle(.plain)
             }
-            BalancedRowsLayout(minItemWidth: 96, spacing: 6) {
+            BalancedRowsLayout(minItemWidth: 96, spacing: GoldenLive.gap(6)) {
                 ForEach(StoreCategory.allCases) { category in
                     Button {
                         Task {
@@ -1059,9 +1171,9 @@ struct NavigationHUD: View {
                         }
                     } label: {
                         Label(category.rawValue, systemImage: category.symbol)
-                            .scaledFont(size: 13, weight: .semibold)
+                            .scaledFont(size: 13, weight: .bold)
                             .lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .goldenFrame(maxWidth: .infinity, minHeight: 34)
                             .background(Theme.fill(0.05))
                             .clipShape(Capsule())
                     }
@@ -1076,7 +1188,7 @@ struct NavigationHUD: View {
     // MARK: fuel type picker — first Gas press only; remembered afterwards
 
     private var fuelTypeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Text("What does this vehicle take?")
                     .scaledFont(size: 15, weight: .bold)
@@ -1092,8 +1204,8 @@ struct NavigationHUD: View {
             // narrow (the instruments share the middle) — never a word
             // broken across two lines.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { fuelChoices }
-                VStack(spacing: 8) { fuelChoices }
+                HStack(spacing: GoldenLive.gap(8)) { fuelChoices }
+                VStack(spacing: GoldenLive.gap(8)) { fuelChoices }
             }
             Text("Remembered for future Gas requests — change it anytime under ⚙ Settings.")
                 .scaledFont(.caption)
@@ -1111,11 +1223,11 @@ struct NavigationHUD: View {
                 }
             } label: {
                 Label(fuel.rawValue, systemImage: fuel.symbol)
-                    .scaledFont(size: 14, weight: .semibold)
+                    .scaledFont(size: 14, weight: .bold)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 12)
+                    .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                     .background(Theme.fill(0.05))
                     .clipShape(Capsule())
             }
@@ -1126,7 +1238,7 @@ struct NavigationHUD: View {
     // MARK: ranked results list — ahead-only, ordered per kind
 
     private var poiListCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             HStack {
                 Text(listTitle)
                     .scaledFont(size: 15, weight: .bold)
@@ -1151,7 +1263,7 @@ struct NavigationHUD: View {
             if model.yelpAPIKey.isEmpty, model.googlePlacesAPIKey.isEmpty,
                 model.poi.activeKind == .food || model.poi.activeKind == .hotel
             {
-                HStack(spacing: 6) {
+                HStack(spacing: GoldenLive.gap(6)) {
                     Text("Stars and hours need a Google Places or Yelp key:")
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
@@ -1174,11 +1286,18 @@ struct NavigationHUD: View {
                             .frame(maxWidth: .infinity)
                             .id(ranked.id)
                     }
+                    .onGeometryChange(
+                        for: CGFloat.self,
+                        of: { $0.size.height },
+                        action: { poiListHeight = $0 })
                 }
                 .frame(maxHeight: golden.listMaxHeight)
+                .footFade(poiListHeight > golden.listMaxHeight + 0.5)
                 .onChange(of: model.poi.selected?.id) { _, id in
                     guard let id else { return }
-                    withAnimation { scroller.scrollTo(id, anchor: .center) }
+                    // To the top of the list: centred, a short list cut the
+                    // rows above and below the chosen one.
+                    withAnimation { scroller.scrollTo(id, anchor: .top) }
                 }
             }
         }
@@ -1208,7 +1327,46 @@ struct NavigationHUD: View {
 
     private func poiRow(_ ranked: POIService.RankedPOI, local: LocalMarks.Mark) -> some View {
         let isSelected = ranked.id == model.poi.selected?.id
-        return HStack(spacing: 8) {
+        return Group {
+            if isCompact {
+                // A phone's row can be too narrow for the words and the
+                // button side by side (a name and a phone number were cut):
+                // the button then goes under the words.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: GoldenLive.gap(8)) {
+                        poiLead(ranked, local: local)
+                        Spacer(minLength: 8)
+                        poiAddButton(ranked)
+                    }
+                    VStack(alignment: .trailing, spacing: GoldenLive.gap(4)) {
+                        HStack(spacing: GoldenLive.gap(8)) {
+                            poiLead(ranked, local: local)
+                            Spacer(minLength: 0)
+                        }
+                        poiAddButton(ranked)
+                    }
+                }
+            } else {
+                HStack(spacing: GoldenLive.gap(8)) {
+                    poiLead(ranked, local: local)
+                    // Only as much room as the longest row needs (the card
+                    // sizes to that row), so the price sits close to the name.
+                    Spacer(minLength: 8)
+                    poiPriceColumn(ranked)
+                    poiAddButton(ranked)
+                }
+            }
+        }
+        .goldenPadding(8)
+        .background(Color.black.opacity(isSelected ? 0.08 : 0.02))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
+        .onTapGesture { model.poi.choose(ranked) }
+    }
+
+    /// The tile and the words of one stop row.
+    private func poiLead(_ ranked: POIService.RankedPOI, local: LocalMarks.Mark) -> some View {
+        Group {
             // The tile left of the name: a major chain's official logo, else
             // its initials in its own colours, else the local business's own
             // initials and colour.
@@ -1218,8 +1376,8 @@ struct NavigationHUD: View {
                 Text(BrandMark.displayName(ranked.item.name ?? "Stop"))
                     .scaledFont(size: 14, weight: .semibold)
                     .lineLimit(1)
-                    .frame(maxWidth: 240, alignment: .leading)
-                HStack(spacing: 6) {
+                    .goldenFrame(maxWidth: 240, alignment: .leading)
+                HStack(spacing: GoldenLive.gap(6)) {
                     // Only a stop ranked along the route has miles AHEAD and a
                     // detour; the rest are a straight line from the vehicle.
                     let miles = max(ranked.aheadMeters, 0) / 1609.344
@@ -1235,11 +1393,6 @@ struct NavigationHUD: View {
                         Text(String("\(miles.fixed(0)) mi away"))
                     case .offRoute:
                         Text(String("\(miles.fixed(0)) mi away · not on your route"))
-                    }
-                    if let open = ranked.isOpenNow {
-                        Text(open ? "· Open" : "· Closed")
-                            .foregroundStyle(open ? Theme.riskGreen : Theme.riskRed)
-                            .fontWeight(.semibold)
                     }
                     if ranked.showers == .standard || ranked.showers == .likely {
                         Label(ranked.showers.rawValue, systemImage: "shower.fill")
@@ -1276,6 +1429,30 @@ struct NavigationHUD: View {
                 }
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+                // Open or closed and until when, then the number to call
+                // (owner, 2026-11-14), on a line of their own so the times fit.
+                PlaceFactsRow(
+                    status: ranked.openStatus
+                        ?? ranked.isOpenNow.map { OpenStatus(isOpen: $0, until: .unknown) },
+                    phone: ranked.phone, placeName: ranked.item.name ?? "this place",
+                    stacked: isCompact
+                )
+                .scaledFont(.caption)
+                // The parking company's own site, where a driver finds and
+                // pays for a lot (owner, 2026-11-14).
+                if model.poi.activeKind == .parking,
+                    let brand = ParkingBrands.brand(for: ranked.item.name ?? ""),
+                    let url = brand.url
+                {
+                    Link(destination: url) {
+                        Text("Pay or book at \(brand.name)")
+                            .foregroundStyle(.blue)
+                            .underline()
+                            .lineLimit(1)
+                    }
+                    .scaledFont(.caption)
+                    .accessibilityLabel("Open the \(brand.name) website")
+                }
                 if ranked.rating != nil || ranked.costTier != nil {
                     StarsAndBucks(
                         stars: ranked.rating, costTier: ranked.costTier,
@@ -1292,51 +1469,51 @@ struct NavigationHUD: View {
                         .foregroundStyle(price.posted ? Theme.cta : Color.secondary)
                 }
             }
-            // Only as much room as the longest row needs (the card sizes to
-            // that row), so the price sits close to the name.
-            Spacer(minLength: 8)
-            if !isCompact, let price = priceWords(ranked) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(price.figure)
-                        .scaledFont(
-                            size: price.big ? 19 : 10,
-                            weight: price.big ? .heavy : .semibold,
-                            design: price.big ? .rounded : .default
-                        )
-                        .monospacedDigit()
-                        .foregroundStyle(price.posted ? Theme.cta : Color.secondary)
-                    if let unit = price.unit {
-                        Text(unit)
-                            .scaledFont(size: 9, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.trailing, 2)
-            }
-            Button("Add stop") {
-                // A picked chain's logo stays cached (LogoCache's weekly check).
-                if !BrandMark.logoClientID.isEmpty,
-                    let domain = BrandMark.logoDomain(for: ranked.item.name ?? "")
-                {
-                    LogoCache.shared.notePicked(domain)
-                }
-                Task { await model.addStop(ranked.item) }
-            }
-            .scaledFont(size: 13, weight: .heavy)
-            .lineLimit(1)
-            .fixedSize()
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(Theme.cta)
-            .foregroundStyle(Theme.onCTA)
-            .clipShape(Capsule())
         }
-        .padding(8)
-        .background(Color.black.opacity(isSelected ? 0.08 : 0.02))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { model.poi.choose(ranked) }
+    }
+
+    /// The price column of a wide stop row.
+    @ViewBuilder
+    private func poiPriceColumn(_ ranked: POIService.RankedPOI) -> some View {
+        if let price = priceWords(ranked) {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(price.figure)
+                    .scaledFont(
+                        size: price.big ? 19 : 10,
+                        weight: price.big ? .heavy : .semibold,
+                        design: price.big ? .rounded : .default
+                    )
+                    .monospacedDigit()
+                    .foregroundStyle(price.posted ? Theme.cta : Color.secondary)
+                if let unit = price.unit {
+                    Text(unit)
+                        .scaledFont(size: 9, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .goldenPadding(.trailing, 2)
+        }
+    }
+
+    private func poiAddButton(_ ranked: POIService.RankedPOI) -> some View {
+        Button("Add stop") {
+            // A picked chain's logo stays cached (LogoCache's weekly check).
+            if !BrandMark.logoClientID.isEmpty,
+                let domain = BrandMark.logoDomain(for: ranked.item.name ?? "")
+            {
+                LogoCache.shared.notePicked(domain)
+            }
+            Task { await model.addStop(ranked.item) }
+        }
+        .scaledFont(size: 13, weight: .heavy)
+        .lineLimit(1)
+        .fixedSize()
+        .buttonStyle(.plain)
+        .goldenPadding(.horizontal, 12)
+        .goldenFrame(minHeight: 32)
+        .background(Theme.cta)
+        .foregroundStyle(Theme.onCTA)
+        .clipShape(Capsule())
     }
 
     /// A stop's price, in words. PRICE: the big slot shows LIVE station
@@ -1391,11 +1568,16 @@ struct NavigationHUD: View {
     private func brandTile(_ ranked: POIService.RankedPOI, local: LocalMarks.Mark) -> some View {
         let name = ranked.item.name ?? ""
         let mark = BrandMark.mark(for: name)
-        let initials = mark?.initials ?? local.initials
-        let background = mark?.background ?? local.background
-        let ink = mark?.ink ?? local.ink
+        // A parking company's letters and sign colours on a Parking row
+        // (owner, 2026-11-14).
+        let parking =
+            ranked.parkingFee != nil || model.poi.activeKind == .parking
+            ? ParkingBrands.brand(for: name) : nil
+        let initials = parking?.initials ?? mark?.initials ?? local.initials
+        let background = parking?.background ?? mark?.background ?? local.background
+        let ink = parking?.ink ?? mark?.ink ?? local.ink
         return ZStack {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: GoldenLive.gap(7), style: .continuous)
                 .fill(Color(red: background.r, green: background.g, blue: background.b))
             Text(initials)
                 .font(
@@ -1409,7 +1591,7 @@ struct NavigationHUD: View {
                 ChainLogo(domain: domain)
             }
         }
-        .frame(width: 32, height: 32)
+        .goldenFrame(width: 32, height: 32)
         .accessibilityHidden(true)
     }
 
@@ -1432,10 +1614,10 @@ struct NavigationHUD: View {
             ZStack {
                 if let image {
                     image.resizable().scaledToFit()
-                        .padding(3)
-                        .frame(width: 32, height: 32)
+                        .goldenPadding(3)
+                        .goldenFrame(width: 32, height: 32)
                         .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(7), style: .continuous))
                 }
             }
             .task(id: domain) {
@@ -1465,32 +1647,32 @@ struct NavigationHUD: View {
     /// At the stop, but the way on could not be planned. Plain words, and
     /// NOT the arrival banner: nothing has been arrived at.
     private func continuationBanner(_ text: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: GoldenLive.gap(12)) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .scaledFont(size: 26)
+                .scaledFont(size: 20)
             Text(text)
-                .scaledFont(size: 16, weight: .semibold)
+                .scaledFont(size: 15, weight: .semibold)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
             Spacer()
             Button("Done") { model.endNavigation() }
                 .buttonStyle(.borderedProminent)
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .goldenPadding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: GoldenLive.gap(14), style: .continuous))
     }
 
     /// Arrival confirmation — navigation doesn't just vanish.
     private func arrivedBanner(_ name: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: GoldenLive.gap(12)) {
             Image(systemName: "checkmark.circle.fill")
-                .scaledFont(size: 28)
+                .scaledFont(size: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Arrived")
-                    .scaledFont(size: 15, weight: .semibold)
+                    .scaledFont(size: 15, weight: .bold)
                     .opacity(0.85)
                 Text(name)
-                    .scaledFont(size: 19, weight: .bold)
+                    .scaledFont(size: 15, weight: .bold)
                     .lineLimit(1)
             }
             Spacer()
@@ -1501,8 +1683,8 @@ struct NavigationHUD: View {
                 }
                 .scaledFont(size: 15, weight: .heavy)
                 .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .frame(minHeight: Theme.tapMinimum)
+                .goldenPadding(.horizontal, 16)
+                .goldenFrame(minHeight: Theme.tapMinimum)
                 .background(Color.white)
                 .foregroundStyle(Theme.riskGreen)
                 .clipShape(Capsule())
@@ -1511,13 +1693,13 @@ struct NavigationHUD: View {
             Button("Done") { model.endNavigation() }
                 .scaledFont(size: 15, weight: .heavy)
                 .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .frame(minHeight: Theme.tapMinimum)
+                .goldenPadding(.horizontal, 16)
+                .goldenFrame(minHeight: Theme.tapMinimum)
                 .background(model.roundTripHome != nil ? Color.white.opacity(0.25) : Color.white)
                 .foregroundStyle(model.roundTripHome != nil ? Color.white : Theme.riskGreen)
                 .clipShape(Capsule())
         }
-        .padding(14)
+        .goldenPadding(14)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(Theme.riskGreen.opacity(0.95))
         .foregroundStyle(.white)
@@ -1553,7 +1735,7 @@ struct NavigationHUD: View {
     @State private var shareErrorText: String?
 
     private var shareBannerBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             Label(
                 "Long trip — share your route with someone?",
                 systemImage: "paperplane.fill"
@@ -1561,15 +1743,15 @@ struct NavigationHUD: View {
             .scaledFont(size: 15, weight: .bold)
             if let shareErrorText {
                 Text(shareErrorText)
-                    .scaledFont(.footnote, weight: .semibold)
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(.red)
             }
             Text("Send a text with where you're going, when you'll get there, and a map.")
-                .scaledFont(.footnote)
+                .scaledFont(size: 15)
             if showShareChooser {
                 shareChooserRows
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     Spacer()
                     Button("Not now") {
                         model.tripSharePrompt = false
@@ -1577,22 +1759,22 @@ struct NavigationHUD: View {
                     }
                     .scaledFont(size: 15, weight: .bold)
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: Theme.tapMinimum)  // HIG driving target
+                    .goldenPadding(.horizontal, 16)
+                    .goldenFrame(minHeight: Theme.tapMinimum)  // HIG driving target
                     .background(Color.white.opacity(0.25))
                     .clipShape(Capsule())
                     Button("Share") { startShare() }
                         .scaledFont(size: 15, weight: .heavy)
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: Theme.tapMinimum)
+                        .goldenPadding(.horizontal, 18)
+                        .goldenFrame(minHeight: Theme.tapMinimum)
                         .background(Color.white)
                         .foregroundStyle(Theme.onLight)
                         .clipShape(Capsule())
                 }
             }
         }
-        .padding(12)
+        .goldenPadding(12)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(Theme.cta.opacity(0.95))
         .foregroundStyle(Theme.onCTA)
@@ -1623,7 +1805,7 @@ struct NavigationHUD: View {
     /// Suggested people, best first: emergency contact, then the people
     /// actually texted before (frequency + recency, from on-device history).
     private var shareChooserRows: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: GoldenLive.gap(6)) {
             ForEach(
                 Array(model.tripShareCandidates().prefix(4).enumerated()),
                 id: \.offset
@@ -1631,33 +1813,33 @@ struct NavigationHUD: View {
                 Button {
                     sendShare(name: person.name, phone: person.phone)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: GoldenLive.gap(8)) {
                         Image(systemName: index == 0 ? "star.fill" : "person.fill")
-                            .scaledFont(size: 13)
+                            .scaledFont(size: 15)
                         Text(person.name)
-                            .scaledFont(size: 14, weight: .semibold)
+                            .scaledFont(size: 15, weight: .semibold)
                             .lineLimit(1)
                         Spacer()
                         Text("Text")
-                            .scaledFont(size: 13, weight: .heavy)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 30)
+                            .scaledFont(size: 15, weight: .heavy)
+                            .goldenPadding(.horizontal, 12)
+                            .goldenFrame(minHeight: 30)
                             .background(Color.white)
                             .foregroundStyle(Theme.onLight)
                             .clipShape(Capsule())
                     }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 10)
+                    .goldenFrame(minHeight: Theme.tapMinimum)
                     .background(Color.white.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
             #if os(iOS)
                 Button("Someone else") { showShareContactPicker = true }
-                    .scaledFont(size: 14, weight: .bold)
+                    .scaledFont(size: 15, weight: .bold)
                     .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .goldenFrame(maxWidth: .infinity, minHeight: 34)
                     .background(Color.white.opacity(0.25))
                     .clipShape(Capsule())
             #endif
@@ -1687,7 +1869,7 @@ struct NavigationHUD: View {
     // MARK: escalating-risk prompt — flashing, driver-approved reroute
 
     private func escalationBanner(_ escalation: AppModel.Escalation) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             Label {
                 Text(escalation.headline)
                     .scaledFont(size: 15, weight: .bold)
@@ -1696,15 +1878,15 @@ struct NavigationHUD: View {
                 Image(systemName: "exclamationmark.octagon.fill")
                     .scaledFont(size: 20)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 Text("Risk on this route has risen to \(FlowsCore.riskBand(score: escalation.newRisk).rawValue).")
-                    .scaledFont(.footnote)
+                    .scaledFont(size: 15)
                 Spacer()
                 Button("Continue") { model.dismissEscalation() }
                     .scaledFont(size: 15, weight: .bold)
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: Theme.tapMinimum)  // HIG driving target
+                    .goldenPadding(.horizontal, 16)
+                    .goldenFrame(minHeight: Theme.tapMinimum)  // HIG driving target
                     .background(Color.white.opacity(0.25))
                     .clipShape(Capsule())
                 Button("Reroute") {
@@ -1712,14 +1894,14 @@ struct NavigationHUD: View {
                 }
                 .scaledFont(size: 15, weight: .heavy)
                 .buttonStyle(.plain)
-                .padding(.horizontal, 18)
-                .frame(minHeight: Theme.tapMinimum)
+                .goldenPadding(.horizontal, 18)
+                .goldenFrame(minHeight: Theme.tapMinimum)
                 .background(Color.white)
                 .foregroundStyle(Theme.riskRed)
                 .clipShape(Capsule())
             }
         }
-        .padding(12)
+        .goldenPadding(12)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(
             (FlowsCore.riskBand(score: escalation.newRisk) == .red
@@ -1787,9 +1969,9 @@ struct NavigationHUD: View {
             String("+\(((model.stopDelayAheadSeconds / 60).rounded(.up)).fixed(0)) min stopped time in ETA"),
             systemImage: "clock.badge.exclamationmark"
         )
-        .scaledFont(.footnote, weight: .semibold)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .scaledFont(size: 15, weight: .semibold)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .background(Theme.cardBackground)
         .clipShape(Capsule())
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -1802,13 +1984,13 @@ struct NavigationHUD: View {
         return Button {
             Task { await model.requestTripNeed(event) }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 Image(systemName: event.need.symbol)
                 Text("\(event.need.label) in \(Int(max(event.mile - currentMile, 0).rounded())) mi")
             }
-            .scaledFont(.footnote, weight: .semibold)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .scaledFont(size: 15, weight: .semibold)
+            .goldenPadding(.horizontal, 12)
+            .goldenPadding(.vertical, 8)
             .background(Theme.cardBackground)
             .clipShape(Capsule())
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -1871,17 +2053,17 @@ struct NavigationHUD: View {
                         ShelterPolicy.countdownText(
                             session.until.timeIntervalSince(shelterTick))
                     )
-                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .goldenFont(size: 15, weight: .heavy, design: .rounded)
                     .monospacedDigit()
                     Text("shelter")
                         .scaledFont(size: 9, weight: .semibold)
                         .opacity(0.75)
                 }
                 .foregroundStyle(Theme.riskYellow)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .goldenPadding(.horizontal, 8)
+                .goldenPadding(.vertical, 4)
                 .background(Color.white.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous))
             }
             .buttonStyle(.plain)
             .help("Sheltering — tap to leave early or read the official alert")
@@ -1893,7 +2075,7 @@ struct NavigationHUD: View {
     @ViewBuilder
     private var shelterSheet: some View {
         if let session = model.shelterSession {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: GoldenLive.gap(10)) {
                 HStack {
                     Label(session.event, systemImage: "clock.badge.exclamationmark")
                         .scaledFont(size: 15, weight: .bold)
@@ -1910,9 +2092,9 @@ struct NavigationHUD: View {
                     .scaledFont(size: 13)
                     .foregroundStyle(.secondary)
                 Text("\(ShelterPolicy.countdownText(session.until.timeIntervalSince(shelterTick))) left")
-                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .goldenFont(size: 22, weight: .heavy, design: .rounded)
                     .monospacedDigit()
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     Button {
                         model.endShelter()
                         showShelterSheet = false
@@ -1920,7 +2102,7 @@ struct NavigationHUD: View {
                         Text("Stop timer and drive on")
                             .scaledFont(size: 14, weight: .heavy)
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: Theme.tapMinimum)
+                            .goldenFrame(minHeight: Theme.tapMinimum)
                             .background(Theme.cta)
                             .foregroundStyle(Theme.onCTA)
                             .clipShape(Capsule())
@@ -1931,7 +2113,7 @@ struct NavigationHUD: View {
                             Text("Official report")
                                 .scaledFont(size: 14, weight: .heavy)
                                 .frame(maxWidth: .infinity)
-                                .frame(minHeight: Theme.tapMinimum)
+                                .goldenFrame(minHeight: Theme.tapMinimum)
                                 .background(Theme.fill(0.08))
                                 .clipShape(Capsule())
                         }
@@ -1947,7 +2129,7 @@ struct NavigationHUD: View {
         distance: String, instruction: String,
         rerouting: Bool, live: Bool, lost: Bool = false
     ) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: GoldenLive.gap(14)) {
             // The lane box IS the arrow beside the directions (owner,
             // 2026-10-01): one arrow per lane, each the movement its lane
             // serves, the lanes to be in green — one green arrow when the
@@ -1957,11 +2139,11 @@ struct NavigationHUD: View {
             // lanes would be as wrong as its words.
             if lost {
                 Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 22, weight: .bold))
-                    .frame(minWidth: 40, minHeight: 40)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    .goldenFont(size: 22, weight: .bold)
+                    .goldenFrame(minWidth: 40, minHeight: 40)
+                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: GoldenLive.gap(8)))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: GoldenLive.gap(8))
                             .stroke(Color.white.opacity(0.25), lineWidth: 1)
                     )
                     .accessibilityHidden(true)
@@ -2007,7 +2189,7 @@ struct NavigationHUD: View {
             }
             bannerCompass
         }
-        .padding(14)
+        .goldenPadding(14)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(Theme.chrome.opacity(0.92))
         .foregroundStyle(.white)
@@ -2041,10 +2223,10 @@ struct NavigationHUD: View {
                 }
             }
         }
-        .padding(6)
-        .frame(minWidth: live ? 46 : 40, minHeight: live ? 46 : 40)
-        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.25), lineWidth: 1))
+        .goldenPadding(6)
+        .goldenFrame(minWidth: live ? 46 : 40, minHeight: live ? 46 : 40)
+        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: GoldenLive.gap(8)))
+        .overlay(RoundedRectangle(cornerRadius: GoldenLive.gap(8)).stroke(Color.white.opacity(0.25), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(laneWords(instruction: instruction) ?? instruction)
     }
@@ -2066,22 +2248,22 @@ struct NavigationHUD: View {
     private func exitSign(_ number: String) -> some View {
         VStack(spacing: 0) {
             Text("EXIT")
-                .font(.system(size: 9, weight: .heavy))
+                .goldenFont(size: 9, weight: .heavy)
             Text(number)
-                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .goldenFont(size: 26, weight: .heavy, design: .rounded)
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .goldenPadding(.horizontal, 8)
+        .goldenPadding(.vertical, 4)
         .foregroundStyle(.white)
         .background(
             Color(red: 0, green: 0.42, blue: 0.25),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            in: RoundedRectangle(cornerRadius: GoldenLive.gap(6), style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: GoldenLive.gap(6), style: .continuous)
                 .stroke(Color.white, lineWidth: 1.5)
         )
         .accessibilityElement(children: .ignore)
@@ -2145,10 +2327,10 @@ struct NavigationHUD: View {
 
     private var alertStrip: some View {
         Label(model.alerts.activeHeadlines[0], systemImage: "exclamationmark.triangle.fill")
-            .scaledFont(.footnote, weight: .semibold)
+            .scaledFont(size: 15, weight: .semibold)
             .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .goldenPadding(.horizontal, 12)
+            .goldenPadding(.vertical, 8)
             .background(Theme.riskYellow.opacity(0.92))
             .foregroundStyle(.black)
             .clipShape(Capsule())
@@ -2159,7 +2341,7 @@ struct NavigationHUD: View {
     /// Every button on the drive bar stands this tall — the controls in the
     /// first row and the stop buttons in the second alike (owner,
     /// 2026-10-01: the two rows' buttons were different sizes).
-    private let barButtonHeight: CGFloat = 46
+    private var barButtonHeight: CGFloat { golden.points(46) }
 
     private var bottomBar: some View {
         // The controls over the stop buttons, the two rows ONE width — the
@@ -2175,20 +2357,28 @@ struct NavigationHUD: View {
             // A phone held upright: two rows of controls, and the stop
             // buttons scroll sideways rather than push the controls into a
             // third row.
-            VStack(spacing: 8) {
+            VStack(spacing: GoldenLive.gap(8)) {
                 controlsTwoRows
                 ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: false)
+                    poiButtonRow(iconOnly: golden.small)
                 }
             }
-            VStack(spacing: 8) {
+            VStack(spacing: GoldenLive.gap(8)) {
                 controlsThreeRows
                 ScrollView(.horizontal, showsIndicators: false) {
-                    poiButtonRow(iconOnly: false)
+                    poiButtonRow(iconOnly: golden.small)
                 }
             }
         }
         .floatingCard()
+        // The card itself is the bar's drawn box; its row is the whole width.
+        .chromeRegion("window.bottomBar")
+        // The windows the bar opens are no wider than the bar itself.
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            registry.setBarWidth($0)
+        }
         // The bar hugs its content instead of stretching across the whole
         // window bottom; it stays centered and only goes edge-to-edge on
         // compact (phone-width) layouts.
@@ -2205,7 +2395,7 @@ struct NavigationHUD: View {
     )
         -> some View
     {
-        VStack(spacing: 8) {
+        VStack(spacing: GoldenLive.gap(8)) {
             controls()
             poiButtonRow(iconOnly: iconOnlyStops)
         }
@@ -2214,7 +2404,7 @@ struct NavigationHUD: View {
 
     /// Trip total, the controls, End — one row.
     private var controlsRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: GoldenLive.gap(10)) {
             tripStats
             Spacer(minLength: 12)
             recenterButton
@@ -2223,9 +2413,6 @@ struct NavigationHUD: View {
                 musicControls
             }
             towingButton
-            if MusicController.isAvailable {
-                musicTile
-            }
             Spacer(minLength: 12)
             endButton
         }
@@ -2233,23 +2420,20 @@ struct NavigationHUD: View {
 
     /// The same in two rows, for a window too narrow for one.
     private var controlsTwoRows: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(spacing: GoldenLive.gap(8)) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 tripStats
                 Spacer(minLength: 8)
                 recenterButton
                 endButton
             }
-            HStack(spacing: 10) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 radioButton
                 if MusicController.isAvailable {
                     musicControls
                 }
                 Spacer(minLength: 8)
                 towingButton
-                if MusicController.isAvailable {
-                    musicTile
-                }
             }
         }
     }
@@ -2258,26 +2442,23 @@ struct NavigationHUD: View {
     /// view and End (the largest text sizes): the total gets a row of its
     /// own, so End never runs off the bar.
     private var controlsThreeRows: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: GoldenLive.gap(8)) {
             HStack {
                 tripStats
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 recenterButton
                 Spacer()
                 endButton
             }
-            HStack(spacing: 10) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 radioButton
                 if MusicController.isAvailable {
                     musicControls
                 }
                 Spacer()
                 towingButton
-                if MusicController.isAvailable {
-                    musicTile
-                }
             }
         }
     }
@@ -2297,10 +2478,10 @@ struct NavigationHUD: View {
                     .foregroundStyle(.secondary)
                 Rectangle()
                     .fill(Color.secondary.opacity(0.45))
-                    .frame(height: 1)
-                HStack(spacing: 8) {
+                    .goldenFrame(height: 1)
+                HStack(spacing: GoldenLive.gap(8)) {
                     Text(etaText(remaining.seconds))
-                    Divider().frame(height: 16)
+                    Divider().goldenFrame(height: 16)
                     Text(distanceText(remaining.meters))
                 }
                 .scaledFont(size: 17, weight: .bold)
@@ -2318,10 +2499,12 @@ struct NavigationHUD: View {
             Button {
                 model.recenterRequested = true
             } label: {
-                VehicleZoomIcon(size: barButtonHeight * 0.5)
-                    .frame(width: barButtonHeight, height: barButtonHeight)
-                    .background(Theme.fill(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VehicleZoomIcon(
+                    size: barButtonHeight * 0.5, symbol: model.vehicleShape.symbol(.side)
+                )
+                .frame(width: barButtonHeight, height: barButtonHeight)
+                .background(Theme.fill(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
             }
             .buttonStyle(.plain)
             .help("Zoom back to the vehicle")
@@ -2332,14 +2515,17 @@ struct NavigationHUD: View {
     /// Towing: a truck pulling a box trailer, the kind you rent to move.
     private var towingButton: some View {
         Button {
+            if !model.showTowingCard { setAsideStopCard() }
             model.showTowingCard.toggle()
             if model.showTowingCard { openMenu = nil }  // one card at a time
         } label: {
+            // Lit while its card is open, like the radio, and while towing is on.
+            let lit = model.towingActive || model.showTowingCard
             TowingIcon(size: barButtonHeight * 0.36)
                 .frame(width: barButtonHeight, height: barButtonHeight)
-                .background(model.towingActive ? Color.brown : Theme.fill(0.06))
-                .foregroundStyle(model.towingActive ? .white : .primary)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(lit ? Color.brown : Theme.fill(0.06))
+                .foregroundStyle(lit ? .white : .primary)
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
         }
         .buttonStyle(.plain)
         .help("Towing: check your weights against your vehicle's limits")
@@ -2357,22 +2543,22 @@ struct NavigationHUD: View {
                 .frame(width: barButtonHeight, height: barButtonHeight)
                 .background(showRadio ? Color.brown : Theme.fill(0.06))
                 .foregroundStyle(showRadio ? .white : .primary)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(model.truckerUI ? "Trucker radio" : "Emergency radio")
+        .help(model.truckerUI ? "Trucker radio" : "Radio")
     }
 
     private var endButton: some View {
         Button("End") { model.endNavigation() }
             .buttonStyle(PillCTAStyle())
-            .frame(width: 74, height: barButtonHeight)
+            .frame(width: golden.points(74), height: barButtonHeight)
     }
 
     /// The stop buttons, every one as wide as the widest ("Parking" no
     /// longer wider than "Rest") and as tall as the controls above.
     private func poiButtonRow(iconOnly: Bool) -> some View {
-        EqualWidthHStack(spacing: 6) {
+        EqualWidthHStack(spacing: GoldenLive.gap(6)) {
             ForEach(
                 model.truckerUI
                     ? POIService.Kind.truckerKinds
@@ -2401,7 +2587,7 @@ struct NavigationHUD: View {
                         if iconOnly {
                             icon(for: kind)
                         } else {
-                            VStack(spacing: 3) {
+                            VStack(spacing: GoldenLive.gap(3)) {
                                 Text(kind.rawValue)
                                     .scaledFont(size: 10, weight: .bold)
                                     .lineLimit(1)
@@ -2413,8 +2599,8 @@ struct NavigationHUD: View {
                     // The icon-only variant loses its text — VoiceOver
                     // must not lose the button's name with it.
                     .accessibilityLabel("Find \(kind.rawValue)")
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
+                    .goldenPadding(.horizontal, 8)
+                    .goldenPadding(.vertical, 5)
                     .frame(maxWidth: .infinity, minHeight: barButtonHeight)
                     .background(selected ? Theme.cta : Theme.fill(0.06))
                     // The pressed-in chip is the CTA fill, so its contents
@@ -2422,7 +2608,7 @@ struct NavigationHUD: View {
                     // the fill. A fixed light gray here is white-on-white
                     // after dark and black-on-black before it.
                     .foregroundStyle(selected ? Theme.onCTA : Color.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -2434,21 +2620,21 @@ struct NavigationHUD: View {
     /// the same advice was spoken aloud — one tap adds the cheapest
     /// reachable stop to the route.
     private func lastChanceFuelBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: "fuelpump.exclamationmark.fill")
-                .scaledFont(size: 18, weight: .bold)
+                .scaledFont(size: 20, weight: .bold)
             Text(text)
-                .scaledFont(.footnote, weight: .bold)
+                .scaledFont(size: 15, weight: .bold)
                 .lineLimit(2)
             Spacer(minLength: 4)
             if model.fuelWarningStation != nil {
                 Button("Add stop") {
                     Task { await model.addRecommendedFuelStop() }
                 }
-                .scaledFont(.footnote, weight: .heavy)
+                .scaledFont(size: 15, weight: .heavy)
                 .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .frame(minHeight: Theme.tapMinimum)
+                .goldenPadding(.horizontal, 12)
+                .goldenFrame(minHeight: Theme.tapMinimum)
                 .background(Color.white)
                 .foregroundStyle(Theme.riskRed)
                 .clipShape(Capsule())
@@ -2461,8 +2647,8 @@ struct NavigationHUD: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(Theme.riskRed.opacity(fuelPulse ? 0.95 : 0.6))
         .foregroundStyle(.white)
@@ -2484,15 +2670,15 @@ struct NavigationHUD: View {
     /// the distance and gets out of the way, with no button to press,
     /// because the only useful response is to slow down.
     private func cameraChip(_ note: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: GoldenLive.gap(6)) {
             Image(systemName: "camera.fill")
-                .scaledFont(size: 13, weight: .bold)
+                .scaledFont(size: 15, weight: .bold)
             Text(note)
-                .scaledFont(.footnote, weight: .bold)
+                .scaledFont(size: 15, weight: .bold)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .background(Color.black.opacity(0.85))
         .foregroundStyle(Theme.onDark)
         .clipShape(Capsule())
@@ -2503,18 +2689,18 @@ struct NavigationHUD: View {
     }
 
     private func fuelRecommendationChip(_ note: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "fuelpump.exclamationmark.fill")
+        HStack(spacing: GoldenLive.gap(8)) {
+            Image(systemName: "fuelpump.exclamationmark.fill").scaledFont(size: 15, weight: .bold)
             Text(note)
-                .scaledFont(.footnote, weight: .bold)
+                .scaledFont(size: 15, weight: .bold)
             Button("Find fuel") {
                 model.collapsedPanels.remove("stops")
                 Task { await model.poi.request(.gas, aheadOf: model.effectivePosition) }
             }
-            .scaledFont(.footnote, weight: .heavy)
+            .scaledFont(size: 15, weight: .heavy)
             .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
+            .goldenPadding(.horizontal, 12)
+            .goldenFrame(minHeight: 32)
             .background(Color.white)
             .foregroundStyle(.orange)
             .clipShape(Capsule())
@@ -2526,8 +2712,8 @@ struct NavigationHUD: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .background(Color.orange.opacity(0.92))
         .foregroundStyle(.white)
         .clipShape(Capsule())
@@ -2594,6 +2780,7 @@ struct NavigationHUD: View {
     /// Play a station from the card. One chosen over the nearest transmitter
     /// is pinned, or auto-tune would move it back on the next fix.
     private func playStation(_ channel: TruckerRadio.Channel) {
+        radioHabits.used(.emergency)
         radioChannelID = channel.id
         model.radio.play(
             channel,
@@ -2609,10 +2796,13 @@ struct NavigationHUD: View {
     /// everyone else — same card. (The HUD's shared card region scrolls it
     /// when the window is short.)
     private var radioCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // Most used type first (owner, 2026-11-14), as it stood at opening.
+        let bands = RadioHabits.bandOrder(
+            uses: radioHabitsAtOpen.bandUses, last: radioHabitsAtOpen.bandLast)
+        return VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Label(
-                    model.truckerUI ? "Trucker radio" : "Emergency radio",
+                    model.truckerUI ? "Trucker radio" : "Radio",
                     systemImage: "radio.fill"
                 )
                 .scaledFont(size: 15, weight: .bold)
@@ -2628,27 +2818,55 @@ struct NavigationHUD: View {
                 .accessibilityLabel("Close the radio")
                 .help("Tuck the radio card away")
             }
-            amfmSection
-            // The card opens on the AM/FM section; the other four build one
-            // frame later, in a shell of their final height (W13).
-            DeferredContent(height: 320) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Divider()
-                    streamingSection
-                    Divider()
-                    scannerSection
-                    Divider()
-                    weatherRadioSection
-                    Divider()
-                    onDeviceSection
+            // ONE list for the whole card (owner, 2026-11-14): roll past the
+            // last row of one radio type and the next type comes up. The title
+            // stays put above it, and the list is as tall as the room between
+            // the directions window and the drive bar allows.
+            ScrollWhenTight(
+                maxHeight: cardRoom.map { max($0 - 96, 120) } ?? .infinity,
+                showsBar: true
+            ) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                    radioBandSection(bands[0])
+                    // The card opens on its first type; the other three build
+                    // one frame later, in a shell of their final height (W13).
+                    DeferredContent(height: 320) {
+                        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                            ForEach(bands.dropFirst()) { band in
+                                radioBandRule
+                                radioBandSection(band)
+                            }
+                        }
+                    }
                 }
+                // Clear of the scroll bar down the right edge.
+                .goldenPadding(.trailing, 4)
             }
         }
         .floatingCard()
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-        // Never taller than the menu window: the station list inside gives way
-        // before the window's own scroll could take the drag (V2).
-        .frame(maxHeight: cardRoom)
+        .onAppear { radioHabitsAtOpen = radioHabits.stored }
+    }
+
+    /// The line between two radio types: thicker than a row's (owner,
+    /// 2026-11-14).
+    private var radioBandRule: some View {
+        Rectangle()
+            .fill(Theme.fill(0.28))
+            .goldenFrame(height: 3)
+            .clipShape(Capsule())
+            .goldenPadding(.vertical, 2)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func radioBandSection(_ band: RadioHabits.Band) -> some View {
+        switch band {
+        case .amfm: amfmSection
+        case .streaming: streamingSection
+        case .scanner: scannerSection
+        case .emergency: emergencyRadioSection
+        }
     }
 
     /// A section's name, in the same weight everywhere on the card.
@@ -2667,7 +2885,7 @@ struct NavigationHUD: View {
         back: (() -> Void)? = nil,
         forward: (() -> Void)? = nil
     ) -> some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(alignment: .center, spacing: GoldenLive.gap(6)) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
                     .scaledFont(.caption2, weight: .semibold)
@@ -2686,7 +2904,7 @@ struct NavigationHUD: View {
         }
         // Clear of a list's scroll bar, which runs down the right edge
         // (owner, 2026-10-01: the play buttons sat under it).
-        .padding(.trailing, 12)
+        .goldenPadding(.trailing, 12)
     }
 
     /// A row's controls, the same in every section: a wide play button when
@@ -2698,14 +2916,14 @@ struct NavigationHUD: View {
         play: @escaping () -> Void, pause: @escaping () -> Void,
         back: (() -> Void)?, forward: (() -> Void)?
     ) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: GoldenLive.gap(6)) {
             if playing, let back {
                 transportButton("backward.fill", label: "Previous", action: back)
             }
             Button(action: playing ? pause : play) {
                 Image(systemName: playing ? "pause.fill" : symbol)
                     .scaledFont(size: 15, weight: .bold)
-                    .frame(width: 58, height: 34)
+                    .goldenFrame(width: 58, height: 34)
                     .background(playing ? Theme.cta : Color.brown)
                     .foregroundStyle(playing ? Theme.onCTA : Color.white)
                     .clipShape(Capsule())
@@ -2726,7 +2944,7 @@ struct NavigationHUD: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .scaledFont(size: 12, weight: .bold)
-                .frame(width: 34, height: 34)
+                .goldenFrame(width: 34, height: 34)
                 .background(Theme.fill(0.08))
                 .clipShape(Circle())
                 .contentShape(Circle())
@@ -2744,8 +2962,8 @@ struct NavigationHUD: View {
             Label(title, systemImage: symbol)
                 .scaledFont(size: 11, weight: .semibold)
                 .lineLimit(1)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
+                .goldenPadding(.horizontal, 9)
+                .goldenPadding(.vertical, 5)
                 .background(on ? Theme.cta : Theme.fill(0.06))
                 .foregroundStyle(on ? Theme.onCTA : Color.primary)
                 .clipShape(Capsule())
@@ -2762,25 +2980,36 @@ struct NavigationHUD: View {
         micLabel: String, onSubmit: @escaping () -> Void,
         onMic: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 6) {
+        // The blue mic leads, and the box has a bright outline (owner,
+        // 2026-11-14): white on the dark card, dark on the light one, where a
+        // white line would not show.
+        let outline =
+            colorScheme == .dark ? Color.white.opacity(0.92) : Color.primary.opacity(0.6)
+        return HStack(spacing: GoldenLive.gap(6)) {
+            Button(action: onMic) {
+                Image(systemName: listening ? "waveform" : "mic.fill")
+                    .scaledFont(size: 14, weight: .semibold)
+                    .goldenFrame(width: 22, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.blue)
+            .accessibilityLabel(listening ? "Listening" : micLabel)
             TextField(prompt, text: text)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .focused($radioSearchFocus, equals: focus)
                 .scaledFont(.caption)
                 .onSubmit(onSubmit)
+                .goldenPadding(.horizontal, 8)
+                .goldenPadding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: GoldenLive.gap(7)).fill(Theme.fill(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: GoldenLive.gap(7)).strokeBorder(outline, lineWidth: 1.5))
             if let nearMe {
                 Button("Near me", action: nearMe)
                     .buttonStyle(.plain)
                     .scaledFont(.caption, weight: .bold)
                     .foregroundStyle(.blue)
             }
-            Button(action: onMic) {
-                Image(systemName: listening ? "waveform" : "mic.fill")
-                    .scaledFont(size: 14, weight: .semibold)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.blue)
-            .accessibilityLabel(listening ? "Listening" : micLabel)
         }
     }
 
@@ -2788,7 +3017,7 @@ struct NavigationHUD: View {
     /// state the vehicle is in (or any word). Streams are https internet
     /// relays and play through the same player as the weather radio.
     private var amfmSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             radioSectionTitle("AM/FM stations")
                 .onAppear {
                     guard model.radioBrowser.stations.isEmpty else { return }
@@ -2805,12 +3034,21 @@ struct NavigationHUD: View {
             // loads the rest as the queue. The player arrows then walk that
             // list, wrapping from the last back to the first.
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(BroadcastRadio.Kind.allCases) { kind in
+                HStack(spacing: GoldenLive.gap(6)) {
+                    // A to Z, then the kind picked most on the left (owner,
+                    // 2026-11-14).
+                    ForEach(
+                        RadioHabits.chipOrder(
+                            BroadcastRadio.Kind.allCases, title: \.title,
+                            uses: { radioHabitsAtOpen.stationKinds[$0.rawValue] ?? 0 })
+                    ) { kind in
                         radioChip(
                             kind.title, symbol: kind.symbol, on: radioGenre == kind,
                             label: "Play \(kind.title) radio"
-                        ) { playGenre(kind) }
+                        ) {
+                            radioHabits.usedStationKind(kind.rawValue)
+                            playGenre(kind)
+                        }
                     }
                 }
             }
@@ -2846,24 +3084,11 @@ struct NavigationHUD: View {
             if let note = model.radioBrowser.status {
                 Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
             }
-            if !model.radioBrowser.stations.isEmpty {
-                // Bounded list: the card floats over the map with no outer
-                // scroll, so the stations scroll INSIDE their own strip.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.radioBrowser.stations.prefix(30)) { station in
-                            amfmStationRow(station)
-                        }
-                    }
-                }
-                .scrollBounceBehavior(.always)
-                .frame(maxHeight: isCompact ? 150 : 190)
-                Text(
-                    "Station list: radio-browser.info, a community "
-                        + "directory. Stations play as internet streams."
-                )
-                .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
+            // The stations are rows of the card's one list (owner,
+            // 2026-11-14): past the last of them the next radio type comes
+            // up, with no second list to get stuck in.
+            ForEach(model.radioBrowser.stations.prefix(30)) { station in
+                amfmStationRow(station)
             }
         }
     }
@@ -2883,6 +3108,7 @@ struct NavigationHUD: View {
         let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
         let target = streamingTarget
+        radioHabits.used(.streaming)
         // Picked without the play/pause chooseMusicProvider does — the ask
         // itself starts the music.
         if model.musicProvider != target { model.musicProvider = target }
@@ -2895,20 +3121,38 @@ struct NavigationHUD: View {
     /// Mac, or an iPhone with a Spotify token); no other service lets an app
     /// control it, so the rest are not listed as if they played here.
     private var streamingSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             radioSectionTitle("Streaming — \(streamingTarget.displayName)")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(MusicController.genreKinds) { kind in
+                HStack(spacing: GoldenLive.gap(6)) {
+                    // Always first (owner, 2026-11-14): opens the streaming
+                    // app; the playlist started there comes back as a button.
+                    radioChip(
+                        "Add", symbol: "plus", on: model.playlistAdd != nil,
+                        label: "Add a playlist from \(streamingTarget.displayName)"
+                    ) { model.beginPlaylistAdd(on: streamingTarget) }
+                    ForEach(streamChips) { chip in
                         radioChip(
-                            kind.title, symbol: kind.symbol, on: streamGenre == kind,
-                            label: "Play \(kind.title) on \(streamingTarget.displayName)"
+                            chip.title, symbol: chip.symbol,
+                            on: chip.kind.map { streamGenre == $0 } ?? (streamPlaylistID == chip.id),
+                            label: "Play \(chip.spoken)"
                         ) {
-                            streamGenre = kind
-                            playStreaming(kind.title)
+                            if let kind = chip.kind {
+                                streamGenre = kind
+                                streamPlaylistID = nil
+                                model.playStreamKind(kind, on: streamingTarget)
+                            } else if let list = chip.list {
+                                streamGenre = nil
+                                streamPlaylistID = chip.id
+                                model.playCustomPlaylist(list)
+                            }
                         }
                     }
                 }
+            }
+            if let note = model.playlistAddNote {
+                Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             radioSearchLine(
                 "Search a song, artist or album", text: $streamSearch,
@@ -2945,15 +3189,75 @@ struct NavigationHUD: View {
                     symbol: works ? "play.fill" : "arrow.up.forward.app",
                     play: {
                         if model.musicProvider == provider, works {
+                            radioHabits.used(.streaming)
                             MusicController.shared.playPause()
+                        } else if works {
+                            // The other service: it is started first, and
+                            // only once it is really playing do the marks and
+                            // the title move (owner, 2026-11-14). Until then
+                            // the one on the air keeps its playing mark.
+                            Task { await model.switchMusicProvider(to: provider) }
                         } else {
-                            model.chooseMusicProvider(provider)
+                            // It cannot play here: open its own app and
+                            // leave everything on the card as it is.
+                            provider.openApp()
                         }
                     },
                     pause: { MusicController.shared.playPause() },
                     back: { MusicController.shared.back() },
                     forward: { MusicController.shared.skip() })
             }
+            if let note = model.musicSwitchNote {
+                Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // Back from the streaming app after "+ Add": keep what plays there.
+        .onReceive(NotificationCenter.default.publisher(for: Self.appCameForward)) { _ in
+            Task { await model.finishPlaylistAdd() }
+        }
+    }
+
+    /// The system's word that FLOWS is in front again.
+    private static var appCameForward: Notification.Name {
+        #if os(macOS)
+            NSApplication.didBecomeActiveNotification
+        #else
+            UIApplication.didBecomeActiveNotification
+        #endif
+    }
+
+    /// One button in the streaming row: a kind of music, or one of the
+    /// driver's own playlists.
+    private struct StreamChip: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+        /// What a screen reader says after "Play".
+        let spoken: String
+        let kind: BroadcastRadio.Kind?
+        let list: RadioHabits.Playlist?
+    }
+
+    /// The streaming row after "+ Add": the same kinds as AM/FM and the
+    /// driver's own playlists (a CD, the first ten letters of the name), A to
+    /// Z, then the one picked most on the left (owner, 2026-11-14).
+    private var streamChips: [StreamChip] {
+        let service = streamingTarget.displayName
+        let kinds = BroadcastRadio.Kind.allCases.map {
+            StreamChip(
+                id: "kind." + $0.rawValue, title: $0.title, symbol: $0.symbol,
+                spoken: "\($0.title) on \(service)", kind: $0, list: nil)
+        }
+        let lists = radioHabits.stored.playlists.map {
+            StreamChip(
+                id: "list." + $0.id, title: $0.chipTitle, symbol: "opticaldisc.fill",
+                spoken: "your playlist \($0.name)", kind: nil, list: $0)
+        }
+        let atOpen = radioHabitsAtOpen
+        return RadioHabits.chipOrder(kinds + lists, title: \.title) { chip in
+            if let kind = chip.kind { return atOpen.streamKinds[kind.rawValue] ?? 0 }
+            return atOpen.playlists.first { $0.id == chip.list?.id }?.uses ?? 0
         }
     }
 
@@ -2969,7 +3273,19 @@ struct NavigationHUD: View {
     /// The city 911 lists the scanner card offers, nearest first, narrowed
     /// by the search.
     private var scannerFeeds: [OpenDispatch.Feed] {
-        let all = OpenDispatch.byDistance(from: model.effectivePosition)
+        // The Police, Fire and Medical buttons also narrow this list (owner,
+        // 2026-11-14: they looked as if they did nothing). A list is kept
+        // while a button for one of its call kinds is on.
+        let groups = model.scannerGroups
+        let all = OpenDispatch.byDistance(from: model.effectivePosition).filter { feed in
+            let what = feed.what.lowercased()
+            let police = what.contains("police")
+            let fire = what.contains("fire")
+            let medical = what.contains("medical")
+            guard police || fire || medical else { return true }
+            return (police && groups.contains(.police)) || (fire && groups.contains(.fire))
+                || (medical && groups.contains(.medical))
+        }
         let q = scannerSearch.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return all }
         return all.filter { $0.city.lowercased().contains(q) || $0.what.lowercased().contains(q) }
@@ -2984,6 +3300,7 @@ struct NavigationHUD: View {
 
     /// Read one city's list (and switch the calls on).
     private func watchScannerFeed(_ feed: OpenDispatch.Feed) {
+        radioHabits.used(.scanner)
         model.openDispatch.watchedFeedID = feed.id
         if !model.scanner.enabled { model.scanner.enabled = true }
     }
@@ -2995,9 +3312,9 @@ struct NavigationHUD: View {
     /// loud. Broadcastify's own player is offered below: its terms let no app
     /// play or transcribe its streams without a licence.
     private var scannerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             radioSectionTitle("Scanner — police, fire, EMS")
-            HStack(spacing: 6) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 ForEach(AppModel.ScannerGroup.allCases) { group in
                     let on = model.scannerGroups.contains(group)
                     radioChip(
@@ -3077,6 +3394,74 @@ struct NavigationHUD: View {
         }
     }
 
+    /// Emergency radio (owner, 2026-11-14): the weather radio, then a play
+    /// button for each weather relay near the driver by GPS, then the road
+    /// alert channels: a play button where one streams, and the dial
+    /// position to tune by hand on the car's own radio where none does.
+    private var emergencyRadioSection: some View {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+            weatherRadioSection
+            // The station that speaks for where the driver is (D7): NOAA's
+            // own transmitter by GPS, to tune by hand on a weather-band radio.
+            ForEach(weatherDialRows, id: \.transmitter.callSign) { near in
+                let miles = (near.meters / 1609.344).fixed(0)
+                let far = near.meters > WeatherTransmitters.usualReachMeters
+                tuneByHandRow(
+                    "Weather band \(near.transmitter.megahertz) MHz",
+                    detail: "\(near.transmitter.site), \(near.transmitter.state) "
+                        + "(\(near.transmitter.callSign)), \(miles) mi away"
+                        + (far ? ". May be too far to hear." : ""))
+            }
+            ForEach(nearbyRelays, id: \.channel.id) { near in
+                let playing =
+                    model.radio.playingChannelID == near.channel.id && !model.radio.isPaused
+                stationRow(
+                    near.channel.name,
+                    detail: "Weather radio, \((near.meters / 1609.344).fixed(0)) mi away",
+                    playing: playing,
+                    play: { playStation(near.channel) },
+                    pause: { model.radio.stop() })
+            }
+            onDeviceRows
+        }
+    }
+
+    /// NOAA's transmitters at the driver's position, with their dial numbers.
+    private var weatherDialRows: [(transmitter: WeatherTransmitters.Transmitter, meters: Double)] {
+        guard let pos = model.effectivePosition else { return [] }
+        return WeatherTransmitters.near(pos)
+    }
+
+    /// The weather relays nearest the driver, after the one the picker row
+    /// above already shows.
+    private var nearbyRelays: [(channel: TruckerRadio.Channel, meters: Double)] {
+        guard let pos = model.effectivePosition else { return [] }
+        return model.radio.nearestChannels(to: pos, count: 4)
+            .filter { $0.channel.id != radioChannelID }
+            .prefix(3).map { $0 }
+    }
+
+    /// A channel with no stream: what to tune on the car's own radio.
+    private func tuneByHandRow(_ name: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: GoldenLive.gap(6)) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                    .scaledFont(.caption2, weight: .semibold)
+                    .lineLimit(1)
+                Text(detail)
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 6)
+            Label("Car radio", systemImage: "dial.medium")
+                .scaledFont(.caption2, weight: .semibold)
+                .foregroundStyle(.secondary)
+        }
+        .goldenPadding(.trailing, 12)
+        .accessibilityElement(children: .combine)
+    }
+
     /// Whether the weather radio itself is on the air — not any station:
     /// with an AM/FM station playing, its button showed Stop too.
     private var weatherRadioPlaying: Bool {
@@ -3092,9 +3477,9 @@ struct NavigationHUD: View {
     /// transmitter closest to the GPS position and auto-switches as you
     /// drive (20% hysteresis). The picker stays for manual override.
     private var weatherRadioSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            radioSectionTitle("Emergency weather radio")
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+            radioSectionTitle("Emergency radio")
+            HStack(spacing: GoldenLive.gap(8)) {
                 // A Menu builds its 67 rows only when it is tapped (W13); the
                 // Picker built them all when the card opened.
                 Menu {
@@ -3110,7 +3495,7 @@ struct NavigationHUD: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: GoldenLive.gap(4)) {
                         Text(
                             model.radio.channels.first { $0.id == radioChannelID }?.name
                                 ?? "Pick a station"
@@ -3144,7 +3529,7 @@ struct NavigationHUD: View {
                     back: { stepWeatherRadio(by: -1) },
                     forward: { stepWeatherRadio(by: 1) })
             }
-            .padding(.trailing, 12)
+            .goldenPadding(.trailing, 12)
             .onAppear { preselectNearestStation() }
             .onChange(of: model.currentStateCode) { _, _ in preselectNearestStation() }
             // The two ways the right station changes mid-drive: the vehicle
@@ -3189,11 +3574,11 @@ struct NavigationHUD: View {
         }
     }
 
-    /// Last: what a car's own radio can tune — the channels with no internet
-    /// relay, and the cab channels that have one.
-    private var onDeviceSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            radioSectionTitle("On device radio")
+    /// The road alert channels, under the weather radio: the cab channels
+    /// that stream get a play button; the rest say what to tune by hand.
+    @ViewBuilder
+    private var onDeviceRows: some View {
+        Group {
             // Each cab channel gets its own row + play button. CB (27 MHz) and
             // Highway Advisory AM are LOCAL two-way/low-power broadcasts with
             // no licensed internet relays — those play buttons stay disabled
@@ -3211,7 +3596,10 @@ struct NavigationHUD: View {
                         channel, detail: what,
                         playing: model.radio.playingChannelID == stream.id
                             && !model.radio.isPaused,
-                        play: { model.radio.play(stream) },
+                        play: {
+                            radioHabits.used(.emergency)
+                            model.radio.play(stream)
+                        },
                         pause: { model.radio.stop() })
                 }
             }
@@ -3222,25 +3610,16 @@ struct NavigationHUD: View {
             let overAir = TruckerRadio.frequencyGuide.filter {
                 model.radio.cabStream(for: $0.0) == nil
             }
-            // One tight line per channel: what to tune and what it reports.
-            // Trucker mode lists every cab channel (CB needs a CB set);
-            // everyone else sees only what a normal car radio can tune —
-            // the band, the dial position, and what that station reports.
-            let tunable: [String] =
-                model.truckerUI
-                ? overAir.map { "\($0.0) — \(TruckerRadio.shortPurpose($0.0))" }
-                : overAir.compactMap { entry in
-                    TruckerRadio.carBandLabel(entry.0).map {
-                        "\($0) — \(TruckerRadio.shortPurpose(entry.0))"
-                    }
+            // One row per channel (owner, 2026-11-14): what to tune by hand
+            // and what it reports. Trucker mode lists every cab channel (CB
+            // needs a CB set); everyone else sees only what a normal car
+            // radio can tune.
+            ForEach(overAir, id: \.0) { channel, what in
+                if model.truckerUI {
+                    tuneByHandRow(channel, detail: what)
+                } else if let dial = TruckerRadio.carBandLabel(channel) {
+                    tuneByHandRow(dial, detail: what)
                 }
-            if !tunable.isEmpty {
-                Text(
-                    (model.truckerUI ? "Car radio only: " : "Car radio: ")
-                        + tunable.joined(separator: " · ")
-                )
-                .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
             }
         }
     }
@@ -3275,6 +3654,7 @@ struct NavigationHUD: View {
                 if current {
                     model.radio.pauseOrResume()  // back on the air
                 } else {
+                    radioHabits.used(.amfm)
                     // The visible list IS the queue — back and
                     // forward (and the mini player's skip) walk
                     // these stations.
@@ -3317,70 +3697,19 @@ struct NavigationHUD: View {
             ),
             systemImage: seg.gradePercent >= 0 ? "arrow.up.right" : "arrow.down.right"
         )
-        .scaledFont(.footnote, weight: .bold)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .scaledFont(size: 15, weight: .bold)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .background(Theme.riskYellow.opacity(0.92))
         .foregroundStyle(.black)
         .clipShape(Capsule())
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
     }
 
-    /// The music service's tile: album art or the service's monogram; it
-    /// opens the quick music menu (the Streaming button). It sits where the
-    /// radio button used to, and the radio button where it was (V1).
-    @ViewBuilder
-    private var musicTile: some View {
-        // Album art (real artwork on iOS; placeholder tile on macOS,
-        // track name in the tooltip). Tapping opens the quick music
-        // menu — its rows match what the picked service can actually
-        // do (in-place transport, or deep links into its own app). Not
-        // for the radio: everything radio lives in the radio card now,
-        // and its "FM" tile beside the arrows was a second door to it
-        // (owner, 2026-10-01).
-        if model.musicProvider != .radio {
-            Button {
-                showMusicMenu.toggle()
-            } label: {
-                Group {
-                    if model.musicControllable, let art = music.artwork {
-                        Image(decorative: art, scale: 1)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        // The active SERVICE, visibly: a brand-colored
-                        // monogram (logos need each service's asset license).
-                        Text(model.musicProvider.monogram)
-                            .scaledFont(size: 14, weight: .heavy)
-                            .foregroundStyle(.white)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                .background(
-                    model.musicControllable && music.artwork != nil
-                        ? Color.black.opacity(0.08)
-                        : model.musicProvider.badgeColor
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .buttonStyle(.plain)
-            .help(
-                music.trackName.isEmpty
-                    ? model.musicProvider.displayName : music.trackName
-            )
-            .accessibilityLabel("Music: \(model.musicProvider.displayName)")
-            // As tall as the bar's other buttons, and the same rounded square.
-            .padding(.horizontal, 6)
-            .frame(height: barButtonHeight)
-            .background(Theme.fill(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-    }
-
     /// Hands-free music: play/pause, skip, shuffle — mirrored as Siri App
     /// Intents ("skip track in FLOWS") so nothing needs a tap while driving.
     private var musicControls: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: GoldenLive.gap(4)) {
             // The token-aware gate, like the skip button below: a linked
             // Spotify on iPhone gets back and play/pause, not "Open Spotify".
             if model.musicControllable {
@@ -3394,7 +3723,7 @@ struct NavigationHUD: View {
                     }
                 } label: {
                     Image(systemName: "backward.fill")
-                        .frame(width: 30, height: Theme.tapMinimum)
+                        .goldenFrame(width: 30, height: Theme.tapMinimum)
                 }
                 .buttonStyle(.plain)
                 .help(model.musicProvider == .radio ? "Previous station" : "Previous track")
@@ -3409,7 +3738,7 @@ struct NavigationHUD: View {
                     model.playMusic()
                 } label: {
                     Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 30, height: Theme.tapMinimum)
+                        .goldenFrame(width: 30, height: Theme.tapMinimum)
                 }
                 .buttonStyle(.plain)
                 .help(music.isPlaying ? "Pause" : "Play")
@@ -3436,8 +3765,8 @@ struct NavigationHUD: View {
                     )
                     .scaledFont(.caption, weight: .semibold)
                     .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .frame(height: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 8)
+                    .goldenFrame(height: Theme.tapMinimum)
                 }
                 .buttonStyle(.plain)
                 .help(
@@ -3454,7 +3783,7 @@ struct NavigationHUD: View {
                     }
                 } label: {
                     Image(systemName: "forward.fill")
-                        .frame(width: 30, height: Theme.tapMinimum)
+                        .goldenFrame(width: 30, height: Theme.tapMinimum)
                 }
                 .buttonStyle(.plain)
                 .help(model.musicProvider == .radio ? "Next station" : "Next track")
@@ -3468,7 +3797,7 @@ struct NavigationHUD: View {
                         music.cyclePlayOrder()
                     } label: {
                         Image(systemName: music.playOrder.symbol)
-                            .frame(width: 30, height: Theme.tapMinimum)
+                            .goldenFrame(width: 30, height: Theme.tapMinimum)
                             .foregroundStyle(music.playOrder == .ordered ? Color.primary : Color.blue)
                     }
                     .buttonStyle(.plain)
@@ -3478,17 +3807,17 @@ struct NavigationHUD: View {
             }
         }
         .scaledFont(size: 14, weight: .semibold)
-        .padding(.horizontal, 6)
+        .goldenPadding(.horizontal, 6)
         // As tall as the bar's other buttons, and the same rounded square.
         .frame(height: barButtonHeight)
         .background(Theme.fill(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
     }
 
     /// Quick music actions — the same floating-card pattern as the fuel
-    /// and radio menus, opened from the album-art tile.
+    /// and radio menus, opened by the play button when Apple Music was refused.
     private var musicMenuCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Label("Music", systemImage: "music.note")
                     .scaledFont(size: 15, weight: .bold)
@@ -3506,7 +3835,7 @@ struct NavigationHUD: View {
                 if music.appleMusicRefused,
                     let settings = URL(string: UIApplication.openSettingsURLString)
                 {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                         Text("Apple Music is turned off for FLOWS, so play can't start it.")
                             .scaledFont(size: 13, weight: .semibold)
                             .fixedSize(horizontal: false, vertical: true)
@@ -3514,7 +3843,7 @@ struct NavigationHUD: View {
                             Text("Open Settings")
                                 .scaledFont(size: 14, weight: .heavy)
                                 .frame(maxWidth: .infinity)
-                                .frame(minHeight: Theme.tapMinimum)
+                                .goldenFrame(minHeight: Theme.tapMinimum)
                                 .background(Theme.cta)
                                 .foregroundStyle(Theme.onCTA)
                                 .clipShape(Capsule())
@@ -3535,10 +3864,10 @@ struct NavigationHUD: View {
                     showMusicMenu = false
                 }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: GoldenLive.gap(8)) {
                     Image(systemName: musicMicListening ? "waveform" : "mic.fill")
                         .scaledFont(size: 14, weight: .semibold)
-                        .frame(width: 22)
+                        .goldenFrame(width: 22)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(musicMicListening ? "Listening…" : "Say what to play")
                             .scaledFont(size: 13, weight: .semibold)
@@ -3548,11 +3877,11 @@ struct NavigationHUD: View {
                     }
                     Spacer()
                 }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 38)
+                .goldenPadding(.horizontal, 8)
+                .goldenFrame(minHeight: 38)
                 .frame(maxWidth: .infinity)
                 .background(Color.black.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(musicMicListening ? "Listening" : "Say what to play")
@@ -3614,9 +3943,9 @@ struct NavigationHUD: View {
             // MEANS for the picked service: radio tunes a station of that
             // kind, Apple Music plays it, a linked Spotify searches and
             // starts it, and a no-API service opens at its own search.
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
                 Text("Genres").scaledFont(.caption, weight: .bold).foregroundStyle(.secondary)
-                HStack(spacing: 6) {
+                HStack(spacing: GoldenLive.gap(6)) {
                     ForEach(MusicController.genreRows, id: \.self) { genre in
                         Button {
                             model.playMusicAsk(genre)
@@ -3624,8 +3953,8 @@ struct NavigationHUD: View {
                         } label: {
                             Text(genre)
                                 .scaledFont(size: 12, weight: .semibold)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 30)
+                                .goldenPadding(.horizontal, 10)
+                                .goldenFrame(minHeight: 30)
                                 .background(Theme.fill(0.05))
                                 .clipShape(Capsule())
                         }
@@ -3685,7 +4014,7 @@ struct NavigationHUD: View {
     /// is stored (changeable in ⚙ Settings) and play continues right away —
     /// Apple Music plays here; anything else opens its own app.
     private var musicProviderCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             HStack {
                 Text("What do you play music with?")
                     .scaledFont(size: 15, weight: .bold)
@@ -3697,7 +4026,7 @@ struct NavigationHUD: View {
                 }
                 .buttonStyle(.plain)
             }
-            BalancedRowsLayout(minItemWidth: 118, spacing: 6) {
+            BalancedRowsLayout(minItemWidth: 118, spacing: GoldenLive.gap(6)) {
                 ForEach(MusicProvider.allCases) { provider in
                     Button {
                         model.chooseMusicProvider(provider)
@@ -3705,7 +4034,7 @@ struct NavigationHUD: View {
                         Label(provider.displayName, systemImage: provider.symbol)
                             .scaledFont(size: 12, weight: .semibold)
                             .lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .goldenFrame(maxWidth: .infinity, minHeight: 34)
                             // Highlight what is ACTUALLY picked. This was
                             // hard-wired to Apple Music, so the card told a
                             // driver on AM/FM that Apple Music was their
@@ -3742,21 +4071,21 @@ struct NavigationHUD: View {
             action()
             showMusicMenu = false
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 Image(systemName: symbol)
                     .scaledFont(size: 14, weight: .semibold)
-                    .frame(width: 22)
+                    .goldenFrame(width: 22)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).scaledFont(size: 13, weight: .semibold)
                     Text(detail).scaledFont(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 38)
+            .goldenPadding(.horizontal, 8)
+            .goldenFrame(minHeight: 38)
             .frame(maxWidth: .infinity)
             .background(Theme.fill(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -3778,14 +4107,14 @@ private struct PoiRows<Row: View>: View {
     var body: some View {
         // Picked across the whole list so no two share both initials and
         // colour.
-        LazyVStack(spacing: 4) {
+        LazyVStack(spacing: GoldenLive.gap(4)) {
             if locals.count == results.count {
                 ForEach(Array(results.enumerated()), id: \.element.id) { i, ranked in
                     row(ranked, locals[i])
                 }
             }
         }
-        .frame(minHeight: locals.count == results.count ? 0 : 80)
+        .goldenFrame(minHeight: locals.count == results.count ? 0 : 80)
         .task(id: results.map(\.id)) {
             locals = LocalMarks.assign(results.map { $0.item.name ?? "" })
         }

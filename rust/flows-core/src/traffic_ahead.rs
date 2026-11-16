@@ -21,7 +21,14 @@ const MPS_PER_MPH: f64 = 0.44704;
 pub fn jam(expected_s: f64, typical_s: f64, route_m: f64, learned_delay_s: f64) -> Vec<f64> {
     let positive = |x: f64| x.is_finite() && x > 0.0;
     if !positive(typical_s) || !positive(expected_s) || !positive(route_m) {
-        return vec![f64::NAN, if learned_delay_s > 0.0 { learned_delay_s / 60.0 } else { f64::NAN }];
+        return vec![
+            f64::NAN,
+            if learned_delay_s > 0.0 {
+                learned_delay_s / 60.0
+            } else {
+                f64::NAN
+            },
+        ];
     }
     let free = route_m / typical_s;
     let mph = free / (expected_s / typical_s) / MPS_PER_MPH;
@@ -57,7 +64,14 @@ pub fn clear_minutes(delays: &[f64]) -> f64 {
 /// 0 stay, 1 offer the way around. A jam that clears before we reach it
 /// counts as nothing; the way around must be legal and faster by the policy's minimum saving.
 #[must_use]
-pub fn choose(through_s: f64, around_s: f64, around_legal: bool, clear_s: f64, to_jam_s: f64, min_save_s: f64) -> i64 {
+pub fn choose(
+    through_s: f64,
+    around_s: f64,
+    around_legal: bool,
+    clear_s: f64,
+    to_jam_s: f64,
+    min_save_s: f64,
+) -> i64 {
     if !around_legal || through_s.is_nan() || around_s.is_nan() {
         return 0;
     }

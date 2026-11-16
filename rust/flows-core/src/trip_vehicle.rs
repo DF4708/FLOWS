@@ -142,6 +142,153 @@ pub fn drive_grams_co2_per_mile(fuel: u8, miles_per_unit: f64) -> Option<f64> {
 }
 
 // =============================================================================
+// Route fuel estimate ("Efficient")
+// =============================================================================
+
+/// Free-flow speed (mph) on a road with highways: what the route cards'
+/// traffic comparison already assumes.
+pub const ROUTE_FREE_FLOW_HIGHWAY_MPH: f64 = 65.0;
+/// Free-flow speed (mph) on a road with no highway.
+pub const ROUTE_FREE_FLOW_STREET_MPH: f64 = 38.0;
+/// Share of the time lost to traffic that is spent standing still; the rest
+/// is slow driving, which the speed curve already prices.
+pub const ROUTE_STOPPED_SHARE_OF_DELAY: f64 = 0.5;
+/// Fuel burned standing still, units per hour, is this over the rated miles
+/// per unit (a 30 mpg car about 0.2 gal/h, a 15 mpg truck about 0.4).
+pub const ROUTE_IDLE_FUEL_FACTOR: f64 = 6.0;
+/// The same for an electric vehicle (about 1 kWh an hour at 3.5 mi/kWh).
+pub const ROUTE_IDLE_ELECTRIC_FACTOR: f64 = 3.5;
+/// Vehicle weight (lb) when the profile has none.
+pub const ROUTE_DEFAULT_WEIGHT_LBS: f64 = 4000.0;
+/// Fuel units to lift 1000 lb up 1000 ft: gas, diesel, electric (kWh).
+pub const ROUTE_LIFT_UNITS: [f64; 3] = [0.0375, 0.0283, 0.443];
+/// Share of a descent's energy that comes back: coasting for an engine,
+/// regeneration for an electric vehicle.
+pub const ROUTE_DESCENT_RECOVERY: [f64; 3] = [0.5, 0.5, 0.6];
+
+/// Everything the route fuel estimate reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RouteBurn {
+    /// Road length in miles.
+    pub miles: f64,
+    /// Traffic-aware travel time in seconds.
+    pub eta_seconds: f64,
+    /// The road uses highways.
+    pub has_highways: bool,
+    /// Fuel code ([`FUEL_GAS`], [`FUEL_DIESEL`], [`FUEL_ELECTRIC`]).
+    pub fuel: u8,
+    /// Rated combined miles per unit.
+    pub rated_miles_per_unit: f64,
+    /// City miles per unit, when known.
+    pub city_miles_per_unit: Option<f64>,
+    /// Highway miles per unit, when known.
+    pub highway_miles_per_unit: Option<f64>,
+    /// Total feet climbed along the road.
+    pub climb_feet: f64,
+    /// Total feet descended along the road.
+    pub descent_feet: f64,
+    /// Loaded weight in pounds, when known.
+    pub weight_lbs: Option<f64>,
+    /// Mean wind against the direction of travel in mph (a tailwind is
+    /// negative), when the forecast gave one.
+    pub headwind_mph: Option<f64>,
+}
+
+fn feet_or_zero(x: f64) -> f64 {
+    if x.is_finite() {
+        smax(x, 0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The fuel a route burns, in fuel units (gallons, or kWh for an electric
+/// vehicle). An estimate from four things one route differs from another in:
+///
+/// 1. Speed: the moving speed (time less the stops below) read off the
+///    vehicle's city and highway economy; with neither known, city is 85 %
+///    and highway 115 % of rated (110 % and 90 % for an electric vehicle).
+/// 2. Traffic: half of the time lost against free flow is spent standing,
+///    burning the idle rate.
+/// 3. Hills: the energy to lift the vehicle up every climb, less the share a
+///    descent gives back.
+/// 4. Wind: the share of the load that is air (half at 65 mph, by the square
+///    of speed, at most 60 %) scaled by the square of the air speed.
+///
+/// Never under half the speed term. `None` unless the miles are finite and
+/// not negative, the rated economy is finite and positive and the fuel code
+/// is known. Deterministic; panics: none.
+#[must_use]
+pub fn route_fuel_units(r: &RouteBurn) -> Option<f64> {
+    let rated = r.rated_miles_per_unit;
+    if !(r.miles.is_finite() && r.miles >= 0.0 && rated.is_finite() && rated > 0.0) {
+        return None;
+    }
+    let fuel = usize::from(r.fuel);
+    let lift = ROUTE_LIFT_UNITS.get(fuel)?;
+    let recovery = ROUTE_DESCENT_RECOVERY.get(fuel)?;
+    let electric = r.fuel == FUEL_ELECTRIC;
+
+    let free_flow = if r.has_highways {
+        ROUTE_FREE_FLOW_HIGHWAY_MPH
+    } else {
+        ROUTE_FREE_FLOW_STREET_MPH
+    };
+    let free_hours = r.miles / free_flow;
+    let eta_hours = if r.eta_seconds.is_finite() && r.eta_seconds > 0.0 {
+        r.eta_seconds / 3600.0
+    } else {
+        free_hours
+    };
+    let stopped_hours = smax(eta_hours - free_hours, 0.0) * ROUTE_STOPPED_SHARE_OF_DELAY;
+    let moving_hours = eta_hours - stopped_hours;
+    let moving_mph = if moving_hours > 0.0 {
+        r.miles / moving_hours
+    } else {
+        free_flow
+    };
+
+    let (city, highway) = match (r.city_miles_per_unit, r.highway_miles_per_unit) {
+        (Some(c), Some(h)) if c > 0.0 && h > 0.0 && c.is_finite() && h.is_finite() => (c, h),
+        _ if electric => (rated * 1.1, rated * 0.9),
+        _ => (rated * 0.85, rated * 1.15),
+    };
+    let economy = VehicleEconomy {
+        tank_capacity_units: 0.0,
+        rated_miles_per_unit: rated,
+        city_miles_per_unit: Some(city),
+        highway_miles_per_unit: Some(highway),
+    };
+    let speed_term = r.miles / economy.miles_per_unit_at_speed(moving_mph);
+
+    let wind = match r.headwind_mph {
+        Some(h) if h.is_finite() && moving_mph > 0.0 => {
+            let ratio = moving_mph / ROUTE_FREE_FLOW_HIGHWAY_MPH;
+            let air_share = smin(0.5 * ratio * ratio, 0.6);
+            let air = smax(moving_mph + h, 0.0) / moving_mph;
+            smin(smax(1.0 + air_share * (air * air - 1.0), 0.7), 1.6)
+        }
+        _ => 1.0,
+    };
+
+    let idle_factor = if electric {
+        ROUTE_IDLE_ELECTRIC_FACTOR
+    } else {
+        ROUTE_IDLE_FUEL_FACTOR
+    };
+    let idle = stopped_hours * idle_factor / rated;
+
+    let weight = match r.weight_lbs {
+        Some(w) if w.is_finite() && w > 0.0 => w,
+        _ => ROUTE_DEFAULT_WEIGHT_LBS,
+    };
+    let net_feet = feet_or_zero(r.climb_feet) - feet_or_zero(r.descent_feet) * recovery;
+    let hills = lift * (weight / 1000.0) * (net_feet / 1000.0);
+
+    Some(smax(speed_term * wind + idle + hills, speed_term * 0.5))
+}
+
+// =============================================================================
 // TripNeeds
 // =============================================================================
 
@@ -795,7 +942,160 @@ pub const VEHICLE_SPECS: &[VehicleSpecRow] = &[
     row("International", "LT (semi)", FUEL_DIESEL, 6.0, 7.4, 240.0, 13.5, Some(35000.0), Some(45000.0), Some(80000.0), Some(6.0), None),
     row("Box truck", "26 ft straight truck", FUEL_DIESEL, 8.0, 10.0, 60.0, 13.0, Some(25999.0), Some(8000.0), Some(33500.0), Some(8.0), None),
     row("Box truck", "16 ft box truck", FUEL_GAS, 9.0, 12.0, 33.0, 12.0, Some(14500.0), Some(6000.0), Some(20500.0), Some(8.0), None),
+    // Box trucks filed under their makers (owner, 2026-11-14). Each repeats a
+    // row above: the Ford is the E-450 cutaway with a rental box on it (11 ft
+    // tall, the 15 to 20 ft sizes in BOX_TRUCK_SIZES), the Isuzu is the 16 ft
+    // box truck. The picked box size then sets the height and empty weight.
+    row("Ford", "E-450 Econoline Box Truck", FUEL_GAS, 8.0, 11.0, 55.0, 11.0, Some(14500.0), Some(10000.0), Some(22000.0), Some(8.0), None),
+    row("Isuzu", "NPR-HD Box Truck", FUEL_GAS, 9.0, 12.0, 33.0, 12.0, Some(14500.0), Some(6000.0), Some(20500.0), Some(8.0), None),
 ];
+
+/// Empty weight for each row of [`VEHICLE_SPECS`], in the same order: pounds
+/// with nothing loaded, and whether the figure is published (`true`) or a
+/// labelled estimate (`false`). It is the left end of the vehicle weight
+/// sliders: a vehicle never weighs less than it does empty.
+///
+/// Published figures are the lightest trim's curb weight for model year 2023
+/// from the NHTSA vPIC vehicle specifications service (public domain), read
+/// 2026-11-15; the 26 ft truck is U-Haul's published empty weight for its
+/// 26 ft truck. Estimates: the 16 ft box truck sits between U-Haul's 15 ft
+/// (8,115 lb) and 17 ft (8,340 lb) trucks; the E-450 cutaway takes the 15 ft
+/// truck built on that class of chassis; motorhomes, the bus, the semi
+/// tractors and the generic rows are class-typical.
+#[rustfmt::skip]
+pub const VEHICLE_EMPTY_WEIGHTS: &[(f64, bool)] = &[
+    (2899.0, true), (3296.0, true), (3097.0, true), (2895.0, true), (3291.0, true),
+    (2725.0, true), (3435.0, true), (2632.0, true), (3034.0, true), (3369.0, true),
+    (4123.0, true), (4654.0, true), (3525.0, true), (4522.0, true), (4458.0, true),
+    (3283.0, true), (3274.0, true), (5355.0, true), (4237.0, true), (3920.0, true),
+    (3651.0, true), (4019.0, true), (5697.0, true), (4409.0, true), (5924.0, true),
+    (4511.0, true), (6001.0, true), (4295.0, true), (5093.0, true), (4409.0, true),
+    (4985.0, true), (5331.0, true), (4696.0, true), (4784.0, true), (4769.0, true),
+    (8115.0, false), (5556.0, true), (4522.0, true), (4548.0, true), (3627.0, true),
+    (3924.0, true), (4394.0, true), (6021.0, true), (3968.0, true), (4900.0, false),
+    (7147.0, true), (11500.0, false), (26000.0, false), (3300.0, false), (4100.0, false),
+    (4400.0, false), (4900.0, false), (27500.0, false), (26000.0, false), (18000.0, false),
+    (18000.0, false), (18000.0, false), (18000.0, false), (18000.0, false), (13140.0, true),
+    (8230.0, false), (8115.0, false), (8230.0, false),
+];
+
+// One empty weight per table row, each under that row's most loaded weight:
+// checked when the crate is built, so a new row cannot ship without one.
+const _: () = {
+    assert!(VEHICLE_EMPTY_WEIGHTS.len() == VEHICLE_SPECS.len());
+    let mut i = 0;
+    while i < VEHICLE_SPECS.len() {
+        if let Some(gvwr) = VEHICLE_SPECS[i].gvwr_lbs {
+            assert!(VEHICLE_EMPTY_WEIGHTS[i].0 > 0.0 && VEHICLE_EMPTY_WEIGHTS[i].0 < gvwr);
+        }
+        i += 1;
+    }
+};
+
+/// The empty weight for table row `index`: pounds and whether it is
+/// published. `None` past the table. Panics: none.
+#[must_use]
+pub fn vehicle_empty_weight(index: usize) -> Option<(f64, bool)> {
+    VEHICLE_EMPTY_WEIGHTS.get(index).copied()
+}
+
+/// An estimated empty weight from the maker's most loaded weight, for a
+/// vehicle with no table row: the share of that rating a vehicle of its
+/// class weighs empty (cars about 0.72, light trucks and vans 0.62, heavier
+/// chassis 0.55), rounded down to 100 lb. A rating that is not a positive
+/// finite number gives 2,000 lb, the old flat floor. Panics: none.
+#[must_use]
+pub fn estimated_empty_weight_lbs(gvwr_lbs: f64) -> f64 {
+    if !gvwr_lbs.is_finite() || gvwr_lbs <= 0.0 {
+        return 2000.0;
+    }
+    let share = if gvwr_lbs < 6500.0 {
+        0.72
+    } else if gvwr_lbs < 8600.0 {
+        0.62
+    } else {
+        0.55
+    };
+    ((gvwr_lbs * share) / 100.0).floor() * 100.0
+}
+
+/// The most one towing slider may read before a rating is passed, given the
+/// other slider: the smaller of its own rating and what the vehicle plus
+/// trailer rating leaves after `other_weight_lbs`, never below zero. `None`
+/// when neither rating is known (no line is drawn). Panics: none.
+#[must_use]
+pub fn towing_slider_most(
+    own_rating_lbs: Option<f64>,
+    combined_rating_lbs: Option<f64>,
+    other_weight_lbs: f64,
+) -> Option<f64> {
+    let other = if other_weight_lbs.is_finite() && other_weight_lbs > 0.0 {
+        other_weight_lbs
+    } else {
+        0.0
+    };
+    let own = own_rating_lbs.filter(|v| v.is_finite());
+    let left = combined_rating_lbs
+        .filter(|v| v.is_finite())
+        .map(|c| c - other);
+    let most = match (own, left) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
+    Some(most.max(0.0))
+}
+
+/// Rental box trucks by box length: `(box length ft, clearance height ft,
+/// empty weight lb, most loaded weight lb)`. The secondary-market baseline
+/// for a box truck with no maker data (owner, 2026-11-14). Sources, read
+/// 2026-11-15: U-Haul's truck pages for the weights and for the 15, 20 and
+/// 26 ft clearances; the 10 and 17 ft clearances from U-Pack's size table.
+pub const BOX_TRUCK_SIZES: &[(f64, f64, f64, f64)] = &[
+    (10.0, 9.0, 5790.0, 8600.0),
+    (15.0, 11.0, 8115.0, 14500.0),
+    (17.0, 11.0, 8340.0, 14500.0),
+    (20.0, 11.0, 8800.0, 14500.0),
+    (26.0, 12.0, 13140.0, 25999.0),
+];
+
+/// The box truck row a box of this length is checked as: the smallest size
+/// at least that long, so a size between two rental sizes takes the taller
+/// and heavier one; a box longer than the longest takes the longest. `None`
+/// for a length that is not a positive number. Panics: none.
+#[must_use]
+pub fn box_truck_size_for(length_ft: f64) -> Option<(f64, f64, f64, f64)> {
+    if !length_ft.is_finite() || length_ft <= 0.0 {
+        return None;
+    }
+    BOX_TRUCK_SIZES
+        .iter()
+        .copied()
+        .find(|row| row.0 >= length_ft - 0.01)
+        .or_else(|| BOX_TRUCK_SIZES.last().copied())
+}
+
+/// The box truck row for a box length, by exact length. Panics: none.
+#[must_use]
+pub fn box_truck_size(length_ft: f64) -> Option<(f64, f64, f64, f64)> {
+    BOX_TRUCK_SIZES
+        .iter()
+        .copied()
+        .find(|row| (row.0 - length_ft).abs() < 0.01)
+}
+
+/// The height the low-bridge check uses: the vehicle's own, or the trailer's
+/// when one is being towed and stands taller. A trailer height that is not
+/// set (zero, negative or not a number) counts as no taller. Panics: none.
+#[must_use]
+pub fn rig_height_feet(vehicle_height_ft: f64, trailer_height_ft: f64, towing: bool) -> f64 {
+    if towing && trailer_height_ft.is_finite() && trailer_height_ft > vehicle_height_ft {
+        trailer_height_ft
+    } else {
+        vehicle_height_ft
+    }
+}
 
 /// Swift `String ==` between arbitrary input and an ASCII table key. Swift
 /// compares canonical equivalents; the only scalars whose decomposition is
@@ -1413,6 +1713,109 @@ pub fn swift_words(lower: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn burn() -> RouteBurn {
+        RouteBurn {
+            miles: 130.0,
+            eta_seconds: 7200.0,
+            has_highways: true,
+            fuel: FUEL_GAS,
+            rated_miles_per_unit: 25.0,
+            city_miles_per_unit: Some(20.0),
+            highway_miles_per_unit: Some(30.0),
+            climb_feet: 0.0,
+            descent_feet: 0.0,
+            weight_lbs: None,
+            headwind_mph: None,
+        }
+    }
+
+    #[test]
+    fn route_fuel_counts_speed_traffic_hills_and_wind() {
+        // Flat, calm, at free flow: miles over the highway figure.
+        let flat = route_fuel_units(&burn()).unwrap_or(f64::NAN);
+        assert!((flat - 130.0 / 30.0).abs() < 1e-12);
+        // An hour lost to traffic: half of it standing at 6/25 a gallon an
+        // hour, the rest as slower driving.
+        let jam = route_fuel_units(&RouteBurn {
+            eta_seconds: 10_800.0,
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        let moving_mph = 130.0 / 2.5;
+        let mpu = 20.0 + 10.0 * (moving_mph - 30.0) / 25.0;
+        assert!((jam - (130.0 / mpu + 0.5 * 6.0 / 25.0)).abs() < 1e-12);
+        // 2000 ft up and 1000 ft down in a 4000 lb car.
+        let hills = route_fuel_units(&RouteBurn {
+            climb_feet: 2000.0,
+            descent_feet: 1000.0,
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        assert!((hills - (flat + 0.0375 * 4.0 * 1.5)).abs() < 1e-12);
+        // A heavier load pays more for the same hill; a descent alone never
+        // takes more than half the speed term.
+        let heavy = route_fuel_units(&RouteBurn {
+            climb_feet: 2000.0,
+            weight_lbs: Some(8000.0),
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        assert!((heavy - (flat + 0.0375 * 8.0 * 2.0)).abs() < 1e-12);
+        let down = route_fuel_units(&RouteBurn {
+            descent_feet: 1.0e6,
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        assert!((down - flat * 0.5).abs() < 1e-12);
+        // A 13 mph headwind at 65 mph: air is half the load, 1.2 squared.
+        let head = route_fuel_units(&RouteBurn {
+            headwind_mph: Some(13.0),
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        assert!((head - flat * (1.0 + 0.5 * (1.44 - 1.0))).abs() < 1e-12);
+        let tail = route_fuel_units(&RouteBurn {
+            headwind_mph: Some(-13.0),
+            ..burn()
+        })
+        .unwrap_or(f64::NAN);
+        assert!((tail - flat * (1.0 + 0.5 * (0.64 - 1.0))).abs() < 1e-12);
+        // An electric car with no city or highway figure does better in town.
+        let ev = RouteBurn {
+            fuel: FUEL_ELECTRIC,
+            rated_miles_per_unit: 3.5,
+            city_miles_per_unit: None,
+            highway_miles_per_unit: None,
+            ..burn()
+        };
+        let ev_flat = route_fuel_units(&ev).unwrap_or(f64::NAN);
+        assert!((ev_flat - 130.0 / (3.5 * 0.9)).abs() < 1e-12);
+        // Refused: unknown economy, unknown fuel, bad miles.
+        assert_eq!(
+            route_fuel_units(&RouteBurn {
+                rated_miles_per_unit: 0.0,
+                ..burn()
+            }),
+            None
+        );
+        assert_eq!(route_fuel_units(&RouteBurn { fuel: 3, ..burn() }), None);
+        assert_eq!(
+            route_fuel_units(&RouteBurn {
+                miles: f64::NAN,
+                ..burn()
+            }),
+            None
+        );
+        // No time known: free flow.
+        assert_eq!(
+            route_fuel_units(&RouteBurn {
+                eta_seconds: 0.0,
+                ..burn()
+            }),
+            Some(flat)
+        );
+    }
 
     #[test]
     fn fuel_cost_refuses_unknown_economy_but_keeps_a_nan_answer() {

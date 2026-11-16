@@ -41,7 +41,7 @@ struct PixelSceneView: View {
     /// The picture as an image: the words are laid out as bytes (blue, green,
     /// red, then the unused top byte), which is how a little-endian 32-bit
     /// picture with the alpha skipped reads them.
-    static func image(_ pixels: [UInt32]) -> CGImage? {
+    static func image(_ pixels: [UInt32], seeThrough: Bool = false) -> CGImage? {
         let wide = PixelScenes.width
         let tall = PixelScenes.height
         guard pixels.count == wide * tall else { return nil }
@@ -51,7 +51,7 @@ struct PixelSceneView: View {
             out[i * 4] = UInt8(truncatingIfNeeded: word)
             out[i * 4 + 1] = UInt8(truncatingIfNeeded: word >> 8)
             out[i * 4 + 2] = UInt8(truncatingIfNeeded: word >> 16)
-            out[i * 4 + 3] = 0xFF
+            out[i * 4 + 3] = seeThrough ? UInt8(truncatingIfNeeded: word >> 24) : 0xFF
         }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let size = CGSize(width: wide, height: tall)
