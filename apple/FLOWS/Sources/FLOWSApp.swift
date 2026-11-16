@@ -1037,7 +1037,7 @@ final class AppModel: ObservableObject {
             // counting them silenced the "which service?" question forever
             // after the first tunnel, and saving them made a handoff the
             // pick the next launch came back with. A pick of the driver's
-            // own (the Settings picker binds here directly) also ends any
+            // own (a play press on a Radio row) also ends any
             // pending switch-back.
             if !settingProviderProgrammatically {
                 UserDefaults.standard.set(musicProvider.rawValue, forKey: "flows.musicProvider")
@@ -1047,12 +1047,10 @@ final class AppModel: ObservableObject {
             MusicController.shared.provider = musicProvider
         }
     }
-    /// False until the driver picks a service (Settings picker, or the ask
-    /// that appears on the first play press).
+    /// False until the driver picks a service (a play press on a row of
+    /// the radio card).
     @Published var musicProviderChosen: Bool =
         UserDefaults.standard.string(forKey: "flows.musicProvider") != nil
-    /// First play press: the "what do you play music with?" card.
-    @Published var showMusicProviderPrompt = false
 
     /// OPTIONAL Spotify Web API token (Settings → Keys for extra info) —
     /// in-app play/pause/skip for Spotify on iOS. A bearer token is a
@@ -1609,7 +1607,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Play pressed: gate on the one-time provider ask, then play through
+    /// Play pressed: play through
     /// the chosen service (Apple Music in-app; other services open their app).
     func playMusic() {
         // The radio needs no ask. It is FLOWS's own player — no account, no
@@ -1620,7 +1618,7 @@ final class AppModel: ObservableObject {
         // question fires while nothing has been explicitly PICKED, and the
         // radio is a default rather than a pick. So a driver whose station
         // was already playing (the arrows start one) pressed pause and got
-        // a "what do you play music with?" card instead — every time.
+        // a question card instead — every time.
         if musicProvider == .radio {
             if radio.playingChannelID == nil, radio.lastPlayed == nil {
                 playLocalStationsRadio()  // nothing tuned yet
@@ -1629,15 +1627,15 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        // Every other service opens an app or needs an account, so the
-        // one-time ask still earns its place there.
+        // No service picked yet: Radio is where one is picked (owner,
+        // 2026-11-16: all music and radio go through Radio).
         guard musicProviderChosen else {
-            showMusicProviderPrompt = true
+            showRadioCardRequested = true
             return
         }
         if musicControllable {
             // Refused Apple Music: the system player ignores play, so say
-            // why instead of doing nothing (the music card shows the way in).
+            // why instead of doing nothing (the radio card shows the way in).
             if MusicController.shared.appleMusicRefused {
                 VoiceAnnouncer.shared.announce(
                     "FLOWS is not allowed to play Apple Music. You can turn it on in Settings.")
@@ -1649,21 +1647,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Set when something (the play button, the provider picker) wants the
-    /// EMERGENCY radio card open; the HUD consumes and clears it.
+    /// Set when something (the play button) wants the
+    /// radio card open; the HUD consumes and clears it.
     @Published var showRadioCardRequested = false
-
-    /// First-play choice: remember it, then do what play was about to do.
-    func chooseMusicProvider(_ provider: MusicProvider) {
-        cancelOfflineHandoff()  // their pick outranks a pending switch-back
-        musicProvider = provider
-        showMusicProviderPrompt = false
-        if musicControllable {
-            MusicController.shared.playPause()
-        } else {
-            provider.openApp()
-        }
-    }
 
     // MARK: the radio card's streaming rows (owner, 2026-11-14)
 
@@ -1690,7 +1676,6 @@ final class AppModel: ObservableObject {
         cancelOfflineHandoff()  // their pick outranks a pending switch-back
         MusicController.shared.pauseForRadio()  // the old service, still the picked one here
         musicProvider = provider
-        showMusicProviderPrompt = false
         MusicController.shared.stopRadioForMusic()
         MusicController.shared.refreshAfterSwitch()
         RadioHabits.shared.used(.streaming)
@@ -1869,7 +1854,6 @@ final class AppModel: ObservableObject {
     func dismissFloatingPanels() {
         showSettings = false
         showTowingCard = false
-        showMusicProviderPrompt = false
         poi.pendingFoodChoice = false
         poi.pendingFuelChoice = false
         poi.pendingStoreChoice = false

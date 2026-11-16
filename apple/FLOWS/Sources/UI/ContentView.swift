@@ -4565,16 +4565,6 @@ struct SettingsSheet: View {
     /// "Sticky" trip planning: Plan Trip comes back the way it was left.
     @AppStorage(PlannerStageModel.stickyKey) private var planTripSticky = false
 
-    /// Kept out of the long Settings body so the type checker reads it as
-    /// plain strings.
-    private static let musicHelp: String =
-        "The little player in the drive bar uses this app. AM/FM radio plays right "
-        + "here in FLOWS, no account needed. Apple Music plays here too, and so does "
-        + "Spotify: on a Mac right away, on iPhone once a Spotify token is added under "
-        + "\u{201C}Keys for extra info\u{201D}. No other music service lets outside apps "
-        + "control it, so the rest open in their own app. The same rule drives the "
-        + "Siri and CarPlay buttons."
-
     private var appearanceHelp: String {
         if model.appearanceOverride == nil {
             let sun: String =
@@ -4916,25 +4906,8 @@ struct SettingsSheet: View {
 
     private var settingsPart1: some View {
         Group {
-            Divider()
-            Text("Music")
-                .scaledFont(size: 14, weight: .bold)
-            SettingsMenuPicker(
-                name: "Music app", chosen: model.musicProvider.displayName,
-                symbol: model.musicProvider.symbol
-            ) {
-                Picker("Music app", selection: $model.musicProvider) {
-                    ForEach(MusicProvider.allCases) { provider in
-                        Label(provider.displayName, systemImage: provider.symbol)
-                            .tag(provider)
-                    }
-                }
-            }
-            .tint(Theme.riskGreen)
-            Text(Self.musicHelp)
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-
+            // No Music part here (owner, 2026-11-16): the service is picked in
+            // Radio, where all music and radio play.
             Divider()
             Text("Police and fire calls on the map")
                 .scaledFont(size: 14, weight: .bold)

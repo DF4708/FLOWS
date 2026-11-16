@@ -46,11 +46,13 @@ struct NavigationHUD: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var music = MusicController.shared
     /// Spotify Web API remote (token-gated) — observed here for the plain-
-    /// words status line in the music menu.
+    /// words status in the radio card.
     @StateObject private var spotify = SpotifyRemote.shared
     /// The one menu card open in the menu window (W14): opening another
     /// replaces it.
-    enum DrivingMenu: Equatable { case shelter, radio, music }
+    /// There is no music card (owner, 2026-11-16): all music and radio go
+    /// through Radio.
+    enum DrivingMenu: Equatable { case shelter, radio }
     @State private var openMenu: DrivingMenu?
     /// The stop list's rows, measured: taller than its room, the foot fades.
     @State private var poiListHeight: CGFloat = 0
@@ -61,10 +63,6 @@ struct NavigationHUD: View {
     private var showShelterSheet: Bool {
         get { openMenu == .shelter }
         nonmutating set { setMenu(.shelter, newValue) }
-    }
-    private var showMusicMenu: Bool {
-        get { openMenu == .music }
-        nonmutating set { setMenu(.music, newValue) }
     }
     private func setMenu(_ menu: DrivingMenu, _ on: Bool) {
         if on {
@@ -176,7 +174,7 @@ struct NavigationHUD: View {
                 }
             }
             WindowBox(slot: .bottomBar, measured: false, alignment: .bottom, tagsRegion: false) {
-                if !searchingInShortWindow, !typingInSettings {
+                if !searchingInShortWindow, !typingInSettings, !cardInShortWindow {
                     bottomBar
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -193,7 +191,7 @@ struct NavigationHUD: View {
                 }
             }
             // The detail cards (hazard, tourist stop, towing) have their own
-            // window; the radio, music, pickers and stop list share the one
+            // window; the radio, pickers and stop list share the one
             // menu window, the last one opened.
             WindowBox(slot: .infoCard) {
                 if let detailCards {
@@ -222,7 +220,7 @@ struct NavigationHUD: View {
             registry.sync(state: value.state, open: value.open, icons: value.icons)
         }
         // A new stop list or picker is the last thing opened: it replaces
-        // the radio or music card instead of stacking under it.
+        // the radio card instead of stacking under it.
         .onChange(of: modelCardOpen) { _, open in
             if open {
                 openMenu = nil
@@ -232,7 +230,6 @@ struct NavigationHUD: View {
         #if FLOWS_SWEEP
             .sweepActions([
                 "menu.radio": { showRadio = true },
-                "menu.music": { showMusicMenu = true },
                 "menu.shelter": { showShelterSheet = true },
                 "menu.close": { openMenu = nil },
             ])
@@ -337,6 +334,20 @@ struct NavigationHUD: View {
     /// room under the directions.
     private var typingInSettings: Bool {
         model.showSettings && golden.small && (registry.screenShrunk || isShort)
+    }
+
+    /// A phone on its side with the drive bar's window open (radio, towing, a
+    /// stop list): the bar steps aside so the window has the whole room
+    /// under the directions, and comes back when the window closes
+    /// (`WindowLayout.layoutDriving`).
+    private var cardInShortWindow: Bool {
+        // The layout decides: its window reaches into the bar's row only
+        // when the bar steps aside. Asking the frames, not the size class,
+        // keeps the view and the layout in step on every platform.
+        guard cardsShown, model.crash.state == .idle,
+            let card = registry.frame(for: .cards), let bar = registry.frame(for: .bottomBar)
+        else { return false }
+        return card.maxY > bar.minY + 0.5
     }
 
     /// The station search has the keyboard in a short window.
@@ -567,9 +578,9 @@ struct NavigationHUD: View {
     }
 
     /// A picker or list the app opened on its own (the stop list, a
-    /// category choice, the music service prompt).
+    /// category choice).
     private var modelCardOpen: Bool {
-        model.showMusicProviderPrompt || model.poi.pendingFoodChoice
+        model.poi.pendingFoodChoice
             || model.poi.pendingStoreChoice || model.poi.pendingFuelChoice
             || (!model.poi.results.isEmpty && !model.collapsedPanels.contains("stops"))
     }
@@ -595,12 +606,8 @@ struct NavigationHUD: View {
             shelterSheet
         case .radio:
             radioCard
-        case .music:
-            musicMenuCard
         case nil:
-            if model.showMusicProviderPrompt {
-                musicProviderCard
-            } else if model.poi.pendingFoodChoice {
+            if model.poi.pendingFoodChoice {
                 foodCategoryCard
             } else if model.poi.pendingStoreChoice {
                 storeCategoryCard
@@ -644,7 +651,12 @@ struct NavigationHUD: View {
     /// The height between the directions window and the drive bar, which
     /// is the most a menu card can take.
     private var cardRoom: CGFloat? {
-        guard let bottom = registry.frame(for: .bottomBar)?.minY else { return nil }
+        // With the bar aside the room runs to the window's own foot.
+        let foot =
+            cardInShortWindow
+            ? registry.frame(for: .cards).map { $0.maxY + golden.pad }
+            : registry.frame(for: .bottomBar)?.minY
+        guard let bottom = foot else { return nil }
         // With no directions up yet (the trip is still loading) the room
         // starts where they would stand. Without this the radio list had no
         // cap at all, and every row of every radio type was built at once.
@@ -652,6 +664,14 @@ struct NavigationHUD: View {
             registry.frame(for: .directions)?.maxY
             ?? registry.result.frames[.directions]?.minY ?? golden.pad
         return max(bottom - top - 2 * golden.pad, 0)
+    }
+
+    /// How tall the stop list may be: its golden share of the screen, or
+    /// on a phone on its side (the drive bar aside) the room the window has,
+    /// less the title, as the radio list does.
+    private var stopListMax: CGFloat {
+        guard cardInShortWindow, let room = cardRoom else { return golden.listMaxHeight }
+        return max(golden.listMaxHeight, room - 96)
     }
 
     /// A window with no room asks for it.
@@ -1307,8 +1327,8 @@ struct NavigationHUD: View {
                         of: { $0.size.height },
                         action: { if abs(poiListHeight - $0) > 0.5 { poiListHeight = $0 } })
                 }
-                .frame(maxHeight: golden.listMaxHeight)
-                .footFade(poiListHeight > golden.listMaxHeight + 0.5)
+                .frame(maxHeight: stopListMax)
+                .footFade(poiListHeight > stopListMax + 0.5)
                 .onChange(of: model.poi.selected?.id) { _, id in
                     guard let id else { return }
                     // To the top of the list: centred, a short list cut the
@@ -1425,7 +1445,7 @@ struct NavigationHUD: View {
                     if ranked.showers == .standard || ranked.showers == .likely {
                         HStack(spacing: GoldenLive.gap(6)) {
                             Label(ranked.showers.rawValue, systemImage: "shower.fill")
-                                .scaledFont(.caption2, weight: .semibold)
+                                .scaledFont(.caption, weight: .semibold)
                                 .foregroundStyle(.blue)
                             // Driver correction. The shower claim here is a brand
                             // assumption ("Love's has showers"), and a trucker who
@@ -1440,7 +1460,7 @@ struct NavigationHUD: View {
                                 model.poi.refreshShowerResolution()
                             } label: {
                                 Text(isCompact ? "no showers?" : "· no showers?")
-                                    .scaledFont(.caption2)
+                                    .scaledFont(.caption)
                                     .foregroundStyle(.secondary)
                                     .underline()
                             }
@@ -2945,7 +2965,7 @@ struct NavigationHUD: View {
 
     /// A section's name, in the same weight everywhere on the card.
     private func radioSectionTitle(_ title: String) -> some View {
-        Text(title).scaledFont(.caption, weight: .bold)
+        Text(title).scaledFont(size: 14, weight: .bold)
     }
 
     /// One row in the card's station format: a name, a line under it, and the
@@ -2962,11 +2982,11 @@ struct NavigationHUD: View {
         HStack(alignment: .center, spacing: GoldenLive.gap(6)) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
-                    .scaledFont(.caption2, weight: .semibold)
+                    .scaledFont(size: 14, weight: .semibold)
                     .lineLimit(1)
                 if let detail, !detail.isEmpty {
                     Text(detail)
-                        .scaledFont(.caption2)
+                        .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -3034,7 +3054,7 @@ struct NavigationHUD: View {
     ) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .scaledFont(size: 11, weight: .semibold)
+                .scaledFont(size: 12, weight: .semibold)
                 .lineLimit(1)
                 .goldenPadding(.horizontal, 9)
                 .goldenPadding(.vertical, 5)
@@ -3156,7 +3176,7 @@ struct NavigationHUD: View {
                     }
                 })
             if let note = model.radioBrowser.status {
-                Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
+                Text(note).scaledFont(.caption).foregroundStyle(.secondary)
             }
             // The stations are rows of the card's one list (owner,
             // 2026-11-14): past the last of them the next radio type comes
@@ -3183,7 +3203,7 @@ struct NavigationHUD: View {
         guard !term.isEmpty else { return }
         let target = streamingTarget
         radioHabits.used(.streaming)
-        // Picked without the play/pause chooseMusicProvider does — the ask
+        // Picked without a play/pause of its own — the ask
         // itself starts the music.
         if model.musicProvider != target { model.musicProvider = target }
         model.playMusicAsk(term)
@@ -3197,6 +3217,26 @@ struct NavigationHUD: View {
     private var streamingSection: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             radioSectionTitle("Streaming — \(streamingTarget.displayName)")
+            #if os(iOS)
+                // Apple Music was refused for FLOWS: play does nothing until it
+                // is turned on, so say that and give the one tap that fixes it.
+                if music.appleMusicRefused,
+                    let settings = URL(string: UIApplication.openSettingsURLString)
+                {
+                    Text("Apple Music is turned off for FLOWS, so play can't start it.")
+                        .scaledFont(.caption, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Link(destination: settings) {
+                        Text("Open Settings")
+                            .scaledFont(.caption, weight: .bold)
+                            .frame(maxWidth: .infinity)
+                            .goldenFrame(minHeight: Theme.tapMinimum)
+                            .background(Theme.cta)
+                            .foregroundStyle(Theme.onCTA)
+                            .clipShape(Capsule())
+                    }
+                }
+            #endif
             SideFadeRow {
                 HStack(spacing: GoldenLive.gap(6)) {
                     // Always first (owner, 2026-11-14): opens the streaming
@@ -3225,7 +3265,7 @@ struct NavigationHUD: View {
                 }
             }
             if let note = model.playlistAddNote {
-                Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
+                Text(note).scaledFont(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             radioSearchLine(
@@ -3282,7 +3322,7 @@ struct NavigationHUD: View {
                     forward: { MusicController.shared.skip() })
             }
             if let note = model.musicSwitchNote {
-                Text(note).scaledFont(.caption2).foregroundStyle(.secondary)
+                Text(note).scaledFont(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -3438,7 +3478,7 @@ struct NavigationHUD: View {
                     forward: { watchScannerFeed(feeds[(index + 1) % feeds.count]) })
             }
             if let status = model.openDispatch.status, model.scanner.enabled {
-                Text(status).scaledFont(.caption2).foregroundStyle(.secondary)
+                Text(status).scaledFont(.caption).foregroundStyle(.secondary)
             }
             stationRow(
                 "Live scanner audio near you",
@@ -3463,7 +3503,7 @@ struct NavigationHUD: View {
                 "Scanner listening rules differ by state — where it isn't "
                     + "allowed while driving, listen only when parked."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
         }
     }
@@ -3520,16 +3560,16 @@ struct NavigationHUD: View {
         HStack(alignment: .center, spacing: GoldenLive.gap(6)) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
-                    .scaledFont(.caption2, weight: .semibold)
+                    .scaledFont(size: 14, weight: .semibold)
                     .lineLimit(1)
                 Text(detail)
-                    .scaledFont(.caption2)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             Spacer(minLength: 6)
             Label("Car radio", systemImage: "dial.medium")
-                .scaledFont(.caption2, weight: .semibold)
+                .scaledFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
         }
         .goldenPadding(.trailing, 12)
@@ -3574,11 +3614,18 @@ struct NavigationHUD: View {
                             model.radio.channels.first { $0.id == radioChannelID }?.name
                                 ?? "Pick a station"
                         )
+                        // The size and weight of every row name on the card;
+                        // the menu's own style drew it far bigger, in blue.
+                        .scaledFont(size: 14, weight: .semibold)
                         .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .scaledFont(size: 10, weight: .bold)
                     }
+                    .foregroundStyle(.primary)
+                    .goldenFrame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Station")
                 // One line, and allowed to SHRINK rather than being forced
                 // to its intrinsic width: fixedSize in a narrow card pushed
@@ -3633,6 +3680,7 @@ struct NavigationHUD: View {
                                 + "its own area, not yours; your local "
                                 + "transmitter isn't relayed online.")
                 )
+                // A note, at the size of the card's other notes.
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -3817,9 +3865,9 @@ struct NavigationHUD: View {
                         ? "Previous station" : "Previous track")
                 // Shows PAUSE while playing (press to stop), PLAY while paused.
                 Button {
-                    // Refused Apple Music: open the music card, which says so
-                    // and has the button to Settings.
-                    if music.appleMusicRefused { showMusicMenu = true }
+                    // Refused Apple Music: open Radio, whose streaming part
+                    // says so and has the button to Settings.
+                    if music.appleMusicRefused { showRadio = true }
                     model.playMusic()
                 } label: {
                     Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
@@ -3897,282 +3945,6 @@ struct NavigationHUD: View {
         .frame(height: barButtonHeight)
         .background(Theme.fill(0.06))
         .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
-    }
-
-    /// Quick music actions — the same floating-card pattern as the fuel
-    /// and radio menus, opened by the play button when Apple Music was refused.
-    private var musicMenuCard: some View {
-        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-            HStack {
-                Label("Music", systemImage: "music.note")
-                    .scaledFont(size: 15, weight: .bold)
-                Spacer()
-                Button {
-                    showMusicMenu = false
-                } label: {
-                    CloseGlyph().foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-            #if os(iOS)
-                // Apple Music was refused for FLOWS: play does nothing until it
-                // is turned on, so say that and give the one tap that fixes it.
-                if music.appleMusicRefused,
-                    let settings = URL(string: UIApplication.openSettingsURLString)
-                {
-                    VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
-                        Text("Apple Music is turned off for FLOWS, so play can't start it.")
-                            .scaledFont(size: 13, weight: .semibold)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Link(destination: settings) {
-                            Text("Open Settings")
-                                .scaledFont(size: 14, weight: .heavy)
-                                .frame(maxWidth: .infinity)
-                                .goldenFrame(minHeight: Theme.tapMinimum)
-                                .background(Theme.cta)
-                                .foregroundStyle(Theme.onCTA)
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-            #endif
-            // FLOWS's own mic — no "Hey Siri" needed: say a genre, artist,
-            // or mood and it routes through the picked service (catalog
-            // play, Spotify remote, or the service's own search).
-            Button {
-                guard !musicMicListening else { return }
-                musicMicListening = true
-                VoiceReply.shared.listenForDictation { transcript in
-                    musicMicListening = false
-                    guard let transcript else { return }
-                    model.playMusicAsk(transcript)
-                    showMusicMenu = false
-                }
-            } label: {
-                HStack(spacing: GoldenLive.gap(8)) {
-                    Image(systemName: musicMicListening ? "waveform" : "mic.fill")
-                        .scaledFont(size: 14, weight: .semibold)
-                        .goldenFrame(width: 22)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(musicMicListening ? "Listening…" : "Say what to play")
-                            .scaledFont(size: 13, weight: .semibold)
-                        Text(sayWhatToPlayHint)
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .goldenPadding(.horizontal, 8)
-                .goldenFrame(minHeight: 38)
-                .frame(maxWidth: .infinity)
-                .background(Color.black.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(musicMicListening ? "Listening" : "Say what to play")
-            // Per-service rows — what THIS provider can actually do.
-            if model.musicProvider == .radio {
-                musicMenuRow(
-                    "Stations near you",
-                    symbol: "antenna.radiowaves.left.and.right",
-                    detail: "What's on the air around here"
-                ) {
-                    model.playMusic()
-                }
-                if !model.radio.queueLabel.isEmpty, model.radio.queue.count > 1 {
-                    Text(
-                        "\(model.radio.queueLabel.capitalized) — station "
-                            + "\(model.radio.queueIndex + 1) of \(model.radio.queue.count). "
-                            + "The ⏭ button, or \u{201C}Hey Siri, skip in FLOWS\u{201D}, plays another one."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                }
-            } else if !model.musicControllable {
-                // No control API exists for this service — one honest row
-                // into its own app (the genre chips below deep-link there).
-                musicMenuRow(
-                    "Open \(model.musicProvider.displayName)",
-                    symbol: "arrow.up.forward.app",
-                    detail: "Playback controls live there"
-                ) {
-                    model.musicProvider.openApp()
-                }
-            } else if model.musicProvider == .spotify {
-                // Spotify's remote has no library/genre queries — one
-                // honest resume row, plus its plain-words status line.
-                if let note = spotify.status {
-                    Text(note).scaledFont(.caption).foregroundStyle(.secondary)
-                }
-                musicMenuRow(
-                    "Keep playing", symbol: "clock.arrow.circlepath",
-                    detail: "Pick up where Spotify left off"
-                ) {
-                    music.resumeRecent()
-                }
-            } else {
-                musicMenuRow(
-                    "Recently played", symbol: "clock.arrow.circlepath",
-                    detail: "Keep playing your last songs"
-                ) {
-                    music.resumeRecent()
-                }
-                musicMenuRow(
-                    "My station", symbol: "dot.radiowaves.left.and.right",
-                    detail: "Your own song mix"
-                ) {
-                    music.playMyStation()
-                }
-            }
-            // Genres, for EVERY provider — one router decides what a genre
-            // MEANS for the picked service: radio tunes a station of that
-            // kind, Apple Music plays it, a linked Spotify searches and
-            // starts it, and a no-API service opens at its own search.
-            VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
-                Text("Genres").scaledFont(.caption, weight: .bold).foregroundStyle(.secondary)
-                HStack(spacing: GoldenLive.gap(6)) {
-                    ForEach(MusicController.genreRows, id: \.self) { genre in
-                        Button {
-                            model.playMusicAsk(genre)
-                            showMusicMenu = false
-                        } label: {
-                            Text(genre)
-                                .scaledFont(size: 12, weight: .semibold)
-                                .goldenPadding(.horizontal, 10)
-                                .goldenFrame(minHeight: 30)
-                                .background(Theme.fill(0.05))
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(
-                            "Play \(genre) on \(model.musicProvider.displayName)")
-                    }
-                }
-                Text(genreDestinationNote)
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if let tip = model.musicProvider.siriPlaybackTip {
-                Text("Voice tip: \"\(tip)\"")
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .floatingCard()
-        .frame(maxWidth: isCompact ? .infinity : golden.sideColumn)
-    }
-
-    /// What to say into the mic, for what the picked service can really do
-    /// with it: the radio finds stations by kind or by name (an artist means
-    /// nothing to a station list), Apple Music and a linked Spotify play a
-    /// song, artist or genre, and the rest open their own search.
-    private var sayWhatToPlayHint: String {
-        switch model.musicProvider {
-        case .radio:
-            return "A kind of music or a station's name — like \u{201C}country\u{201D}, "
-                + "\u{201C}news\u{201D} or \u{201C}WGN\u{201D}"
-        case .appleMusic:
-            return "A song, an artist or a kind of music — like \u{201C}Taylor Swift\u{201D} "
-                + "or \u{201C}jazz\u{201D}"
-        case .spotify where model.musicControllable:
-            return "A song, an artist or a kind of music — Spotify plays it"
-        default:
-            return "What to look for — \(model.musicProvider.displayName) opens to it"
-        }
-    }
-
-    /// Where a genre chip actually takes the driver, in plain words.
-    private var genreDestinationNote: String {
-        switch model.musicProvider {
-        case .radio:
-            return "A genre tunes a station of that kind — next moves to another."
-        case .appleMusic:
-            return "A genre plays from Apple Music."
-        case .spotify where model.musicControllable:
-            return "A genre searches Spotify and starts it."
-        default:
-            return "A genre opens \(model.musicProvider.displayName)'s own search."
-        }
-    }
-
-    /// First play press: ask which service the driver uses, once. The pick
-    /// is stored (changeable in ⚙ Settings) and play continues right away —
-    /// Apple Music plays here; anything else opens its own app.
-    private var musicProviderCard: some View {
-        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-            HStack {
-                Text("What do you play music with?")
-                    .scaledFont(size: 15, weight: .bold)
-                Spacer()
-                Button {
-                    model.showMusicProviderPrompt = false
-                } label: {
-                    CloseGlyph().foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-            BalancedRowsLayout(minItemWidth: 118, spacing: GoldenLive.gap(6)) {
-                ForEach(MusicProvider.allCases) { provider in
-                    Button {
-                        model.chooseMusicProvider(provider)
-                    } label: {
-                        Label(provider.displayName, systemImage: provider.symbol)
-                            .scaledFont(size: 12, weight: .semibold)
-                            .lineLimit(1)
-                            .goldenFrame(maxWidth: .infinity, minHeight: 34)
-                            // Highlight what is ACTUALLY picked. This was
-                            // hard-wired to Apple Music, so the card told a
-                            // driver on AM/FM that Apple Music was their
-                            // service.
-                            .background(
-                                provider == model.musicProvider
-                                    ? Theme.riskGreen.opacity(0.18)
-                                    : Theme.fill(0.05)
-                            )
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            Text(
-                "Apple Music plays right here in FLOWS. Spotify can too — "
-                    + "on iPhone add a Spotify token (⚙ Settings → Keys "
-                    + "for extra info). No other music service lets outside apps "
-                    + "control it, so the rest open in their own app. Change "
-                    + "your pick anytime under ⚙ Settings."
-            )
-            .scaledFont(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .floatingCard()
-        .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-    }
-
-    private func musicMenuRow(
-        _ title: String, symbol: String, detail: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            action()
-            showMusicMenu = false
-        } label: {
-            HStack(spacing: GoldenLive.gap(8)) {
-                Image(systemName: symbol)
-                    .scaledFont(size: 14, weight: .semibold)
-                    .goldenFrame(width: 22)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).scaledFont(size: 13, weight: .semibold)
-                    Text(detail).scaledFont(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .goldenPadding(.horizontal, 8)
-            .goldenFrame(minHeight: 38)
-            .frame(maxWidth: .infinity)
-            .background(Theme.fill(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: formatting

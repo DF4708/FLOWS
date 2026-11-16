@@ -795,10 +795,17 @@ enum WindowLayout {
             // the instruments it would lie over wait until it closes; the
             // directions are never covered.
             if phone {
-                let room = max(floor - underBand, 0)
+                // A phone on its side: between the directions and the drive
+                // bar only a strip was left (a radio list of one row). There
+                // the bar steps aside while its window is open, as it does
+                // for Settings, and comes back when the window closes. A
+                // crash check-in keeps the bar.
+                let sideways = bounds.width > bounds.height && !input.open.contains(.checkIn)
+                let cardFloor = sideways ? bounds.maxY : floor
+                let room = max(cardFloor - underBand, 0)
                 let h = min(height(.cards), room)
                 if h >= floorHeight(.cards, natural: height(.cards), unit: m.unit) - 0.5 {
-                    let rect = CGRect(x: bounds.minX, y: floor - h, width: bounds.width, height: h)
+                    let rect = CGRect(x: bounds.minX, y: cardFloor - h, width: bounds.width, height: h)
                     let near = rect.insetBy(dx: 0, dy: -m.g)
                     for slot in [WindowSlot.rest, .call] {
                         if let strip = result.frames[slot], strip.intersects(near) {

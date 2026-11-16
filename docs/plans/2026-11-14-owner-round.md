@@ -959,3 +959,31 @@ not yet looked at on an iPad.
   1024x768. Worst drive menu 290 ms (budget 500 ms). Format check clean,
   typecheck clean for macOS and iOS, FLOWSTests 1014 run, 0 failed, 1
   skipped.
+- **The Music window is gone (owner, 2026-11-16: all music and radio go
+  through Radio).** Removed: the drive-screen Music card, the "What do you
+  play music with?" card, and the Music part of Settings. The drive bar
+  keeps back, play and forward. Play with no service picked, or with Apple
+  Music turned off for FLOWS, now opens Radio; the turned-off note and its
+  Open Settings button sit in Radio under Streaming. Seen on the iPad
+  drive screen: Radio holds AM/FM, Streaming, Scanner and Emergency radio;
+  play on the bar starts and pauses with no other card coming up.
+  Open for the owner: services that only open their own app (Pandora and
+  the like) can no longer be picked on a screen, since Radio lists Apple
+  Music and Spotify only (owner rule 2026-10-01); the first-run
+  walkthrough still asks about music; the Spotify status line that sat in
+  the Music card is not shown anywhere now.
+- **Emergency radio picker at row size.** The station picker was drawn by
+  the system menu style, far bigger than the rows and in blue. It now has
+  the size, weight and colour of every row name, and the two notes under
+  it are at the size of the card's other notes. Its menu still opens.
+- **Second sweep (seed 4900, on 63f8539): all pass.** Driving 402x874
+  181 ms, driving 1024x768 211 ms, planning 0 ms both sizes. After the
+  Music removal: format clean, typecheck clean for macOS and iOS,
+  FLOWSTests 1014 run, 0 failed, 1 skipped.
+
+- **Radio rows at the stop-list sizes (2026-11-16).** The Radio window read a step smaller than the stop lists. Its part titles are now size 14 bold, row names size 14 semibold, details and notes caption size, chips size 12; the emergency station picker follows the row size (this replaces the earlier note that it follows the card notes). Seen on the iPad and on a sideways iPhone: no cut words.
+- **Sideways phone: the bar window takes the room (2026-11-16).** Between the directions and the drive bar a sideways phone left one row of Radio and one stop. Now the drive bar steps aside while its window (Radio, Towing, a stop list, a picker) is open, as it already did for Settings, and comes back when the window closes (`WindowLayout.layoutDriving`, `NavigationHUD.cardInShortWindow`, `stopListMax`). A crash check-in keeps the bar. Seen on the iPhone 17 sideways: Radio shows stations, Rest shows two and a half stops, the directions, Rest strip and gear stay clear, the bar returns with the lit button.
+- **Sweep list.** The sweep still timed a Music menu that no longer exists and failed on it (seed 5100, times 159 to 176 ms). The list now holds Radio and Shelter. Seed 5200 passed in driving and planning at all sizes.
+- **Shower words at the row size.** On a stop row the shower label and its "no showers?" link were a step smaller than the miles beside them; both are caption size now. Not yet seen live (needs Trucker mode and a stop with showers).
+
+- Sweep seed 5300 (driving, four sizes) failed at 874x402: the drive bar and its window overlapped. Cause: the view asked the size class whether the window is short (never true on the Mac) while the layout used the window shape. Fix: `cardInShortWindow` now reads the planned frames (the bar steps aside exactly when the layout puts its window into the bar row). Seed 5400 (driving, 402x874, 874x402, 1024x768) passes, worst open 306 ms; the one slow Radio open (590 ms) did not repeat. FLOWSTests 1014 run, 0 failed, 1 skipped; format clean. Seen again on the sideways iPhone 17: Radio and the Rest list.

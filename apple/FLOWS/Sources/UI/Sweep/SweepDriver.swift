@@ -428,7 +428,7 @@ import SwiftUI
                         model.mode = model.mode == .choosing ? .planning : .choosing
                     })
             } else {
-                for id in ["radio", "music", "shelter", "close"] {
+                for id in ["radio", "shelter", "close"] {
                     list.append(Step(name: "menu.\(id)") { SweepActions.shared.table["menu.\(id)"]?() })
                 }
                 // The call window, shown without dialing anything.
@@ -500,7 +500,7 @@ import SwiftUI
                 model.showSettings = false
             #endif
             await settle(18)
-            for id in ["radio", "music", "shelter"] {
+            for id in ["radio", "shelter"] {
                 guard SweepActions.shared.table["menu.\(id)"] != nil else {
                     failures += 1
                     report("VIOLATION menu \(id) did not register, so it was not timed")
