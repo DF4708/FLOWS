@@ -240,11 +240,12 @@ enum StopRanking {
     }
 
     /// A place's special worth: a fuel stop by its name, and a shower anyone
-    /// can use (a truck stop) ahead of a members-only gym.
+    /// can use (a truck stop) ahead of a members-only gym or a campground
+    /// whose showers are for its campers.
     private static func worth(_ place: AlongPlace, kind: PlaceKind) -> Double {
         switch kind {
         case .fuel: StopPicks.fuelWorth(place.name)
-        case .showers: place.icon == .gym ? 0 : 1
+        case .showers: place.icon == .gym || place.icon == .camp ? 0 : 1
         default: 0
         }
     }

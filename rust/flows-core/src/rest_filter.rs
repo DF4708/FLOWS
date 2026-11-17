@@ -23,11 +23,19 @@ pub const KIND_TRUCK_STOP: f64 = 6.0;
 pub const KIND_WEIGH: f64 = 7.0;
 /// A gym of a chain where showers are the standard: members only.
 pub const KIND_GYM: f64 = 8.0;
+/// A visitor, welcome or information center (owner, 2026-11-17: the Rest
+/// button's Visitor Centers list).
+pub const KIND_VISITOR: f64 = 9.0;
+/// A campground or RV park (the Rest button's Campgrounds list; on the
+/// Showers list, one whose sites list showers).
+pub const KIND_CAMP: f64 = 10.0;
 /// Note codes.
 pub const NOTE_NONE: f64 = 0.0;
 pub const NOTE_ASK_STORE: f64 = 1.0;
 pub const NOTE_CHECK_OPEN: f64 = 2.0;
 pub const NOTE_RESTROOMS_ONLY: f64 = 3.0;
+/// A campground's showers are for the people camping there.
+pub const NOTE_CAMPERS_ONLY: f64 = 4.0;
 
 fn tag<'a>(tags: &'a str, key: &str) -> Option<&'a str> {
     tags.split(';').find_map(|kv| {
@@ -149,6 +157,83 @@ fn is_shower_gym(name: &str, tags: &str) -> bool {
     crate::places_text::gym_has_showers(&text) == Some(true)
 }
 
+/// A campground or RV park, read from its tags (OpenStreetMap, the federal
+/// table, the phone's map category) or, failing those, from its name. A
+/// summer camp, a camp store and a camping-goods shop are not places to camp.
+/// Nor is an RV storage lot, dealer or repair shop, whatever category the map
+/// files it under (seen: a storage lot among the campgrounds, 2026-11-17).
+fn is_campground(name: &str, tags: &str) -> bool {
+    let w = words(name);
+    let joined = w.join(" ");
+    if w.iter().any(|x| {
+        matches!(
+            x.as_str(),
+            "storage"
+                | "sales"
+                | "dealer"
+                | "dealership"
+                | "repair"
+                | "parts"
+                | "rental"
+                | "rentals"
+        )
+    }) {
+        return false;
+    }
+    if matches!(tag(tags, "tourism"), Some("camp_site" | "caravan_site")) {
+        return true;
+    }
+    if joined.contains("summer camp")
+        || joined.contains("day camp")
+        || joined.contains("camping world")
+        || w.iter()
+            .any(|x| matches!(x.as_str(), "store" | "supply" | "supplies" | "outfitters"))
+    {
+        return false;
+    }
+    w.iter().any(|x| {
+        matches!(
+            x.as_str(),
+            "campground" | "campgrounds" | "campsite" | "campsites" | "camping" | "koa"
+        )
+    }) || joined.contains("rv park")
+        || joined.contains("rv resort")
+        || joined.contains("rv campground")
+}
+
+/// A visitor center, a welcome center or an information center: by its tags
+/// (the federal table, OpenStreetMap's tourist offices) or by its name. A
+/// fuel stop that calls itself a welcome center is not one.
+fn is_visitor_center(name: &str, tags: &str) -> bool {
+    if tag(tags, "amenity") == Some("fuel") {
+        return false;
+    }
+    if tag(tags, "tourism") == Some("information")
+        && matches!(
+            tag(tags, "information"),
+            Some("office" | "visitor_centre" | "visitor_center")
+        )
+    {
+        return true;
+    }
+    let joined = words(name).join(" ");
+    [
+        "visitor center",
+        "visitors center",
+        "visitor centre",
+        "visitor information",
+        "welcome center",
+        "information center",
+        "tourist information",
+        "travel information",
+        "interpretive center",
+        "visitors bureau",
+        "ranger station",
+    ]
+    .iter()
+    .any(|p| joined.contains(p))
+}
+
 /// A shower for a driver (D-N): a truck stop of a major brand, or an OSM
 /// shower that is not a pool, bath house or spa.
 fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
@@ -161,6 +246,13 @@ fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
     }
     if is_shower_gym(name, tags) {
         return [1.0, KIND_GYM, NOTE_NONE];
+    }
+    // A campground whose sites list showers (owner, 2026-11-17): a shower
+    // for the people camping there, before the pool-and-spa names are
+    // dropped ("Pool Creek Campground" is a campground).
+    if is_campground(name, tags) && access_ok(tags) {
+        let has = tag(tags, "shower") == Some("yes") || tag(tags, "amenity") == Some("shower");
+        return [if has { 1.0 } else { 0.0 }, KIND_CAMP, NOTE_CAMPERS_ONLY];
     }
     if is_bathing_place(name, tags) || !access_ok(tags) {
         return [0.0, KIND_SHOWER, NOTE_NONE];
@@ -194,6 +286,19 @@ pub fn classify(name: &str, tags: &str) -> [f64; 3] {
     match tag(tags, "want") {
         Some("shower") => return classify_shower(name, tags),
         Some("weigh") => return classify_weigh(tags),
+        Some("visitor") => {
+            let keep = is_visitor_center(name, tags) && access_ok(tags);
+            return [if keep { 1.0 } else { 0.0 }, KIND_VISITOR, NOTE_NONE];
+        }
+        Some("camp") => {
+            let keep = is_campground(name, tags) && access_ok(tags);
+            let note = if tag(tags, "shower") == Some("yes") {
+                NOTE_CAMPERS_ONLY
+            } else {
+                NOTE_NONE
+            };
+            return [if keep { 1.0 } else { 0.0 }, KIND_CAMP, note];
+        }
         Some("parking") if is_truck_stop(name, tags) => {
             return [1.0, KIND_TRUCK_STOP, chain_note(&lower)];
         }

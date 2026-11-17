@@ -26,6 +26,10 @@ struct MealListsView: View {
     @Environment(\.golden) private var golden
     /// Stars, review counts and cost for the top rows of each meal.
     @State private var facts: [String: StopRanking.Facts] = [:]
+    /// The words the rows on screen were found for.
+    @State private var shownSearch: String?
+    /// Each meal's row order, held while that meal's list is rolled.
+    @State private var held: [Meal: [String]] = [:]
 
     /// The food stop already on the trip inside this meal's stretch of road
     /// (owner, 2026-11-16): a meal that is picked shows no more choices.
@@ -95,7 +99,14 @@ struct MealListsView: View {
         .background(Theme.fill(0.05))
         .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
         .task(id: "\(route.id)|\(refresh)|\(search)|\(stretchKey)") {
-            list = nil
+            // The same search on a road whose meal stretches moved a little
+            // keeps its rows until the new ones are whole: blanking them put
+            // the list back at its top under the finger.
+            if shownSearch != search {
+                list = nil
+                held = [:]
+            }
+            let kept = list != nil
             if search.isEmpty {
                 list = await PlacesAlongRoute.list(
                     .food, route: route, refresh: refresh > 0, spread: false)
@@ -106,7 +117,8 @@ struct MealListsView: View {
                 let found = await PlacesAlongRoute.search(
                     search, route: route, stretches: openStretches,
                     early: { rows in
-                        guard !Task.isCancelled else { return }
+                        guard !kept, !Task.isCancelled else { return }
+                        shownSearch = search
                         list = .ready(rows)
                         updateStars()
                     })
@@ -114,6 +126,7 @@ struct MealListsView: View {
                 list = found
                 updateStars()
             }
+            shownSearch = search
             // Stars, reviews and cost for each meal's top rows, then one more sort.
             guard case .ready(let places)? = list else { return }
             let top = Self.meals.flatMap { ordered(places, meal: $0.meal).prefix(StopRanking.askedAbout) }
@@ -180,13 +193,16 @@ struct MealListsView: View {
         case nil:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity)
         case .ready(let places)?:
-            let rows = ordered(places, meal: meal)
+            let rows = HeldRows.apply(ordered(places, meal: meal), held: held[meal]) { $0.id }
             if rows.isEmpty {
                 Text("Nothing on the road at that time.")
                     .scaledFont(.caption2).foregroundStyle(.secondary)
             } else {
                 // The top rows show; the rest are a scroll away.
-                ScrollWhenTight(topRows: rowsPerMeal) {
+                ScrollWhenTight(
+                    topRows: rowsPerMeal,
+                    scrolled: { away in held[meal] = away ? rows.map(\.id) : nil }
+                ) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, place in
                             row(place).topRow(index)
@@ -229,7 +245,8 @@ struct MealListsView: View {
                 // (the meal rows had been left without them).
                 PlaceFactsLookup(
                     name: place.name, coordinate: place.coordinate, knownPhone: place.phone,
-                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT()
+                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT(),
+                    holdsLine: true
                 )
                 .scaledFont(.caption2)
             }

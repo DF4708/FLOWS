@@ -84,11 +84,17 @@ final class PlannerStageModel: ObservableObject {
     @Published var routeID: UUID?
     /// The Trip Options button that is lit.
     @Published var option: TripOption? {
-        didSet { if option != .food { foodSearch = "" } }
+        didSet {
+            if option != .food { foodSearch = "" }
+            if option != .rest { restPick = nil }
+        }
     }
     /// The food kind or name asked for under the Food button. It lives here,
     /// not in the view, so it outlasts the card tucking into its icon.
     @Published var foodSearch = ""
+    /// Visitor Centers or Campgrounds, when one is pressed under Rest stops
+    /// (owner, 2026-11-17); nil shows the rest stops themselves.
+    @Published var restPick: PlaceKind?
     /// The next tap on the map places a stop.
     @Published var addingStop = false
     @Published var stopNotice: String?
@@ -434,6 +440,10 @@ struct TripOptionsGrid: View {
                     // The field and cuisine buttons come first either way; the
                     // meal lists wait for a cuisine or a name.
                     FoodSearchBlock(route: route, mealTimed: model.mealTimingOn)
+                } else if kind == .rest {
+                    // Two buttons under Rest stops; the rest stops show until
+                    // one of them is pressed.
+                    RestSearchBlock(route: route)
                 } else {
                     // No vehicle, no fuel lines: say why instead of showing nothing.
                     if kind == .fuel, model.vehicle.profile == nil {

@@ -432,8 +432,15 @@ struct ScrollWhenTight<Content: View>: View {
     /// 2026-11-16: the top three, so the road stays in view). Rows say which
     /// they are with `.topRow(_:)`.
     var topRows: Int?
+    /// Told when the list is rolled off its top and when it is back there,
+    /// so a list can hold its rows still under the finger (the food list
+    /// sorted itself again while it was being rolled, and lost its place).
+    var scrolled: (@MainActor (Bool) -> Void)? = nil
     @ViewBuilder var content: Content
     @State private var rowEdges = TopRowEdges()
+    /// The room at rest, kept while the list is rolled: a top row that
+    /// grows a line off screen must not resize the list under the finger.
+    @State private var heldCap: CGFloat?
     /// The content's own height, measured inside the scroll view. Zero until
     /// the first measurement, so a new region opens instead of claiming the
     /// whole window for a moment.
@@ -464,13 +471,19 @@ struct ScrollWhenTight<Content: View>: View {
                     let next = growsOnly ? max(contentHeight, height) : height
                     if abs(next - contentHeight) > 0.5 { contentHeight = next }
                 }
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.frame(in: .scrollView).minY < -8
+                } action: { away in
+                    heldCap = away ? cap : nil
+                    scrolled?(away)
+                }
                 .coordinateSpace(name: TopRowEdges.space)
                 .environment(rowEdges)
                 .environment(\.topRowsWanted, topRows)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .footFade((fadesFoot || topRows != nil) && contentHeight > cap + 0.5)
-            .frame(maxHeight: min(contentHeight, cap))
+            .footFade((fadesFoot || topRows != nil) && contentHeight > (heldCap ?? cap) + 0.5)
+            .frame(maxHeight: min(contentHeight, heldCap ?? cap))
         }
     }
 }
@@ -1046,7 +1059,7 @@ struct GoldenHug: Layout {
 @MainActor
 @Observable
 final class TopRowEdges {
-    static let space = "topRows"
+    nonisolated static let space = "topRows"
     var bottoms: [Int: CGFloat] = [:]
 }
 

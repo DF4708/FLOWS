@@ -66,6 +66,21 @@ final class FoodSearchStars: ObservableObject {
     }
 }
 
+/// A list being rolled keeps its rows where they are (owner, 2026-11-17: the
+/// food list jumped and lost its place while more rows and their hours came
+/// in). The order held when the roll began stays; places found after that
+/// go under it, and the list sorts again once it is back at its top.
+enum HeldRows {
+    static func apply<Row>(_ rows: [Row], held: [String]?, id: (Row) -> String) -> [Row] {
+        guard let held else { return rows }
+        var byID: [String: Row] = [:]
+        for row in rows { byID[id(row)] = row }
+        let kept = held.compactMap { byID[$0] }
+        let known = Set(held)
+        return kept + rows.filter { !known.contains(id($0)) }
+    }
+}
+
 struct PlaceListView: View {
     @EnvironmentObject private var model: AppModel
     let kind: PlaceKind
@@ -102,6 +117,8 @@ struct PlaceListView: View {
     @State private var facts: [String: StopRanking.Facts] = [:]
     /// The first rows are asked about while the rest of the list still loads.
     @State private var earlyFacts: Task<Void, Never>?
+    /// The row order held while the list is rolled off its top.
+    @State private var heldOrder: [String]?
 
     /// Stars, reviews, hours and cost for the top rows, then one more sort;
     /// not under a row the driver has already pressed. A closed place drops
@@ -175,6 +192,10 @@ struct PlaceListView: View {
     /// The rows in the order to show them: fuel by its stretch and bands,
     /// food and hotels best first, the rest in road order.
     private func ordered(_ places: [AlongPlace]) -> [Shown] {
+        HeldRows.apply(ranked(places), held: heldOrder) { $0.id }
+    }
+
+    private func ranked(_ places: [AlongPlace]) -> [Shown] {
         let base = shown(places)
         // A typed search keeps the order the search gave; a food search (a
         // cuisine press) is still put best first.
@@ -208,7 +229,10 @@ struct PlaceListView: View {
             // The same list on a road that changed (a stop was added or
             // taken off) keeps its rows until the new ones come.
             let asked = "\(kind)/\(search)"
-            if shownFor != asked { list = nil }
+            if shownFor != asked {
+                list = nil
+                heldOrder = nil
+            }
             // The marks of the list shown before (hotels under Showers) go
             // at once; this list puts its own up when its rows come.
             FoodSearchStars.shared.clearOthers(than: kind)
@@ -295,7 +319,10 @@ struct PlaceListView: View {
             // stays in view on a small screen (owner 2026-11-16).
             let rows = ordered(places)
             ScrollViewReader { scroller in
-                ScrollWhenTight(topRows: StopPicks.rowsInView(screen: golden.size)) {
+                ScrollWhenTight(
+                    topRows: StopPicks.rowsInView(screen: golden.size),
+                    scrolled: { away in heldOrder = away ? rows.map(\.id) : nil }
+                ) {
                     LazyVStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, shown in
                             row(shown.place, band: shown.band).id(shown.id).topRow(index)
@@ -372,6 +399,9 @@ struct PlaceListView: View {
                 PlaceFactsLookup(
                     name: place.name, coordinate: place.coordinate, knownPhone: place.phone,
                     secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT(),
+                    // Food rows keep room for the open line, so a row does
+                    // not grow under the finger when its hours come.
+                    holdsLine: kind == .food,
                     learned: { open in rowLearned(open: open, id: place.id) }
                 )
                 .scaledFont(.caption2)
@@ -437,6 +467,8 @@ struct PlaceListView: View {
         case .hotels: "Hotels along this route"
         case .rest: "Rest stops along this route"
         case .truckParking: "Truck parking along this route"
+        case .visitorCenters: "Visitor centers along this route"
+        case .campgrounds: "Campgrounds along this route"
         }
     }
 
@@ -450,6 +482,8 @@ struct PlaceListView: View {
         case .hotels: "bed.double.fill"
         case .rest: "toilet.fill"
         case .truckParking: "parkingsign"
+        case .visitorCenters: "info.circle.fill"
+        case .campgrounds: "tent.fill"
         }
     }
 
@@ -489,6 +523,8 @@ struct PlaceListView: View {
         case .shower: "shower.fill"
         case .sight: "star.fill"
         case .gym: "dumbbell.fill"
+        case .visitor: "info.circle.fill"
+        case .camp: "tent.fill"
         }
     }
 }
@@ -516,6 +552,8 @@ extension PlaceListView {
         case .hotels: "Hotel"
         case .rest: "Rest stop"
         case .truckParking: "Truck parking"
+        case .visitorCenters: "Visitor center"
+        case .campgrounds: "Campground"
         }
     }
 }

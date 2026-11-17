@@ -3834,3 +3834,105 @@ fn seeded_stop_worth_and_the_usual_cost() {
     // A gym is only on the shower list.
     assert_eq!(classify("Planet Fitness", "leisure=fitness_centre")[0], 0.0);
 }
+
+/// The Rest button's two lists (owner, 2026-11-17): Visitor Centers and
+/// Campgrounds, and the campgrounds with showers on the Showers list.
+#[test]
+fn seeded_visitor_centers_and_campgrounds() {
+    use flows_core::rest_filter::{
+        classify, KIND_CAMP, KIND_SHOWER, KIND_VISITOR, NOTE_CAMPERS_ONLY,
+    };
+    let places = ["Badlands", "Lolo Pass", "Dane County", "Pool Creek", "I-90"];
+    let centers = [
+        "Visitor Center",
+        "Visitors Center",
+        "Welcome Center",
+        "Information Center",
+        "Tourist Information",
+        "Interpretive Center",
+        "Ranger Station",
+    ];
+    let camps = ["Campground", "RV Park", "RV Resort", "KOA", "Camping"];
+    let others = [
+        "Cafe",
+        "Museum Store",
+        "Rest Area",
+        "Motel",
+        "Summer Camp",
+        "Camp Store",
+    ];
+    let mut seed = Seed(0x0E57_2026_1117_0001);
+    for _ in 0..3_000 {
+        let place = places[seed.pick(places.len())];
+        let center = format!("{place} {}", centers[seed.pick(centers.len())]);
+        let camp = format!("{place} {}", camps[seed.pick(camps.len())]);
+        let other = format!("{place} {}", others[seed.pick(others.len())]);
+        // Each list takes its own kind by name and no other.
+        assert_eq!(
+            classify(&center, "want=visitor"),
+            [1.0, KIND_VISITOR, 0.0],
+            "{center}"
+        );
+        assert_eq!(
+            classify(&camp, "want=camp"),
+            [1.0, KIND_CAMP, 0.0],
+            "{camp}"
+        );
+        assert_eq!(classify(&camp, "want=visitor")[0], 0.0, "{camp}");
+        assert_eq!(classify(&center, "want=camp")[0], 0.0, "{center}");
+        for want in ["want=visitor", "want=camp"] {
+            assert_eq!(classify(&other, want)[0], 0.0, "{other} {want}");
+        }
+        // A place that keeps people out is on neither list.
+        let closed = ["private", "no", "customers"][seed.pick(3)];
+        assert_eq!(
+            classify(&center, &format!("want=visitor;access={closed}"))[0],
+            0.0
+        );
+        assert_eq!(
+            classify(&camp, &format!("want=camp;access={closed}"))[0],
+            0.0
+        );
+        // A fuel stop that calls itself a welcome center is not one.
+        assert_eq!(classify(&center, "amenity=fuel;want=visitor")[0], 0.0);
+        // The tags alone say it, whatever the name.
+        assert_eq!(
+            classify(place, "information=office;tourism=information;want=visitor"),
+            [1.0, KIND_VISITOR, 0.0]
+        );
+        assert_eq!(
+            classify(place, "tourism=camp_site;want=camp"),
+            [1.0, KIND_CAMP, 0.0]
+        );
+        // A storage lot or a dealer the map files with the RV parks is not one.
+        let shops = ["Storage", "Sales", "Dealer", "Repair", "Rentals"];
+        let shop = format!("{place} RV {}", shops[seed.pick(shops.len())]);
+        assert_eq!(
+            classify(&shop, "tourism=caravan_site;want=camp")[0],
+            0.0,
+            "{shop}"
+        );
+        // Showers: only a campground whose sites list them, for campers only.
+        let listed = seed.flip();
+        let tags = if listed {
+            "shower=yes;tourism=camp_site;want=shower"
+        } else {
+            "tourism=camp_site;want=shower"
+        };
+        assert_eq!(
+            classify(&camp, tags),
+            [if listed { 1.0 } else { 0.0 }, KIND_CAMP, NOTE_CAMPERS_ONLY],
+            "{camp} {tags}"
+        );
+        // On the Campgrounds list the same row says its showers are for campers.
+        assert_eq!(
+            classify(&camp, "shower=yes;tourism=camp_site;want=camp"),
+            [1.0, KIND_CAMP, NOTE_CAMPERS_ONLY]
+        );
+        // A visitor center is not a shower.
+        assert_eq!(classify(&center, "want=shower"), [0.0, KIND_SHOWER, 0.0]);
+    }
+    // Neither kind is on the plain rest list by name alone.
+    assert_eq!(classify("Badlands Campground", "")[0], 0.0);
+    assert_eq!(classify("Badlands Visitor Center", "")[0], 0.0);
+}

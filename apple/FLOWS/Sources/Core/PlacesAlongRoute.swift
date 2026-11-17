@@ -17,10 +17,12 @@ private let placesLog = Logger(subsystem: "com.flows.app", category: "places")
 /// What a Trip Options list shows (E1).
 enum PlaceKind: Hashable, Sendable {
     case tourist, fuel, food, showers, weighStations, hotels, rest, truckParking
+    /// The two halves of the Rest button (owner, 2026-11-17).
+    case visitorCenters, campgrounds
 }
 
 enum PlaceIcon: Equatable, Sendable {
-    case restroom, truck, store, fuel, food, bed, scale, shower, sight, gym
+    case restroom, truck, store, fuel, food, bed, scale, shower, sight, gym, visitor, camp
 }
 
 struct AlongPlace: Identifiable, Equatable, Sendable {
@@ -221,6 +223,11 @@ enum PlacesAlongRoute {
                         sideChecked(corridor(first, flat: flat), route: route, kind: kind),
                         spread: spread))
             }
+            candidates = found?.rows
+            complete = found?.complete ?? true
+        case .visitorCenters, .campgrounds:
+            let found = await recreationCandidates(
+                kind, route: route, flat: flat, totalMiles: total, early: soFar)
             candidates = found?.rows
             complete = found?.complete ?? true
         case .weighStations:
@@ -752,7 +759,9 @@ enum PlacesAlongRoute {
         early: @escaping ([Candidate]) -> Void
     ) async -> Found? {
         async let mapRows = overpassCandidates(.showers, flat: flat) { _ in }
-        let table = candidates(from: tableRows(.showers, flat: flat), kind: .showers)
+        let table = candidates(
+            from: tableRows(.showers, flat: flat) + recreationRows(.showers, flat: flat),
+            kind: .showers)
         if !table.isEmpty { early(table) }
         let hits = await mapKitSearch(
             query: "gym", icon: .gym, route: route, totalMiles: totalMiles,
@@ -798,6 +807,8 @@ enum PlacesAlongRoute {
         case .showers: "want=shower"
         case .truckParking: "want=parking"
         case .weighStations: "want=weigh"
+        case .visitorCenters: "want=visitor"
+        case .campgrounds: "want=camp"
         default: nil
         }
     }
@@ -857,6 +868,8 @@ enum PlacesAlongRoute {
         var known: [Row] = []
         if kind == .rest || kind == .truckParking { known += federalRows(flat: flat) }
         if kind == .showers || kind == .truckParking { known += tableRows(kind, flat: flat) }
+        // Federal campgrounds whose sites list showers (campers only).
+        if kind == .showers { known += recreationRows(.showers, flat: flat) }
         if !known.isEmpty {
             early(candidates(from: known, kind: kind))
         }
@@ -950,6 +963,97 @@ enum PlacesAlongRoute {
         }
     }
 
+    /// The federal campgrounds or visitor centers near the road (RIDB table),
+    /// as rows to filter. For showers: only the campgrounds that list them.
+    private static func recreationRows(_ kind: PlaceKind, flat: [Double]) -> [Row] {
+        let lats = stride(from: 0, to: flat.count, by: 2).map { flat[$0] }
+        let lons = stride(from: 1, to: flat.count, by: 2).map { flat[$0] }
+        guard let south = lats.min(), let north = lats.max(), let west = lons.min(),
+            let east = lons.max()
+        else { return [] }
+        let margin = 0.2
+        return FederalRecreation.within(
+            minLatitude: south - margin, maxLatitude: north + margin,
+            minLongitude: west - margin, maxLongitude: east + margin
+        ).compactMap { p in
+            switch kind {
+            case .visitorCenters:
+                guard !p.isCampground else { return nil }
+                return Row(
+                    name: p.name, tags: "tourism=information;information=office;source=ridb",
+                    lat: p.latitude, lon: p.longitude, detail: nil)
+            case .campgrounds, .showers:
+                guard p.isCampground, kind == .campgrounds || p.showers else { return nil }
+                return Row(
+                    name: p.name,
+                    tags: "tourism=camp_site;source=ridb" + (p.showers ? ";shower=yes" : ""),
+                    lat: p.latitude, lon: p.longitude, detail: nil)
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// The map's own category for a campground or an RV park, as the tag
+    /// rest_filter.rs reads.
+    private static let campCategories: [String: String] = [
+        MKPointOfInterestCategory.campground.rawValue: "tourism=camp_site",
+        // The RV park category by its own name: the constant needs iOS 18.
+        "MKPOICategoryRVPark": "tourism=caravan_site",
+    ]
+
+    /// Visitor centers or campgrounds: the federal table (known at once),
+    /// then the phone's own map from the start of the road to its end.
+    /// rest_filter.rs decides which map rows are the real thing.
+    private static func recreationCandidates(
+        _ kind: PlaceKind, route: PlannedRoute, flat: [Double], totalMiles: Double,
+        early: @escaping ([Candidate]) -> Void
+    ) async -> Found? {
+        let camps = kind == .campgrounds
+        let table = candidates(from: recreationRows(kind, flat: flat), kind: kind)
+        if !table.isEmpty { early(table) }
+        // The table's name stays; the map's row for the same place adds its
+        // phone and web page. Map rows the table lacks follow.
+        let merged: ([Candidate]) -> [Candidate] = { hits in
+            let rows = hits.map {
+                Row(
+                    name: $0.name, tags: camps ? campCategories[$0.categoryRaw ?? ""] ?? "" : "",
+                    lat: $0.latitude, lon: $0.longitude, detail: nil)
+            }
+            let kept = candidates(from: rows, kind: kind).map { k in
+                var out = k
+                if let hit = hits.first(where: { near($0, k) && $0.name == k.name }) {
+                    out.website = hit.website
+                    out.phone = hit.phone
+                }
+                return out
+            }
+            var out = table.map { t in
+                var row = t
+                if let twin = kept.first(where: { near($0, t) }) {
+                    row.website = twin.website
+                    row.phone = twin.phone
+                }
+                return row
+            }
+            for k in kept where !table.contains(where: { near($0, k) }) { out.append(k) }
+            return out
+        }
+        let hits = await mapKitSearch(
+            query: camps ? "campground" : "visitor center", icon: camps ? .camp : .visitor,
+            route: route, totalMiles: totalMiles, attractionsOnly: false, payScaleNote: false,
+            progress: { soFar in
+                let rows = merged(soFar)
+                if rows.count > table.count { early(rows) }
+            })
+        guard let hits else {
+            if table.isEmpty { return nil }
+            placesLog.error("map rows unavailable; the list holds the federal rows only")
+            return Found(rows: table, complete: false)
+        }
+        return Found(rows: merged(hits), complete: true)
+    }
+
     /// The rows that are rest stops, truck parking, showers or weigh stations, as places.
     private static func candidates(from rows: [Row], kind: PlaceKind) -> [Candidate] {
         guard !rows.isEmpty else { return [] }
@@ -981,6 +1085,8 @@ enum PlacesAlongRoute {
                     kind == .showers ? (.shower, "Truck stop with showers") : (.truck, "Truck stop")
             case 7: (icon, fallback) = (.scale, "Weigh station")
             case 8: (icon, fallback) = (.gym, "Gym with showers")
+            case 9: (icon, fallback) = (.visitor, "Visitor center")
+            case 10: (icon, fallback) = (.camp, "Campground")
             default:
                 switch kind {
                 case .showers: (icon, fallback) = (.shower, "Showers")
@@ -995,17 +1101,27 @@ enum PlacesAlongRoute {
                 }
             }
             let warning: String?
+            var detail = row.detail
             switch note {
             case 1: warning = "Ask in the store"
             case 2: warning = "Check that it is open"
             case 3: warning = "Restrooms only"
+            case 4:
+                // On the Showers list the row warns; on the Campgrounds list
+                // every row is for campers, so it only says showers are there.
+                if kind == .campgrounds {
+                    warning = nil
+                    detail = detail ?? "Has showers"
+                } else {
+                    warning = "Campers only"
+                }
             default: warning = restKind == 8 ? "Members only" : nil
             }
             out.append(
                 Candidate(
                     name: row.name.isEmpty ? fallback : row.name,
                     latitude: row.lat, longitude: row.lon,
-                    detail: row.detail, warning: warning, icon: icon, facing: row.facing,
+                    detail: detail, warning: warning, icon: icon, facing: row.facing,
                     isPublicToilet: restKind == 2 && kind == .rest))
         }
         return out

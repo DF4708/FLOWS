@@ -3789,7 +3789,6 @@ struct NavigationHUD: View {
 
     /// The road alert channels, under the weather radio: the cab channels
     /// that stream get a play button; the rest say what to tune by hand.
-    @ViewBuilder
     /// `first` is this group's first row number in the section's top rows.
     private func onDeviceRows(from first: Int) -> some View {
         let streams = TruckerRadio.frequencyGuide.filter { model.radio.cabStream(for: $0.0) != nil }
