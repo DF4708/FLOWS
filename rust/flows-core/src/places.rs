@@ -849,6 +849,9 @@ pub fn shower_stop_admissible(name: &str) -> bool {
     }
     shower_brand(name) != 0
         || [
+            // Chains where showers are certain (owner, 2026-11-16).
+            "sapp bros",
+            "iowa 80",
             "truck stop",
             "truckstop",
             "truck plaza",

@@ -9,12 +9,13 @@
 //! Meal windows (P10): which stretches of the route are driven at meal time,
 //! by local clock.
 
-/// Breakfast 7:00-9:00, lunch 11:30-13:30, dinner 17:30-19:30 (seconds of the
-/// local day).
+/// The middle half hour of each meal time (owner, 2026-11-16: 7 to 9 is too
+/// wide and floods the lists, so 7:45 to 8:15): breakfast 7:45-8:15, lunch
+/// 12:15-12:45, dinner 18:15-18:45 (seconds of the local day).
 pub const MEALS: [(f64, f64); 3] = [
-    (25_200.0, 32_400.0),
-    (41_400.0, 48_600.0),
-    (63_000.0, 70_200.0),
+    (27_900.0, 29_700.0),
+    (44_100.0, 45_900.0),
+    (65_700.0, 67_500.0),
 ];
 const DAY_S: f64 = 86_400.0;
 /// A run covering less driving than this gives no oval.

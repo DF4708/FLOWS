@@ -59,19 +59,49 @@ struct PhoneLink: View {
     }
 }
 
+/// Only a plain web page is offered: a link of another kind could open
+/// another app.
+enum PlaceWeb {
+    static func page(_ url: URL?) -> URL? {
+        guard let url, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+            url.host != nil
+        else { return nil }
+        return url
+    }
+}
+
+/// A place's web page in blue; a press opens it.
+struct WebsiteLink: View {
+    let url: URL
+    let placeName: String
+
+    var body: some View {
+        Link(destination: url) {
+            Text("Website")
+                .foregroundStyle(.blue)
+                .underline()
+                .lineLimit(1)
+        }
+        .accessibilityLabel("Open the website of \(placeName)")
+        .help("Open the website")
+    }
+}
+
 /// The open line and the phone number of one place, side by side; each
 /// shows only when it is known.
 struct PlaceFactsRow: View {
     let status: OpenStatus?
     let phone: String?
     let placeName: String
+    /// The place's own web page, above the number (owner, 2026-11-16).
+    var website: URL? = nil
     /// One under the other always: a phone's list row keeps its button
     /// beside the words when the hours arrive (the button jumped under).
     var stacked = false
 
     var body: some View {
-        if status != nil || phone != nil {
-            if stacked {
+        if status != nil || phone != nil || website != nil {
+            if stacked || website != nil {
                 VStack(alignment: .leading, spacing: 1) { parts }
             } else {
                 ViewThatFits(in: .horizontal) {
@@ -84,6 +114,7 @@ struct PlaceFactsRow: View {
 
     @ViewBuilder private var parts: some View {
         if let status { OpenStatusText(status: status) }
+        if let website { WebsiteLink(url: website, placeName: placeName) }
         if let phone { PhoneLink(number: phone, placeName: placeName) }
     }
 }
@@ -109,6 +140,7 @@ struct PlaceFactsLookup: View {
 
     @State private var status: OpenStatus?
     @State private var phone: String?
+    @State private var website: URL?
 
     private var key: String {
         "\(name)|\(coordinate.latitude.fixed(5))|\(coordinate.longitude.fixed(5))"
@@ -121,12 +153,13 @@ struct PlaceFactsLookup: View {
         ZStack(alignment: .topLeading) {
             if holdsLine { Text(" ").hidden().accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 0) {
-                PlaceFactsRow(status: status, phone: knownPhone ?? phone, placeName: name)
+                PlaceFactsRow(status: status, phone: knownPhone ?? phone, placeName: name, website: website)
             }
         }
         .task(id: key) {
             status = nil
             phone = nil
+            website = nil
             // A place tapped on the map carries no clock: ask for the zone
             // at that spot once, so its hours are read on its own time.
             var zone = secondsFromGMT
@@ -144,7 +177,7 @@ struct PlaceFactsLookup: View {
                 info?.status
                 ?? info?.isOpenNow.map { OpenStatus(isOpen: $0, until: .unknown) }
             phone = info?.phone
-            if phone == nil, knownPhone == nil, asksMap, !name.isEmpty {
+            if asksMap, !name.isEmpty {
                 let request = MKLocalSearch.Request()
                 request.naturalLanguageQuery = name
                 request.region = MKCoordinateRegion(
@@ -159,19 +192,23 @@ struct PlaceFactsLookup: View {
                     let c = $0.placemark.coordinate
                     return CLLocation(latitude: c.latitude, longitude: c.longitude)
                         .distance(from: here) <= 150
-                }?.phoneNumber
-                if let own, !own.isEmpty, !Task.isCancelled { phone = own }
+                }
+                if Task.isCancelled { return }
+                if phone == nil, knownPhone == nil, let own = own?.phoneNumber, !own.isEmpty { phone = own }
+                website = PlaceWeb.page(own?.url)
                 // The name search can miss a place the map itself shows
                 // ("East Town Kitchen + Bar"): ask for the places at the
                 // spot and take the one of that name.
-                if phone == nil, !Task.isCancelled {
+                if (phone == nil && knownPhone == nil) || website == nil {
                     let near = MKLocalPointsOfInterestRequest(center: coordinate, radius: 150)
                     let around = try? await MKLocalSearch(request: near).start()
                     let wanted = name.lowercased()
                     let same = around?.mapItems.first {
                         ($0.name ?? "").lowercased() == wanted
-                    }?.phoneNumber
-                    if let same, !same.isEmpty, !Task.isCancelled { phone = same }
+                    }
+                    if Task.isCancelled { return }
+                    if phone == nil, knownPhone == nil, let same = same?.phoneNumber, !same.isEmpty { phone = same }
+                    if website == nil { website = PlaceWeb.page(same?.url) }
                 }
             }
         }

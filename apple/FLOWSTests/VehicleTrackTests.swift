@@ -120,6 +120,78 @@ final class VehicleTrackTests: XCTestCase {
                 relativeBearing: 90), .side)
     }
 
+    /// The whole drawing over every camera angle and turn (owner,
+    /// 2026-11-16): the roof when flat, the back leaning into a turn while
+    /// the camera follows, then the side pointing the way of the turn.
+    func testTheDrawingEasesFromTheBackIntoATurn() {
+        for tenth in -1800...1800 {
+            let delta = Double(tenth) / 10
+            let flat = VehicleAspect.drawing(
+                pitchDegrees: 0, relativeBearing: delta, following: true)
+            XCTAssertEqual(flat.aspect, .top)
+            XCTAssertEqual(flat.turnDegrees, -delta, accuracy: 1e-9)
+
+            let chase = VehicleAspect.drawing(
+                pitchDegrees: 60, relativeBearing: delta, following: true)
+            if abs(delta) >= VehicleAspect.turnViewDegrees {
+                XCTAssertEqual(chase.aspect, .side)
+                XCTAssertEqual(chase.pointsRight, delta > 0, "a right turn points right")
+                XCTAssertEqual(chase.turnDegrees, 0)
+            } else {
+                XCTAssertEqual(chase.aspect, .rear)
+                XCTAssertLessThanOrEqual(abs(chase.turnDegrees), VehicleAspect.maxLeanDegrees)
+                XCTAssertEqual(chase.turnDegrees.sign, delta.sign, "it leans into the turn")
+            }
+
+            let free = VehicleAspect.drawing(
+                pitchDegrees: 60, relativeBearing: delta, following: false)
+            XCTAssertEqual(
+                free.aspect,
+                VehicleAspect.forCamera(pitchDegrees: 60, relativeBearing: delta))
+            if free.aspect == .side {
+                XCTAssertEqual(free.pointsRight, delta < 0, "it heads to the camera's right")
+            }
+        }
+        // A whole turn round is the same view, and a bad reading is the roof.
+        XCTAssertEqual(
+            VehicleAspect.drawing(pitchDegrees: 60, relativeBearing: 370, following: true),
+            VehicleAspect.drawing(pitchDegrees: 60, relativeBearing: 10, following: true))
+        XCTAssertEqual(
+            VehicleAspect.drawing(pitchDegrees: 60, relativeBearing: .nan, following: true).aspect,
+            .top)
+    }
+
+    func testSideArtIsTurnedToTheWayItShouldPoint() {
+        XCTAssertEqual(VehicleShape.car.sideArtPointsRight(.side), false)
+        XCTAssertNil(VehicleShape.car.sideArtPointsRight(.rear))
+        XCTAssertEqual(VehicleShape.semi.sideArtPointsRight(.rear), true)
+        XCTAssertEqual(VehicleShape.pickup.sideArtPointsRight(.top), false)
+        XCTAssertNil(VehicleShape.bus.sideArtPointsRight(.side))
+
+        // A car in a right turn: its left-pointing side art is flipped.
+        let right = VehicleDrawing(aspect: .side, pointsRight: true, turnDegrees: 0)
+        let left = VehicleDrawing(aspect: .side, pointsRight: false, turnDegrees: 0)
+        XCTAssertTrue(VehicleShape.car.art(right).mirrored)
+        XCTAssertFalse(VehicleShape.car.art(left).mirrored)
+        XCTAssertFalse(VehicleShape.semi.art(right).mirrored)
+        XCTAssertTrue(VehicleShape.semi.art(left).mirrored)
+        // A car's back view leans; a truck stays on its wheels and does not
+        // flip on a small wobble either way.
+        for lean in [-10.0, 10.0] {
+            let back = VehicleDrawing(aspect: .rear, pointsRight: lean > 0, turnDegrees: lean)
+            XCTAssertEqual(VehicleShape.car.art(back).turnDegrees, lean)
+            XCTAssertEqual(VehicleShape.semi.art(back).turnDegrees, 0)
+            XCTAssertFalse(VehicleShape.semi.art(back).mirrored)
+            XCTAssertEqual(VehicleShape.bus.art(back).turnDegrees, 0)
+        }
+        // Flat on the map a car's roof turns to its heading; a truck heading
+        // left is flipped, and is never stood on its tail.
+        let west = VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: -90)
+        XCTAssertEqual(VehicleShape.car.art(west).turnDegrees, -90)
+        XCTAssertTrue(VehicleShape.semi.art(west).mirrored)
+        XCTAssertEqual(VehicleShape.semi.art(west).turnDegrees, 0)
+    }
+
     // MARK: what shape it is
 
     func testAnEighteenWheelerIsNotDrawnAsAHatchback() {

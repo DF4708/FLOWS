@@ -24,8 +24,8 @@
 use crate::{contain, split_texts};
 use flows_core::{
     charge_ask, fuel_points, link_setup, meal_windows, pixel_art, places_along, plan_run,
-    pronounce, rest_clock, rest_filter, route_variety, share_link, spoken_text, traffic_ahead,
-    tutorial, voice_rules, wake_phrase, walkthrough_radio, wiki_text,
+    pronounce, rest_clock, rest_filter, route_variety, share_link, spoken_text, stop_picks,
+    traffic_ahead, tutorial, voice_rules, wake_phrase, walkthrough_radio, wiki_text,
 };
 
 #[swift_bridge::bridge]
@@ -73,6 +73,18 @@ mod ffi {
         fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64])
             -> i64;
         fn flows_fuel_past_end(trip_miles: f64, stations: &[f64]) -> f64;
+
+        fn flows_stop_fuel_order(
+            here_mile: f64,
+            end_mile: f64,
+            budget: f64,
+            stops: &[f64],
+            marks: &[f64],
+            rows: &[f64],
+        ) -> Vec<f64>;
+        fn flows_stop_rank(budget: f64, rows: &[f64]) -> Vec<f64>;
+        fn flows_stop_fuel_worth(name: &str) -> f64;
+        fn flows_stop_usual_cost(tiers: &[f64], counts: &[f64]) -> f64;
 
         fn flows_charge_should_ask(
             is_ev: bool,
@@ -332,6 +344,37 @@ pub fn flows_fuel_points(
 /// for none.
 pub fn flows_fuel_past_end(trip_miles: f64, stations: &[f64]) -> f64 {
     contain(0.0, || fuel_points::miles_past_end(trip_miles, stations))
+}
+
+/// The fuel list in the order to show it: `[from, yellow, red]` and then
+/// `(row, band)` pairs. An empty answer when something went wrong.
+pub fn flows_stop_fuel_order(
+    here_mile: f64,
+    end_mile: f64,
+    budget: f64,
+    stops: &[f64],
+    marks: &[f64],
+    rows: &[f64],
+) -> Vec<f64> {
+    contain(Vec::new(), || {
+        let window = stop_picks::fuel_window(here_mile, stops, marks);
+        let mut out = window.to_vec();
+        out.extend(stop_picks::fuel_order(window, end_mile, budget, rows));
+        out
+    })
+}
+
+/// Row indexes, best first.
+pub fn flows_stop_rank(budget: f64, rows: &[f64]) -> Vec<f64> {
+    contain(Vec::new(), || stop_picks::rank(budget, rows))
+}
+
+pub fn flows_stop_fuel_worth(name: &str) -> f64 {
+    contain(0.0, || stop_picks::fuel_stop_worth(name))
+}
+
+pub fn flows_stop_usual_cost(tiers: &[f64], counts: &[f64]) -> f64 {
+    contain(f64::NAN, || stop_picks::usual_cost_tier(tiers, counts))
 }
 
 pub fn flows_fuel_crossed(prev_mile: f64, cur_mile: f64, marks: &[f64], handled: &[f64]) -> i64 {

@@ -104,6 +104,68 @@ enum VehicleAspect: String, CaseIterable {
         if a >= 135 { return .front }  // camera ahead, facing the car
         return .side
     }
+
+    /// While the camera follows, a turn this sharp shows the side of the
+    /// vehicle. A real turn changes course 20 to 30 degrees a second, so the
+    /// free-camera 45 would never be reached.
+    static let turnViewDegrees: Double = 18
+    /// The most the back or front art leans into a turn.
+    static let maxLeanDegrees: Double = 16
+
+    /// The whole drawing for one moment: which art, which way side art
+    /// points on the screen, and how far the art turns (owner, 2026-11-16:
+    /// top, back, left and right views, and a back view that eases into a
+    /// left or right turn).
+    ///
+    /// `relativeBearing` is the camera heading minus the marker's own eased
+    /// heading. `following` says the chase owns the camera: the camera then
+    /// already looks down the new course while the marker is still turning
+    /// onto it, so a positive difference is a turn to the RIGHT and the
+    /// vehicle is drawn turning right. On a free camera the same number means
+    /// the vehicle heads to the camera's left.
+    static func drawing(
+        pitchDegrees: Double,
+        relativeBearing: Double,
+        following: Bool
+    ) -> VehicleDrawing {
+        var delta = relativeBearing.truncatingRemainder(dividingBy: 360)
+        if delta > 180 { delta -= 360 }
+        if delta < -180 { delta += 360 }
+        guard delta.isFinite, pitchDegrees.isFinite else {
+            return VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: 0)
+        }
+        // Flat on the map: the roof, turned to the way the vehicle heads.
+        if pitchDegrees < 25 {
+            return VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: -delta)
+        }
+        let a = abs(delta)
+        if following {
+            if a >= turnViewDegrees {
+                return VehicleDrawing(aspect: .side, pointsRight: delta > 0, turnDegrees: 0)
+            }
+            // Easing in: the back view leans the way the turn goes.
+            let lean = delta / turnViewDegrees * maxLeanDegrees
+            return VehicleDrawing(aspect: .rear, pointsRight: delta > 0, turnDegrees: lean)
+        }
+        switch forCamera(pitchDegrees: pitchDegrees, relativeBearing: delta) {
+        case .side:
+            return VehicleDrawing(aspect: .side, pointsRight: delta < 0, turnDegrees: 0)
+        case .front:
+            return VehicleDrawing(aspect: .front, pointsRight: delta < 0, turnDegrees: 0)
+        case .rear, .top:
+            let lean = -delta / 45 * maxLeanDegrees
+            return VehicleDrawing(aspect: .rear, pointsRight: delta < 0, turnDegrees: lean)
+        }
+    }
+}
+
+/// One moment of the vehicle marker.
+struct VehicleDrawing: Equatable {
+    var aspect: VehicleAspect
+    /// Side art points to the right of the screen (else to the left).
+    var pointsRight: Bool
+    /// Degrees the art turns on the screen, clockwise.
+    var turnDegrees: Double
 }
 
 /// What the vehicle marker looks like: a body shape and a colour.
@@ -141,6 +203,44 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
     /// ships no van at any angle, so a van borrows the box truck's shape,
     /// and only the car family has a full set of four views. Naming a symbol
     /// that doesn't exist draws an empty box on the map.
+    /// Does this drawing show the vehicle from the side, and if so does the
+    /// art as shipped point right? Cars, SUVs and pickups point left; the
+    /// box truck and the motorcycle point right; a bus is drawn from the
+    /// front at every angle. Checked against the installed symbols.
+    func sideArtPointsRight(_ aspect: VehicleAspect) -> Bool? {
+        switch self {
+        case .bus: return nil
+        case .motorcycle, .semi, .box, .van: return true
+        case .pickup: return false
+        case .car, .suv: return aspect == .side ? false : nil
+        }
+    }
+
+    /// The art to draw for one moment: the symbol, whether it is flipped
+    /// left to right, and how far it turns.
+    ///
+    /// A shape with a view per angle turns and leans as the drawing says. A
+    /// shape with side art only (a truck, a pickup, a motorcycle) stays
+    /// upright on its wheels: it is flipped to point the way of a turn, and
+    /// to point left when it clearly heads left on a flat map, and it never
+    /// turns onto its tail.
+    func art(_ drawing: VehicleDrawing) -> (symbol: String, mirrored: Bool, turnDegrees: Double) {
+        let name = symbol(drawing.aspect)
+        guard let artRight = sideArtPointsRight(drawing.aspect) else {
+            // The bus is the same from every angle; the rest have real views.
+            return (name, false, self == .bus ? 0 : drawing.turnDegrees)
+        }
+        let wantRight: Bool
+        switch drawing.aspect {
+        case .side: wantRight = drawing.pointsRight
+        case .top:
+            wantRight =
+                drawing.turnDegrees < -25 ? false : drawing.turnDegrees > 25 ? true : artRight
+        case .rear, .front: wantRight = artRight
+        }
+        return (name, wantRight != artRight, 0)
+    }
+
     func symbol(_ aspect: VehicleAspect) -> String {
         switch self {
         case .motorcycle: return "motorcycle.fill"

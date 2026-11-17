@@ -3667,6 +3667,20 @@ public func flows_fuel_crossed(_ prev_mile: Double, _ cur_mile: Double, _ marks:
 public func flows_fuel_past_end(_ trip_miles: Double, _ stations: UnsafeBufferPointer<Double>) -> Double {
     __swift_bridge__$flows_fuel_past_end(trip_miles, stations.toFfiSlice())
 }
+public func flows_stop_fuel_order(_ here_mile: Double, _ end_mile: Double, _ budget: Double, _ stops: UnsafeBufferPointer<Double>, _ marks: UnsafeBufferPointer<Double>, _ rows: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_stop_fuel_order(here_mile, end_mile, budget, stops.toFfiSlice(), marks.toFfiSlice(), rows.toFfiSlice()))
+}
+public func flows_stop_rank(_ budget: Double, _ rows: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_stop_rank(budget, rows.toFfiSlice()))
+}
+public func flows_stop_fuel_worth<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr) -> Double {
+    return name.toRustStr({ nameAsRustStr in
+        __swift_bridge__$flows_stop_fuel_worth(nameAsRustStr)
+    })
+}
+public func flows_stop_usual_cost(_ tiers: UnsafeBufferPointer<Double>, _ counts: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_stop_usual_cost(tiers.toFfiSlice(), counts.toFfiSlice())
+}
 public func flows_charge_should_ask(_ is_ev: Bool, _ readable: Bool, _ home_dwell_s: Double, _ asked: Bool) -> Bool {
     __swift_bridge__$flows_charge_should_ask(is_ev, readable, home_dwell_s, asked)
 }

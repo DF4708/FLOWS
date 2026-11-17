@@ -26,19 +26,23 @@ enum PlanSharing {
 
     @MainActor
     static func sheet(_ route: PlannedRoute, model: AppModel) -> TripPlanSheet {
-        var stops: [TripPlanSheet.Stop] = []
-        if let stop = model.plannedStop, let name = stop.name {
-            stops.append(.init(name: BrandMark.displayName(name), miles: 0))
+        // Every stop added to the trip, in road order with its own mile and
+        // its own picture, then where the trip ends.
+        var stops = model.plannedStops.sorted { $0.milesAlong < $1.milesAlong }.map {
+            TripPlanSheet.Stop(
+                name: BrandMark.displayName($0.name), miles: max(0, $0.milesAlong),
+                symbol: $0.symbol)
         }
         stops.append(
-            .init(name: route.destinationName, miles: route.distanceMeters / 1609.344))
-        let totals =
-            "\(TripReadouts.plannerMilesText(route.distanceMeters)), "
-            + TripReadouts.clockText(seconds: route.eta, days: false)
+            .init(
+                name: route.destinationName, miles: route.distanceMeters / 1609.344,
+                symbol: "flag.checkered"))
         return TripPlanSheet(
             routeName: "\(route.sourceName) to \(route.destinationName)",
             dateText: Date().formatted(date: .complete, time: .omitted),
-            totalsText: totals, stops: stops, steps: route.printableSteps)
+            distanceText: TripReadouts.plannerMilesText(route.distanceMeters),
+            timeText: TripReadouts.clockText(seconds: route.eta, days: false),
+            stops: stops, steps: route.printableSteps)
     }
 
     /// The share link for the road: where it starts and ends and the one

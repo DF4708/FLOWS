@@ -643,13 +643,13 @@ struct ContentView: View {
             Text(feature.title ?? "This place")
                 .scaledFont(size: 15, weight: .bold)
                 .lineLimit(2)
-            Text(
-                model.mode == .planning
-                    ? "Make it your destination?"
-                    : "Add it to your trip?"
-            )
-            .scaledFont(.caption)
-            .foregroundStyle(.secondary)
+            // The Add button says it already (owner, 2026-11-16): no
+            // "Add it to your trip?" line under the name.
+            if model.mode == .planning {
+                Text("Make it your destination?")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
             // Open or closed and until when, and the number to call
             // (owner, 2026-11-14), when they are known. Only a business:
             // a town's name on the map ("Crystal Lake") brought back the
@@ -1605,7 +1605,7 @@ struct ContentView: View {
     /// walker on the station walk, train/bus once aboard (nearest-leg by GPS),
     /// so arriving at the station naturally transitions the icon.
     private var travelerMarker: some View {
-        let (symbol, color): (String, Color) = {
+        let other: (String, Color)? = {
             if let itin = model.transitItinerary {
                 let rail =
                     itin.mode.lowercased().contains("rail")
@@ -1634,40 +1634,47 @@ struct ContentView: View {
                 }
             }
             if model.walkingMode { return ("figure.walk", .green) }
-            // The driver's own vehicle, drawn from the angle the camera is
-            // actually looking from: the roof flat on the map, the back when
-            // following behind, the front when the camera faces it. Flat art
-            // swapped per aspect, not a 3D model — which is all a marker
-            // this size needs to read as having a direction.
-            // The angle the CHASE just set, when it owns the camera —
-            // otherwise the last settled one from a free pan.
-            let camHeading = chaseAngle?.heading ?? cameraHeading
-            let camPitch = chaseAngle?.pitch ?? cameraPitch
-            let aspect = VehicleAspect.forCamera(
-                pitchDegrees: camPitch,
-                relativeBearing: camHeading - (drawnHeading ?? camHeading))
-            return (
-                model.vehicleShape.symbol(aspect),
-                Self.markerColor(model.vehicleColorName)
-            )
+            return nil
         }()
-        // Heading-up camera already rotates the WORLD to the course — rotating
-        // the marker again pointed it wrong by 2×course. On a free camera,
-        // rotate by heading MINUS the retained camera heading: a pan mid-drive
-        // keeps the heading-up world, so assuming north-up re-created the
-        // double-rotation this comment warns about.
+        if let other {
+            return VehicleMapIcon(symbol: other.0, color: other.1)
+        }
+        // The driver's own vehicle, drawn from the angle the camera is
+        // actually looking from: the roof flat on the map, the back when
+        // following behind, a side in a turn, the front when the camera
+        // faces it. Flat art swapped per aspect, not a 3D model, which is
+        // all a marker this size needs to read as having a direction.
         //
-        // The heading used is the marker's OWN smoothed one, the same value
-        // that picked the drawing above — a raw course reading here would
-        // let the icon's rotation and its front/back/side view disagree, and
-        // would jitter on GPS course noise the smoothing exists to absorb.
-        let markerHeading = drawnHeading
-        let rotate =
-            model.mode == .navigating && markerHeading != nil
-            && !cameraFollows
+        // Only a live drive draws the vehicle alone and swaps its views;
+        // every other screen keeps the round marker as it was (owner,
+        // 2026-11-16).
+        let camPitchNow = chaseAngle?.pitch ?? cameraPitch
+        guard model.mode == .navigating else {
+            let aspect = VehicleAspect.forCamera(pitchDegrees: camPitchNow, relativeBearing: 0)
+            return VehicleMapIcon(
+                symbol: model.vehicleShape.symbol(aspect),
+                color: Self.markerColor(model.vehicleColorName))
+        }
+        //
+        // The angle the CHASE just set, when it owns the camera; otherwise
+        // the last settled one from a free pan. The heading is the marker's
+        // OWN smoothed one: a raw course reading would jitter on GPS noise
+        // the smoothing exists to absorb. Every turn of the art is the
+        // heading MINUS the camera's, because a heading-up camera already
+        // turns the world to the course.
+        let camHeading = chaseAngle?.heading ?? cameraHeading
+        let moving = model.mode == .navigating && drawnHeading != nil
+        let drawing = VehicleAspect.drawing(
+            pitchDegrees: camPitchNow,
+            relativeBearing: moving ? camHeading - (drawnHeading ?? camHeading) : 0,
+            following: cameraFollows && chaseAngle != nil)
+        let art = model.vehicleShape.art(drawing)
         return VehicleMapIcon(
-            symbol: symbol, color: color,
-            rotation: .degrees(rotate ? (markerHeading ?? 0) - cameraHeading : 0))
+            symbol: art.symbol,
+            color: Self.markerColor(model.vehicleColorName),
+            rotation: .degrees(art.turnDegrees),
+            puck: false,
+            mirrored: art.mirrored)
     }
 
     /// Which itinerary leg the traveler is currently ON: nearest leg polyline

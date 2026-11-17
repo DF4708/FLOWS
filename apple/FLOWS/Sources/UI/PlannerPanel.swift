@@ -240,7 +240,7 @@ struct PlannerPanel: View {
                     // Capped and scrolling like the destination's list: an
                     // uncapped list of eight rows ran Plan route off a small
                     // Mac window.
-                    ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true) {
+                    ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true, topRows: 3) {
                         suggestionList(sourceSearch.suggestions) { sug in
                             sourceSearch.accept(changesText: sug.searchText != model.plannerSource)
                             model.plannerSource = sug.searchText
@@ -368,7 +368,7 @@ struct PlannerPanel: View {
                 // It grows but does not shrink while it is open: results
                 // arrive after each keystroke, and a list that shrank and
                 // grew again moved the field above it under the pointer.
-                ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true) {
+                ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true, topRows: 3) {
                     suggestionList(destSearch.suggestions) { sug in
                         destSearch.accept(changesText: sug.searchText != model.plannerDestination)
                         model.plannerDestination = sug.searchText
@@ -452,7 +452,7 @@ struct PlannerPanel: View {
         onPick: @escaping (DestinationSearch.Suggestion) -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(suggestions) { sug in
+            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, sug in
                 Button {
                     onPick(sug)
                 } label: {
@@ -491,6 +491,7 @@ struct PlannerPanel: View {
                 #if os(macOS)
                     .overlay { FirstClickCatcher { onPick(sug) } }
                 #endif
+                .topRow(index)
                 if sug.id != suggestions.last?.id {
                     Divider()
                 }

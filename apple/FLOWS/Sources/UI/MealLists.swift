@@ -22,6 +22,36 @@ struct MealListsView: View {
     @State private var list: PlaceList?
     @ObservedObject private var stars = FoodSearchStars.shared
     @State private var refresh = 0
+    @ObservedObject private var habits = StopHabits.shared
+    @Environment(\.golden) private var golden
+    /// Stars, review counts and cost for the top rows of each meal.
+    @State private var facts: [String: StopRanking.Facts] = [:]
+
+    /// The food stop already on the trip inside this meal's stretch of road
+    /// (owner, 2026-11-16): a meal that is picked shows no more choices.
+    private func picked(_ meal: Meal) -> AppModel.PlannedStop? {
+        let stretches = stage.ovals.filter { $0.meal == meal }
+        return model.plannedStops.first { stop in
+            guard stop.symbol == "fork.knife" else { return false }
+            let mile =
+                PlacesAlongRoute.milesAlong(of: stop.item.placemark.coordinate, route: route)
+                ?? stop.milesAlong
+            return stretches.contains { mile >= $0.fromMile && mile <= $0.toMile }
+        }
+    }
+
+    /// The stretches of road still to look along: the meals not yet picked.
+    private var openStretches: [ClosedRange<Double>] {
+        Self.meals.filter { picked($0.meal) == nil }.flatMap { entry in
+            stage.ovals.filter { $0.meal == entry.meal }.map {
+                min($0.fromMile, $0.toMile)...max($0.fromMile, $0.toMile)
+            }
+        }
+    }
+
+    /// Rows a meal shows before it scrolls: three on a phone, a few more
+    /// where there is room.
+    private var rowsPerMeal: Int { min(5, StopPicks.rowsInView(screen: golden.size)) }
 
     private static let meals: [(meal: Meal, title: String)] = [
         (.breakfast, "Breakfast"), (.lunch, "Lunch"), (.dinner, "Dinner"),
@@ -64,16 +94,34 @@ struct MealListsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.fill(0.05))
         .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
-        .task(id: "\(route.id)|\(refresh)|\(search)") {
+        .task(id: "\(route.id)|\(refresh)|\(search)|\(stretchKey)") {
             list = nil
             if search.isEmpty {
                 list = await PlacesAlongRoute.list(
                     .food, route: route, refresh: refresh > 0, spread: false)
             } else {
                 FoodSearchStars.shared.clear(.food, by: "meals")
-                let found = await PlacesAlongRoute.search(search, route: route)
+                // Only the open meals' stretches are asked about, the first
+                // meal first, and its rows show while the next is looked for.
+                let found = await PlacesAlongRoute.search(
+                    search, route: route, stretches: openStretches,
+                    early: { rows in
+                        guard !Task.isCancelled else { return }
+                        list = .ready(rows)
+                        updateStars()
+                    })
+                if Task.isCancelled { return }
                 list = found
                 updateStars()
+            }
+            // Stars, reviews and cost for each meal's top rows, then one more sort.
+            guard case .ready(let places)? = list else { return }
+            let top = Self.meals.flatMap { ordered(places, meal: $0.meal).prefix(StopRanking.askedAbout) }
+            for meal in stride(from: 0, to: top.count, by: StopRanking.askedAbout) {
+                let batch = Array(top[meal..<min(top.count, meal + StopRanking.askedAbout)])
+                let known = await StopRanking.facts(for: batch.filter { facts[$0.id] == nil })
+                if Task.isCancelled { return }
+                if !known.isEmpty, stars.focusID == nil { facts.merge(known) { _, new in new } }
             }
         }
         .onChange(of: stage.ovals) { _, _ in updateStars() }
@@ -84,23 +132,60 @@ struct MealListsView: View {
     /// ones the three lists show.
     private func updateStars() {
         guard !search.isEmpty, case .ready(let places)? = list else { return }
-        let inside = Self.meals.flatMap { Self.rows(places, meal: $0.meal, ovals: stage.ovals) }
+        let inside = Self.meals.flatMap { ordered(places, meal: $0.meal) }
         FoodSearchStars.shared.show(
             places.filter { p in inside.contains { $0.id == p.id } }, kind: .food, by: "meals")
     }
 
+    /// The open meals' stretches as words, so a picked meal starts a new look.
+    private var stretchKey: String {
+        openStretches.map { "\(Int($0.lowerBound))-\(Int($0.upperBound))" }.joined(separator: ",")
+    }
+
+    /// A meal's rows, best first; none for a meal already picked.
+    private func ordered(_ places: [AlongPlace], meal: Meal) -> [AlongPlace] {
+        guard picked(meal) == nil else { return [] }
+        return StopRanking.ranked(
+            Self.rows(places, meal: meal, ovals: stage.ovals), kind: .food, facts: facts)
+    }
+
     @ViewBuilder
     private func section(_ meal: Meal) -> some View {
+        if let stop = picked(meal) {
+            // The meal is chosen: one line, and the later meals keep their lists.
+            HStack(spacing: GoldenLive.gap(6)) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(AddedStopMark.color)
+                Text(BrandMark.displayName(stop.name)).scaledFont(size: 13, weight: .semibold).lineLimit(1)
+                Spacer(minLength: 4)
+                AddOrRemoveButton(name: stop.name, coordinate: stop.item.placemark.coordinate) {
+                } said: {
+                    stage.stopNotice = $0
+                }
+            }
+        } else {
+            openSection(meal)
+        }
+    }
+
+    @ViewBuilder
+    private func openSection(_ meal: Meal) -> some View {
         switch list {
         case nil:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity)
         case .ready(let places)?:
-            let rows = Self.rows(places, meal: meal, ovals: stage.ovals)
+            let rows = ordered(places, meal: meal)
             if rows.isEmpty {
                 Text("Nothing on the road at that time.")
                     .scaledFont(.caption2).foregroundStyle(.secondary)
             } else {
-                ForEach(rows) { place in row(place) }
+                // The top rows show; the rest are a scroll away.
+                ScrollWhenTight(topRows: rowsPerMeal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, place in
+                            row(place).topRow(index)
+                        }
+                    }
+                }
             }
         case .empty(let why)?:
             Text("\(why).").scaledFont(.caption2).foregroundStyle(.secondary)
@@ -145,6 +230,9 @@ struct MealListsView: View {
             AddOrRemoveButton(name: place.name, coordinate: place.coordinate) {
                 let item = MKMapItem(placemark: MKPlacemark(coordinate: place.coordinate))
                 item.name = place.name
+                habits.picked(
+                    kind: .food, name: place.name,
+                    costTier: facts[place.id]?.costTier ?? BrandKnowledge.costTier(name: place.name))
                 Task { stage.stopNotice = await model.addToTrip(item, symbol: "fork.knife") }
             } said: {
                 stage.stopNotice = $0

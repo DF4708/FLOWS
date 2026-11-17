@@ -529,6 +529,18 @@ public func flows_fuel_past_end(_ trip_miles: Double, _ stations: Span<Double>) 
     _flowsLend(stations) { (stations: UnsafeBufferPointer<Double>) -> Double in flows_fuel_past_end(trip_miles, stations) }
 }
 
+public func flows_stop_fuel_order(_ here_mile: Double, _ end_mile: Double, _ budget: Double, _ stops: Span<Double>, _ marks: Span<Double>, _ rows: Span<Double>) -> RustVec<Double> {
+    _flowsLend(stops) { (stops: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(marks) { (marks: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(rows) { (rows: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_stop_fuel_order(here_mile, end_mile, budget, stops, marks, rows) } } }
+}
+
+public func flows_stop_rank(_ budget: Double, _ rows: Span<Double>) -> RustVec<Double> {
+    _flowsLend(rows) { (rows: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_stop_rank(budget, rows) }
+}
+
+public func flows_stop_usual_cost(_ tiers: Span<Double>, _ counts: Span<Double>) -> Double {
+    _flowsLend(tiers) { (tiers: UnsafeBufferPointer<Double>) -> Double in _flowsLend(counts) { (counts: UnsafeBufferPointer<Double>) -> Double in flows_stop_usual_cost(tiers, counts) } }
+}
+
 public func flows_traffic_clear_minutes(_ delays: Span<Double>) -> Double {
     _flowsLend(delays) { (delays: UnsafeBufferPointer<Double>) -> Double in flows_traffic_clear_minutes(delays) }
 }

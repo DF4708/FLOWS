@@ -82,13 +82,13 @@ fn a_two_day_trip_gives_two_dinners() {
 #[test]
 fn a_time_zone_crossing_shifts_the_run() {
     // Eastward over three hours of road, the clock jumping an hour forward
-    // halfway: a lunch run that would end at 13:30 on the first clock ends an
-    // hour sooner on the road.
+    // at 12:30: a lunch run that would end at 12:45 on the first clock ends at
+    // the jump (the lunch half hour, owner 2026-11-16).
     let start = 11.0 * HOUR + 30.0 * 60.0;
     let n = 37;
     let eta: Vec<f64> = (0..n).map(|i| start + i as f64 * 300.0).collect();
     let flat = vec![0.0; n];
-    let shifted: Vec<f64> = (0..n).map(|i| if i < 18 { 0.0 } else { HOUR }).collect();
+    let shifted: Vec<f64> = (0..n).map(|i| if i < 12 { 0.0 } else { HOUR }).collect();
     let a = windows(&eta, &flat);
     let b = windows(&eta, &shifted);
     let lunch = |o: &[f64]| {
@@ -2082,9 +2082,9 @@ fn the_fixed_numbers_stay_fixed() {
     assert_eq!(
         MEALS,
         [
-            (25_200.0, 32_400.0),
-            (41_400.0, 48_600.0),
-            (63_000.0, 70_200.0)
+            (27_900.0, 29_700.0),
+            (44_100.0, 45_900.0),
+            (65_700.0, 67_500.0)
         ]
     );
     assert_eq!((MIN_RUN_S, RUN_STRIDE), (600.0, 5));
@@ -2243,14 +2243,14 @@ fn edges_of_the_small_rules() {
 
     // Meals: the first and last second of a window count, and ten minutes is enough.
     assert_eq!(
-        windows(&[25_200.0, 25_500.0, 25_800.0], &[0.0; 3]),
-        [0.0, 0.0, 2.0, 25_200.0, 25_800.0]
+        windows(&[27_900.0, 28_200.0, 28_500.0], &[0.0; 3]),
+        [0.0, 0.0, 2.0, 27_900.0, 28_500.0]
     );
     assert_eq!(
-        windows(&[31_800.0, 32_100.0, 32_400.0, 32_700.0], &[0.0; 4]),
-        [0.0, 0.0, 2.0, 31_800.0, 32_400.0]
+        windows(&[29_100.0, 29_400.0, 29_700.0, 30_000.0], &[0.0; 4]),
+        [0.0, 0.0, 2.0, 29_100.0, 29_700.0]
     );
-    assert!(windows(&[25_201.0, 25_500.0, 25_800.0, 25_800.5], &[0.0; 4]).is_empty());
+    assert!(windows(&[27_901.0, 28_200.0, 28_500.0, 28_500.5], &[0.0; 4]).is_empty());
 
     // Spoken lines.
     for (line, said) in [
@@ -3469,4 +3469,368 @@ fn seeded_shelter_labels_follow_the_search_that_found_them() {
     assert_eq!(shelter_type("Lincoln High School Gymnasium", ""), 4);
     assert_eq!(SHELTER_TYPE_NAMES[5], "Indoors");
     assert_eq!(SHELTER_TYPE_NAMES[6], "Place to park");
+}
+
+// Stop picks (owner, 2026-11-16): the fuel stretch, the bands, the order of
+// a list, a stop's special worth and the driver's usual cost.
+
+fn band_by_hand(mile: f64, from: f64, yellow: f64, red: f64, end: f64) -> f64 {
+    let past_red = red.is_finite() && mile > red;
+    if mile < from || mile > end || past_red {
+        return 0.0;
+    }
+    let near = |line: f64| mile >= line - (line - from) * 0.381_966_011_250_105;
+    if yellow.is_finite() {
+        if mile > yellow {
+            3.0
+        } else if near(yellow) {
+            2.0
+        } else {
+            1.0
+        }
+    } else if red.is_finite() && near(red) {
+        3.0
+    } else {
+        1.0
+    }
+}
+
+#[test]
+fn seeded_fuel_lists_stop_at_the_red_line() {
+    use flows_core::stop_picks::{
+        fuel_band, fuel_order, fuel_window, rank, score, BAND_GREEN, BAND_HIDDEN, BAND_RED,
+        BAND_YELLOW, CLOSED_COST, ROW_STRIDE,
+    };
+    let mut seed = Seed(0x0E57_2026_1116_0016);
+    for round in 0..3_000 {
+        let end = seed.range(40.0, 1_500.0);
+        let here = if seed.flip() {
+            0.0
+        } else {
+            seed.range(0.0, end * 0.5)
+        };
+        // Fuel stops already chosen: some behind the driver, some ahead.
+        let stops: Vec<f64> = (0..seed.pick(4)).map(|_| seed.range(0.0, end)).collect();
+        let from_hand = stops
+            .iter()
+            .copied()
+            .filter(|m| *m >= here)
+            .fold(here, f64::max);
+        // The plan's lines: yellow then red, a pair for each tank.
+        let mut marks = Vec::new();
+        let mut at = seed.range(0.0, end * 0.3);
+        while at < end && marks.len() < 12 {
+            let yellow = at + seed.range(20.0, 300.0);
+            let red = yellow + seed.range(5.0, 80.0);
+            marks.extend([yellow, 0.0, red, 1.0]);
+            at = red;
+        }
+        if seed.pick(6) == 0 {
+            marks.clear();
+        }
+        let first = |colour: f64| {
+            marks
+                .chunks(2)
+                .filter(|m| m[1] == colour && m[0] > from_hand)
+                .map(|m| m[0])
+                .fold(f64::NAN, f64::min)
+        };
+        let window = fuel_window(here, &stops, &marks);
+        assert_eq!(window[0], from_hand, "round {round}");
+        assert_eq!(window[1].to_bits(), first(0.0).to_bits(), "round {round}");
+        assert_eq!(window[2].to_bits(), first(1.0).to_bits(), "round {round}");
+        let [from, yellow, red] = window;
+
+        let n = 1 + seed.pick(30);
+        let mut rows = Vec::with_capacity(n * ROW_STRIDE);
+        for _ in 0..n {
+            let unknown = seed.pick(3) == 0;
+            rows.extend([
+                seed.range(-5.0, end + 30.0),
+                seed.range(0.0, 3.0),
+                seed.pick(3) as f64,
+                seed.pick(30) as f64,
+                if unknown {
+                    f64::NAN
+                } else {
+                    seed.range(1.0, 5.0)
+                },
+                if unknown {
+                    f64::NAN
+                } else {
+                    seed.range(0.0, 900.0).floor()
+                },
+                if seed.flip() {
+                    f64::NAN
+                } else {
+                    (1 + seed.pick(5)) as f64
+                },
+                [0.0, 1.0, f64::NAN][seed.pick(3)],
+            ]);
+        }
+        let budget = if seed.flip() {
+            f64::NAN
+        } else {
+            (1 + seed.pick(5)) as f64
+        };
+        for row in rows.chunks(ROW_STRIDE) {
+            assert_eq!(
+                fuel_band(row[0], from, yellow, red, end),
+                band_by_hand(row[0], from, yellow, red, end),
+                "round {round} mile {} window {window:?} end {end}",
+                row[0]
+            );
+        }
+        let order = fuel_order(window, end, budget, &rows);
+        let pairs: Vec<(usize, f64)> = order.chunks(2).map(|p| (p[0] as usize, p[1])).collect();
+        // Every station in the stretch is offered once; none outside it is.
+        let mut shown = vec![false; n];
+        for (i, band) in &pairs {
+            assert!(!shown[*i], "round {round}: station {i} twice");
+            shown[*i] = true;
+            let mile = rows[i * ROW_STRIDE];
+            assert_eq!(*band, band_by_hand(mile, from, yellow, red, end));
+            assert_ne!(*band, BAND_HIDDEN);
+            assert!(mile >= from && mile <= end);
+            assert!(!(red.is_finite() && mile > red), "past the red line");
+        }
+        for (i, row) in rows.chunks(ROW_STRIDE).enumerate() {
+            let hidden = band_by_hand(row[0], from, yellow, red, end) == BAND_HIDDEN;
+            assert_eq!(shown[i], !hidden, "round {round} station {i}");
+        }
+        // Yellow first, then green, then red.
+        let place = |b: f64| {
+            [BAND_YELLOW, BAND_GREEN, BAND_RED]
+                .iter()
+                .position(|x| *x == b)
+        };
+        for pair in pairs.windows(2) {
+            assert!(
+                place(pair[0].1) <= place(pair[1].1),
+                "round {round}: {pairs:?}"
+            );
+        }
+        // In the yellow band a station that beats another on every count
+        // (nearer the line, a better score) is never listed after it.
+        for (a, first) in pairs.iter().enumerate() {
+            for second in &pairs[a + 1..] {
+                if first.1 != BAND_YELLOW || second.1 != BAND_YELLOW {
+                    continue;
+                }
+                let (ra, rb) = (
+                    &rows[first.0 * ROW_STRIDE..][..ROW_STRIDE],
+                    &rows[second.0 * ROW_STRIDE..][..ROW_STRIDE],
+                );
+                let wins = rb[0] > ra[0] && score(rb, budget) > score(ra, budget);
+                assert!(!wins, "round {round}: {rb:?} listed after {ra:?}");
+            }
+        }
+
+        // Any other list: every row once, the better score first, and equal
+        // scores in road order.
+        let ranked: Vec<usize> = rank(budget, &rows).iter().map(|i| *i as usize).collect();
+        let mut sorted = ranked.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..n).collect::<Vec<_>>());
+        for pair in ranked.windows(2) {
+            let (a, b) = (
+                &rows[pair[0] * ROW_STRIDE..][..ROW_STRIDE],
+                &rows[pair[1] * ROW_STRIDE..][..ROW_STRIDE],
+            );
+            let (sa, sb) = (score(a, budget), score(b, budget));
+            assert!(sa >= sb, "round {round}: {sa} before {sb}");
+            if sa == sb {
+                assert!(a[0] <= b[0]);
+            }
+        }
+
+        // What moves a score, one number at a time.
+        let base: Vec<f64> = rows[..ROW_STRIDE].to_vec();
+        let with = |at: usize, v: f64| {
+            let mut r = base.clone();
+            r[at] = v;
+            score(&r, budget)
+        };
+        assert!(with(2, 2.0) > with(2, 1.0) && with(2, 1.0) > with(2, 0.0));
+        assert!(with(3, 5.0) > with(3, 1.0) && with(3, 1.0) > with(3, 0.0));
+        assert_eq!(
+            with(3, 20.0),
+            with(3, 500.0),
+            "picks past twenty add nothing"
+        );
+        assert!(with(1, 0.5) > with(1, 2.5), "a mile off the road costs");
+        let stars = |s: f64, reviews: f64| {
+            let mut r = base.clone();
+            r[4] = s;
+            r[5] = reviews;
+            score(&r, budget)
+        };
+        assert!(
+            stars(4.8, 400.0) > stars(4.8, 3.0),
+            "reviews back the stars"
+        );
+        assert!(
+            stars(2.0, 400.0) < stars(2.0, 3.0),
+            "and back poor stars too"
+        );
+        assert!(stars(4.8, 50.0) > stars(4.0, 50.0));
+        assert_eq!(stars(4.8, 200.0), stars(4.8, 9_000.0));
+        if budget.is_finite() {
+            assert!(with(6, budget) > with(6, budget + 2.0));
+            assert!(with(6, budget) > with(6, budget - 2.0));
+            assert_eq!(with(6, budget), with(6, f64::NAN), "no cost known");
+        }
+        // A place known to be closed falls below any open one, whatever
+        // else is said for it; not known counts as open.
+        assert_eq!(with(7, 0.0), with(7, f64::NAN));
+        assert!(with(7, 1.0) < with(7, 0.0) - CLOSED_COST / 2.0);
+        let best_closed = [0.0, 0.0, 2.0, 20.0, 5.0, 900.0, budget, 1.0];
+        let worst_open = [0.0, 3.0, 0.0, 0.0, 1.0, 900.0, budget + 4.0, 0.0];
+        assert!(score(&worst_open, budget) > score(&best_closed, budget));
+    }
+    // The owner's example: a stop chosen before the yellow line starts the
+    // next stretch, and the next lines are the ones after it.
+    let marks = [300.0, 0.0, 340.0, 1.0, 590.0, 0.0, 630.0, 1.0];
+    assert_eq!(fuel_window(0.0, &[], &marks), [0.0, 300.0, 340.0]);
+    assert_eq!(fuel_window(0.0, &[280.0], &marks), [280.0, 300.0, 340.0]);
+    assert_eq!(
+        fuel_window(0.0, &[280.0], &[570.0, 0.0, 610.0, 1.0]),
+        [280.0, 570.0, 610.0]
+    );
+    // A stop behind the driver does not start a stretch.
+    assert_eq!(fuel_window(100.0, &[40.0], &marks)[0], 100.0);
+    // A tank that reaches the end: no lines, every station ahead is green.
+    let open = fuel_window(0.0, &[], &[]);
+    assert!(open[1].is_nan() && open[2].is_nan());
+    assert_eq!(fuel_band(60.0, 0.0, f64::NAN, f64::NAN, 90.0), BAND_GREEN);
+    assert_eq!(fuel_band(91.0, 0.0, f64::NAN, f64::NAN, 90.0), BAND_HIDDEN);
+    // The bands of the first stretch.
+    assert_eq!(fuel_band(20.0, 0.0, 300.0, 340.0, 900.0), BAND_GREEN);
+    assert_eq!(fuel_band(290.0, 0.0, 300.0, 340.0, 900.0), BAND_YELLOW);
+    assert_eq!(fuel_band(300.0, 0.0, 300.0, 340.0, 900.0), BAND_YELLOW);
+    assert_eq!(fuel_band(320.0, 0.0, 300.0, 340.0, 900.0), BAND_RED);
+    assert_eq!(fuel_band(340.0, 0.0, 300.0, 340.0, 900.0), BAND_RED);
+    assert_eq!(fuel_band(340.5, 0.0, 300.0, 340.0, 900.0), BAND_HIDDEN);
+    assert_eq!(fuel_band(-1.0, 0.0, 300.0, 340.0, 900.0), BAND_HIDDEN);
+    assert_eq!(fuel_band(f64::NAN, 0.0, 300.0, 340.0, 900.0), BAND_HIDDEN);
+    // A short row is never the best.
+    assert_eq!(score(&[1.0, 2.0], 2.0), f64::NEG_INFINITY);
+    // A large family stop near the yellow line leads a plain one nearer it.
+    let nan = f64::NAN;
+    let two = [
+        296.0, 0.2, 0.0, 0.0, nan, nan, nan, nan, 280.0, 0.2, 2.0, 0.0, nan, nan, nan, nan,
+    ];
+    let order = fuel_order([0.0, 300.0, 340.0], 900.0, nan, &two);
+    assert_eq!(order, [1.0, BAND_YELLOW, 0.0, BAND_YELLOW]);
+}
+
+#[test]
+fn seeded_stop_worth_and_the_usual_cost() {
+    use flows_core::rest_filter::{classify, KIND_GYM, KIND_SHOWER, KIND_TRUCK_STOP};
+    use flows_core::stop_picks::{fuel_stop_worth, usual_cost_tier};
+    let large = ["Buc-ee's", "BUC-EE'S #34", "Bucees Travel Center"];
+    let centers = [
+        "Love's Travel Stop",
+        "Loves",
+        "Pilot Travel Center",
+        "Flying J",
+        "TA Travel Center",
+        "Petro Stopping Center",
+        "TravelCenters of America",
+        "Sapp Bros",
+        "Iowa 80 Truckstop",
+        "Little America",
+    ];
+    let plain = [
+        "Shell",
+        "Kwik Trip",
+        "Casey's",
+        "BP",
+        "Costco Gas",
+        "Tate's Fuel",
+        "Pilothouse Marina",
+        "Lovesick Cafe",
+    ];
+    let town = ["Madison", "#412", "Exit 87", "East", "I-90"];
+    let mut seed = Seed(0x0E57_2026_1116_0017);
+    for _ in 0..3_000 {
+        let tail = town[seed.pick(town.len())];
+        let worth = |name: &str| {
+            let full = format!("{name} {tail}");
+            let a = fuel_stop_worth(&full);
+            assert_eq!(fuel_stop_worth(&full.to_uppercase()), a, "{full}");
+            a
+        };
+        assert_eq!(worth(large[seed.pick(large.len())]), 2.0);
+        let center = centers[seed.pick(centers.len())];
+        assert_eq!(worth(center), 1.0, "{center}");
+        let station = plain[seed.pick(plain.len())];
+        assert_eq!(worth(station), 0.0, "{station}");
+
+        // The usual cost is the middle pick; fewer than three picks set none.
+        let tiers: Vec<f64> = (1..=5).map(f64::from).collect();
+        let counts: Vec<f64> = (0..5).map(|_| seed.pick(6) as f64).collect();
+        let mut picks = Vec::new();
+        for (tier, n) in tiers.iter().zip(&counts) {
+            picks.extend(std::iter::repeat_n(*tier, *n as usize));
+        }
+        let usual = usual_cost_tier(&tiers, &counts);
+        if picks.len() < 3 {
+            assert!(usual.is_nan(), "{counts:?}");
+        } else {
+            assert_eq!(usual, picks[(picks.len() - 1) / 2], "{counts:?}");
+        }
+
+        // Showers: the sure truck stops, and member gyms where showers are
+        // the chain's standard.
+        let fuel = format!("amenity=fuel;want=shower;brand={center}");
+        assert_eq!(
+            classify(center, &fuel),
+            [1.0, KIND_TRUCK_STOP, 0.0],
+            "{center}"
+        );
+        // The map saying "no shower" beats the brand.
+        assert_eq!(classify(center, &format!("{fuel};shower=no"))[0], 0.0);
+        // A plain station is not a shower.
+        let other = format!("amenity=fuel;want=shower;brand={station}");
+        assert_eq!(classify(station, &other)[0], 0.0, "{station}");
+    }
+    assert!(usual_cost_tier(&[2.0], &[2.0]).is_nan());
+    assert_eq!(usual_cost_tier(&[2.0], &[3.0]), 2.0);
+    assert_eq!(usual_cost_tier(&[1.0, 4.0], &[1.0, 5.0]), 4.0);
+    assert!(usual_cost_tier(&[f64::NAN, 2.0], &[9.0, 2.0]).is_nan());
+    assert!(usual_cost_tier(&[], &[]).is_nan());
+
+    let gym = "leisure=fitness_centre;want=shower";
+    for name in [
+        "Planet Fitness",
+        "LA Fitness",
+        "YMCA of Dane County",
+        "24 Hour Fitness",
+    ] {
+        assert_eq!(classify(name, gym), [1.0, KIND_GYM, 0.0], "{name}");
+    }
+    // The brand tag counts as the name does.
+    assert_eq!(
+        classify(
+            "Fitness Club",
+            "leisure=sports_centre;want=shower;brand=Planet Fitness"
+        ),
+        [1.0, KIND_GYM, 0.0]
+    );
+    // Not every Anytime Fitness has showers; Curves has none; an unknown gym
+    // is not offered; a gym brand that is not a gym on the map is not either.
+    for name in ["Anytime Fitness", "Curves", "Corner Gym", "Iron Works"] {
+        assert_eq!(classify(name, gym), [0.0, KIND_SHOWER, 0.0], "{name}");
+    }
+    assert_eq!(
+        classify("Planet Fitness", "shop=sports;want=shower")[0],
+        0.0
+    );
+    assert_eq!(
+        classify("Planet Fitness", &format!("{gym};shower=no"))[0],
+        0.0
+    );
+    // A gym is only on the shower list.
+    assert_eq!(classify("Planet Fitness", "leisure=fitness_centre")[0], 0.0);
 }

@@ -131,6 +131,7 @@ pub mod scoring;
 pub mod seasonal;
 pub mod share_link;
 pub mod spoken_text;
+pub mod stop_picks;
 pub mod swift_text;
 pub mod tags_and_replies;
 pub mod time_zones;

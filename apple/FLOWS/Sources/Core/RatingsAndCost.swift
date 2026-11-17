@@ -142,6 +142,8 @@ actor YelpLink {
 
     struct BusinessInfo: Sendable {
         let rating: Double?  // 0–5
+        /// How many reviews stand behind the stars, when the provider says.
+        var reviews: Int? = nil
         let price: String?  // "$"…"$$$$"
         var isOpenNow: Bool? = nil
         /// Weekly hours lines, Monday first ("Monday: 9:00 AM – 5:00 PM") —
@@ -222,6 +224,7 @@ actor YelpLink {
             source: .yelp)
         info.status = status
         info.phone = (first["display_phone"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        info.reviews = first["review_count"] as? Int
         cache[key] = (Date(), info)
         if cache.count > 300 { CacheEviction.dropHalf(&cache) }
         return info
@@ -261,7 +264,7 @@ actor GooglePlacesLink {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
         request.setValue(
-            "places.rating,places.priceLevel,places.currentOpeningHours.openNow,"
+            "places.rating,places.userRatingCount,places.priceLevel,places.currentOpeningHours.openNow,"
                 + "places.regularOpeningHours.weekdayDescriptions,"
                 + "places.regularOpeningHours.periods,places.utcOffsetMinutes,"
                 + "places.businessStatus,places.nationalPhoneNumber",
@@ -325,6 +328,7 @@ actor GooglePlacesLink {
             hours: hours, source: .google)
         info.status = status
         info.phone = (first["nationalPhoneNumber"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        info.reviews = first["userRatingCount"] as? Int
         cache[key] = (Date(), info)
         if cache.count > 300 { CacheEviction.dropHalf(&cache) }
         return info

@@ -4091,6 +4091,7 @@ final class AppModel: ObservableObject {
         BufferMemory.shared.erase()
         AlertLengthMemory.shared.erase()  // which alerts were seen, and how long they ran
         RadioHabits.shared.erase()  // which radio types, kinds and playlists were played
+        StopHabits.shared.erase()  // which stops were added from the lists, and their cost
         drivingInWindowSeconds = 0
         drivingSeconds = 0
         restState = .rested

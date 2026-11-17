@@ -21,6 +21,8 @@ pub const KIND_SHOWER: f64 = 5.0;
 pub const KIND_TRUCK_STOP: f64 = 6.0;
 /// A state weigh station or weighbridge.
 pub const KIND_WEIGH: f64 = 7.0;
+/// A gym of a chain where showers are the standard: members only.
+pub const KIND_GYM: f64 = 8.0;
 /// Note codes.
 pub const NOTE_NONE: f64 = 0.0;
 pub const NOTE_ASK_STORE: f64 = 1.0;
@@ -74,6 +76,10 @@ fn is_truck_stop(name: &str, tags: &str) -> bool {
         || joined.contains("flying j")
         || joined.contains("travelcenters")
         || joined.contains("travel centers of america")
+        // Truck stops where showers are certain (owner, 2026-11-16).
+        || joined.contains("sapp bros")
+        || joined.contains("iowa 80")
+        || joined.contains("little america")
 }
 
 /// A Buc-ee's: restrooms and a place to stretch for the rest list only. Its
@@ -126,6 +132,23 @@ fn access_ok(tags: &str) -> bool {
     !matches!(tag(tags, "access"), Some("private" | "no" | "customers"))
 }
 
+/// A gym with showers a member can use (owner, 2026-11-16): a fitness centre
+/// of a chain where showers are the standard in every club. Anytime Fitness
+/// is left out: most clubs have showers, not all.
+fn is_shower_gym(name: &str, tags: &str) -> bool {
+    if !matches!(
+        tag(tags, "leisure"),
+        Some("fitness_centre" | "sports_centre")
+    ) {
+        return false;
+    }
+    let text = format!("{} {}", name, tag(tags, "brand").unwrap_or(""));
+    if words(&text).join(" ").contains("anytime fitness") {
+        return false;
+    }
+    crate::places_text::gym_has_showers(&text) == Some(true)
+}
+
 /// A shower for a driver (D-N): a truck stop of a major brand, or an OSM
 /// shower that is not a pool, bath house or spa.
 fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
@@ -135,6 +158,9 @@ fn classify_shower(name: &str, tags: &str) -> [f64; 3] {
     }
     if is_truck_stop(name, tags) {
         return [1.0, KIND_TRUCK_STOP, NOTE_NONE];
+    }
+    if is_shower_gym(name, tags) {
+        return [1.0, KIND_GYM, NOTE_NONE];
     }
     if is_bathing_place(name, tags) || !access_ok(tags) {
         return [0.0, KIND_SHOWER, NOTE_NONE];

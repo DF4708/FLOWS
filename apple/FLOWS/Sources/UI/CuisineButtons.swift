@@ -55,32 +55,50 @@ struct FoodSearchBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-            HStack(spacing: GoldenLive.gap(6)) {
-                TextField("Search food on this road", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .scaledFont(.caption)
-                    .onSubmit { asked = text.trimmingCharacters(in: .whitespaces) }
-                    .onChange(of: text) { _, new in
-                        if new.trimmingCharacters(in: .whitespaces).isEmpty { asked = "" }
-                    }
-                #if os(iOS)
+            // A cuisine button was pressed: the search box is not needed
+            // (owner, 2026-11-16). The pick shows with an X back to the buttons.
+            if FoodCategory(rawValue: asked) != nil {
+                HStack(spacing: GoldenLive.gap(6)) {
+                    Text(asked)
+                        .scaledFont(size: 14, weight: .bold)
+                    Spacer(minLength: 4)
                     Button {
-                        guard !listening else { return }
-                        listening = true
-                        VoiceReply.shared.listenForDictation { transcript in
-                            listening = false
-                            guard let transcript, !transcript.isEmpty else { return }
-                            text = transcript
-                            asked = transcript.trimmingCharacters(in: .whitespaces)
-                        }
+                        text = ""
+                        asked = ""
                     } label: {
-                        Image(systemName: listening ? "mic.fill" : "mic")
-                            .foregroundStyle(listening ? Theme.cta : Color.secondary)
-                            .goldenFrame(minWidth: 32, minHeight: 32)
+                        CloseGlyph(tint: .primary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Say what to eat")
-                #endif
+                    .accessibilityLabel("Pick another kind of food")
+                }
+            } else {
+                HStack(spacing: GoldenLive.gap(6)) {
+                    TextField("Search food on this road", text: $text)
+                        .textFieldStyle(.roundedBorder)
+                        .scaledFont(.caption)
+                        .onSubmit { asked = text.trimmingCharacters(in: .whitespaces) }
+                        .onChange(of: text) { _, new in
+                            if new.trimmingCharacters(in: .whitespaces).isEmpty { asked = "" }
+                        }
+                    #if os(iOS)
+                        Button {
+                            guard !listening else { return }
+                            listening = true
+                            VoiceReply.shared.listenForDictation { transcript in
+                                listening = false
+                                guard let transcript, !transcript.isEmpty else { return }
+                                text = transcript
+                                asked = transcript.trimmingCharacters(in: .whitespaces)
+                            }
+                        } label: {
+                            Image(systemName: listening ? "mic.fill" : "mic")
+                                .foregroundStyle(listening ? Theme.cta : Color.secondary)
+                                .goldenFrame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Say what to eat")
+                    #endif
+                }
             }
             if asked.isEmpty {
                 CuisineButtons { category in

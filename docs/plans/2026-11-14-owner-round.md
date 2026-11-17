@@ -1021,3 +1021,13 @@ not yet looked at on an iPad.
 - Not seen: the Mac copy (window capture failed three times, screen likely locked).
 - Showers: no code change. Options given to the owner (more truck-stop chains, gyms marked members only).
 - Sweep seed 5500 (driving and planning, three sizes) passed, worst open 372 ms.
+
+## Fifteenth pass, 2026-11-16 (sixteenth owner post and the vehicle icon note)
+
+- **Vehicle icon (owner note, same day).** Only a live drive draws the vehicle alone and swaps flat pictures by angle (back, a lean into a turn, a side in the turn, the roof on a flat map). Every other screen keeps the round icon as before (`ContentView.travelerMarker`, `VehicleAspect.drawing`). Seen on the iPhone 17: round icon while planning, car back view with no circle while driving. Limit: Apple ships all four views only for the car and the SUV; pickup, van, box truck, 18 wheeler and motorcycle have a side picture only, so they need drawn art to turn.
+- **Top three rows** on phones for Trip Options lists, meal lists, Radio types and Where to suggestions (`ScrollWhenTight(topRows:)`, `StopPicks.rowsInView`). Seen on the iPhone 17.
+- **Ranking in Rust** (`flows_core::stop_picks`): fuel cut to the stretch up to the red line with green, yellow and red dots; other lists by special worth, past picks, stars, reviews, usual cost, miles off the road; a place known to be closed sinks below every open one. Central test `seeded_fuel_lists_stop_at_the_red_line`.
+- **Food.** Cuisine button hides the search bar; meal windows are the middle 30 minutes; a picked meal drops out of the next lists.
+- **Map place box** has no question line; **website row** above the phone number; **Radio** lists playable stations first.
+- **PDF page** redrawn (blue name band, three fact boxes, every stop with its picture, banded steps, footer). Fault fixed: the old sheet listed only the first stop. Not yet seen rendered in the print preview.
+- Checks: Swift format clean; typecheck OK for Mac and iOS; Rust 689 passed, 0 failed; FLOWSTests succeeded; iOS build succeeded. Mac build, sweep, iPad and Mac walks not run in this pass.

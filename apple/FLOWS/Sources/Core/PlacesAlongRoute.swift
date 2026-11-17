@@ -20,7 +20,7 @@ enum PlaceKind: Hashable, Sendable {
 }
 
 enum PlaceIcon: Equatable, Sendable {
-    case restroom, truck, store, fuel, food, bed, scale, shower, sight
+    case restroom, truck, store, fuel, food, bed, scale, shower, sight, gym
 }
 
 struct AlongPlace: Identifiable, Equatable, Sendable {
@@ -78,6 +78,8 @@ enum PlaceList: Equatable, Sendable {
 @MainActor
 enum PlacesAlongRoute {
     private static var cache: [String: [AlongPlace]] = [:]
+    /// The last stretch looked at for a list, when only a stretch was asked.
+    private static var stretches: [String: (from: Double, to: Double, places: [AlongPlace])] = [:]
 
     private static let maxOffMiles = 5.0
     private static let metersPerMile = 1609.344
@@ -107,10 +109,25 @@ enum PlacesAlongRoute {
     /// ready (D-O), so the screen can say "Still looking…".
     static func list(
         _ kind: PlaceKind, route: PlannedRoute, refresh: Bool = false, spread: Bool = true,
+        miles: ClosedRange<Double>? = nil,
         early: ((PlaceList) -> Void)? = nil, stillLooking: (() -> Void)? = nil
     ) async -> PlaceList {
         let key = "\(route.id.uuidString)/\(kind)"
         if !refresh, let hit = cache[key] { return answer(hit, spread: spread) }
+        if let miles {
+            // Only a stretch of the road is asked for (owner, 2026-11-16: fuel
+            // up to the red line, a meal inside its half hour), so the first
+            // rows come sooner. A stretch already looked at is not asked twice.
+            if !refresh, let part = stretches[key], part.from <= miles.lowerBound + 0.5,
+                part.to >= miles.upperBound - 0.5
+            {
+                return answer(part.places, spread: spread)
+            }
+            dropPreload(except: nil, route: route)
+            return await load(
+                kind, route: route, key: key, spread: spread, miles: miles, early: early,
+                stillLooking: stillLooking)
+        }
         // A list that was started ahead is joined, not asked a second time.
         if !refresh, spread, let running = ahead[key] {
             if let rows = aheadRows[key] { early?(rows) }
@@ -163,6 +180,7 @@ enum PlacesAlongRoute {
 
     private static func load(
         _ kind: PlaceKind, route: PlannedRoute, key: String, spread: Bool,
+        miles: ClosedRange<Double>? = nil,
         early: ((PlaceList) -> Void)?, stillLooking: (() -> Void)?
     ) async -> PlaceList {
         let flat = route.flatCoordinates
@@ -211,14 +229,21 @@ enum PlacesAlongRoute {
                 complete = fromMap != nil && (fromState?.complete ?? false)
             }
         default:
-            candidates = await mapKitCandidates(kind, route: route, totalMiles: total, progress: soFar)
+            candidates = await mapKitCandidates(
+                kind, route: route, totalMiles: total, miles: miles, progress: soFar)
         }
         guard let candidates else {
             return .failed("Could not look for places right now. Check your connection and try again.")
         }
         let places = sideChecked(corridor(candidates, flat: flat), route: route, kind: kind)
         // A list missing the map's rows is shown but not remembered.
-        if complete { cache[key] = places }
+        if complete {
+            if let miles {
+                stretches[key] = (miles.lowerBound, miles.upperBound, places)
+            } else {
+                cache[key] = places
+            }
+        }
         return answer(places, spread: spread)
     }
 
@@ -231,14 +256,52 @@ enum PlacesAlongRoute {
     /// like the other lists (D-Q): the Food search's entry point. Rows come
     /// back in road order within 5 miles of the road; the screen cuts them by
     /// its own stretch.
-    static func search(_ query: String, route: PlannedRoute) async -> PlaceList {
+    ///
+    /// With `stretches` (owner, 2026-11-16: a meal's half hour of road) only
+    /// those miles are asked about, the first stretch first, and `early` gets
+    /// the rows found so far after each one, so the first meal shows while
+    /// the later ones are still being looked for.
+    static func search(
+        _ query: String, route: PlannedRoute, stretches: [ClosedRange<Double>] = [],
+        early: (([AlongPlace]) -> Void)? = nil
+    ) async -> PlaceList {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return .empty(emptyText) }
-        let key = "\(route.id.uuidString)/search:\(words.lowercased())"
-        if let hit = cache[key] { return answer(hit, spread: false) }
+        let whole = "\(route.id.uuidString)/search:\(words.lowercased())"
+        if let hit = cache[whole] { return answer(hit, spread: false) }
         let flat = route.flatCoordinates
         guard flat.count >= 4 else { return .failed("This route has no road to look along.") }
         let total = route.distanceMeters / metersPerMile
+        if !stretches.isEmpty {
+            var places: [AlongPlace] = []
+            var answered = false
+            for stretch in stretches.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+                if Task.isCancelled { return .failed("Stopped looking.") }
+                let key = "\(whole)@\(Int(stretch.lowerBound))-\(Int(stretch.upperBound))"
+                var part = cache[key]
+                if part == nil,
+                    let found = await mapKitSearch(
+                        query: words, icon: .food, route: route, totalMiles: total,
+                        attractionsOnly: false, payScaleNote: false, miles: stretch)
+                {
+                    let rows = sideChecked(corridor(found, flat: flat), route: route, kind: .food)
+                    cache[key] = rows
+                    part = rows
+                }
+                guard let part else { continue }
+                answered = true
+                for place in part where !places.contains(where: { $0.id == place.id }) {
+                    places.append(place)
+                }
+                places.sort { $0.milesAlong < $1.milesAlong }
+                early?(places)
+            }
+            guard answered else {
+                return .failed("Could not look for places right now. Check your connection and try again.")
+            }
+            return answer(places, spread: false)
+        }
+        let key = whole
         guard
             let found = await mapKitSearch(
                 query: words, icon: .food, route: route, totalMiles: total, attractionsOnly: false,
@@ -484,6 +547,7 @@ enum PlacesAlongRoute {
 
     private static func mapKitCandidates(
         _ kind: PlaceKind, route: PlannedRoute, totalMiles: Double,
+        miles: ClosedRange<Double>? = nil,
         progress: (([Candidate]) -> Void)?
     ) async -> [Candidate]? {
         let query: String
@@ -500,7 +564,7 @@ enum PlacesAlongRoute {
         return await mapKitSearch(
             query: query, icon: icon, route: route, totalMiles: totalMiles,
             attractionsOnly: kind == .tourist, payScaleNote: kind == .weighStations,
-            progress: progress)
+            miles: miles, progress: progress)
     }
 
     /// One words search repeated from the start of the road to its end, each
@@ -508,18 +572,22 @@ enum PlacesAlongRoute {
     private static func mapKitSearch(
         query: String, icon: PlaceIcon, route: PlannedRoute, totalMiles: Double,
         attractionsOnly: Bool, payScaleNote: Bool,
+        miles: ClosedRange<Double>? = nil,
         progress: (([Candidate]) -> Void)? = nil
     ) async -> [Candidate]? {
         var centers: [CLLocationCoordinate2D] = []
         // Every centre from the start to the end; a very long route widens
         // the step instead of dropping its far end.
-        let step = max(searchStepMiles, totalMiles / Double(maxSearchCenters - 1))
-        var mile = 0.0
-        while mile < totalMiles {
+        // A stretch is asked from its own start to its own end.
+        let first = max(0, min(miles?.lowerBound ?? 0, totalMiles))
+        let last = max(first, min(miles?.upperBound ?? totalMiles, totalMiles))
+        let step = max(searchStepMiles, (last - first) / Double(maxSearchCenters - 1))
+        var mile = first
+        while mile < last {
             if let p = route.point(atMile: mile) { centers.append(p.coordinate) }
             mile += step
         }
-        if let end = route.point(atMile: totalMiles) { centers.append(end.coordinate) }
+        if let end = route.point(atMile: last) { centers.append(end.coordinate) }
         guard !centers.isEmpty else { return [] }
         var hits: [Hit] = []
         var answered = false
@@ -660,7 +728,12 @@ enum PlacesAlongRoute {
     private static let truckStopTable = ShowerAvailability.LocationTable.loadBundled()
 
     /// Name pattern of the chains that run truck stops with showers and parking.
-    private static let truckStopNames = "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel"
+    private static let truckStopNames =
+        "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel|Sapp Bros|Iowa 80|Little America"
+    /// Gym chains where member showers are the standard in every club (owner
+    /// 2026-11-16); rest_filter.rs has the last word.
+    private static let showerGyms =
+        "Planet Fitness|LA Fitness|Gold.s Gym|Crunch|24 Hour Fitness|YMCA|YWCA|Life Time|Equinox"
     /// Buc-ee's is a rest stop only: no overnight parking, no driver showers.
     private static let bucees = "Buc-ee"
 
@@ -698,7 +771,10 @@ enum PlacesAlongRoute {
         case .showers:
             // Real shower tags, and truck stops that have showers; pools, bath
             // houses and spas are dropped in rest_filter.rs.
-            body = "nwr[\"amenity\"=\"shower\"]\(around);nwr[\"shower\"=\"yes\"]\(around);" + stops
+            body =
+                "nwr[\"amenity\"=\"shower\"]\(around);nwr[\"shower\"=\"yes\"]\(around);" + stops
+                + "nwr[\"leisure\"~\"fitness_centre|sports_centre\"][\"name\"~\"\(showerGyms)\",i]\(around);"
+                + "nwr[\"leisure\"~\"fitness_centre|sports_centre\"][\"brand\"~\"\(showerGyms)\",i]\(around);"
         case .rest:
             body =
                 "nwr[\"highway\"=\"rest_area\"]\(around);nwr[\"highway\"=\"services\"]\(around);"
@@ -796,6 +872,7 @@ enum PlacesAlongRoute {
         let words = b.split { !$0.isLetter }.map(String.init)
         return words.contains("pilot") || words.contains("petro") || words.contains("ta")
             || words.contains("loves") || b.contains("love's") || b.contains("flying j")
+            || b.contains("sapp bros") || b.contains("iowa 80") || b.contains("little america")
             || b.contains("travelcenters") || b.contains("travel centers of america")
     }
 
@@ -847,6 +924,7 @@ enum PlacesAlongRoute {
                 (icon, fallback) =
                     kind == .showers ? (.shower, "Truck stop with showers") : (.truck, "Truck stop")
             case 7: (icon, fallback) = (.scale, "Weigh station")
+            case 8: (icon, fallback) = (.gym, "Gym with showers")
             default:
                 switch kind {
                 case .showers: (icon, fallback) = (.shower, "Showers")
@@ -865,7 +943,7 @@ enum PlacesAlongRoute {
             case 1: warning = "Ask in the store"
             case 2: warning = "Check that it is open"
             case 3: warning = "Restrooms only"
-            default: warning = nil
+            default: warning = restKind == 8 ? "Members only" : nil
             }
             out.append(
                 Candidate(

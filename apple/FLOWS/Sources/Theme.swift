@@ -428,11 +428,22 @@ struct ScrollWhenTight<Content: View>: View {
     /// row shows cut in half at rest and the cut reads as "more below" (the
     /// same cue the drive-screen windows give).
     var fadesFoot = false
+    /// Show only this many rows at rest; the rest are a scroll away (owner,
+    /// 2026-11-16: the top three, so the road stays in view). Rows say which
+    /// they are with `.topRow(_:)`.
+    var topRows: Int?
     @ViewBuilder var content: Content
+    @State private var rowEdges = TopRowEdges()
     /// The content's own height, measured inside the scroll view. Zero until
     /// the first measurement, so a new region opens instead of claiming the
     /// whole window for a moment.
     @State private var contentHeight: CGFloat = 0
+
+    /// The room at rest: the cap, or the foot of the last top row if lower.
+    private var cap: CGFloat {
+        guard let topRows, topRows > 0, let foot = rowEdges.bottoms[topRows - 1] else { return maxHeight }
+        return min(maxHeight, foot)
+    }
 
     var body: some View {
         if holdsNoState {
@@ -453,10 +464,12 @@ struct ScrollWhenTight<Content: View>: View {
                     let next = growsOnly ? max(contentHeight, height) : height
                     if abs(next - contentHeight) > 0.5 { contentHeight = next }
                 }
+                .coordinateSpace(name: TopRowEdges.space)
+                .environment(rowEdges)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .footFade(fadesFoot && contentHeight > maxHeight + 0.5)
-            .frame(maxHeight: min(contentHeight, maxHeight))
+            .footFade((fadesFoot || topRows != nil) && contentHeight > cap + 0.5)
+            .frame(maxHeight: min(contentHeight, cap))
         }
     }
 }
@@ -1025,4 +1038,32 @@ struct GoldenHug: Layout {
                 proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
+}
+
+/// Where each numbered row of a top-rows list ends, measured inside the
+/// list, so the list can stop at the foot of its third row.
+@MainActor
+@Observable
+final class TopRowEdges {
+    static let space = "topRows"
+    var bottoms: [Int: CGFloat] = [:]
+}
+
+private struct TopRowMark: ViewModifier {
+    let index: Int
+    @Environment(TopRowEdges.self) private var edges: TopRowEdges?
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .named(TopRowEdges.space)).maxY
+        } action: { foot in
+            guard let edges, abs((edges.bottoms[index] ?? -1) - foot) > 0.5 else { return }
+            edges.bottoms[index] = foot
+        }
+    }
+}
+
+extension View {
+    /// Say which row of a `ScrollWhenTight(topRows:)` list this is (0 first).
+    func topRow(_ index: Int) -> some View { modifier(TopRowMark(index: index)) }
 }

@@ -86,6 +86,63 @@ struct PlaceListView: View {
     /// The button and words the rows on screen belong to.
     @State private var shownFor: String?
     @ObservedObject private var stars = FoodSearchStars.shared
+    @ObservedObject private var habits = StopHabits.shared
+    @Environment(\.golden) private var golden
+    /// The fuel plan and chosen fuel stops the Fuel list is cut by (owner,
+    /// 2026-11-16): stations are offered from the last fuel stop to the
+    /// next red line only.
+    @State private var fuel: FuelCut?
+    /// Stars, review counts and cost for the places at the top, asked after
+    /// the first rows are up; the list is put in order once more with them.
+    @State private var facts: [String: StopRanking.Facts] = [:]
+
+    private struct FuelCut: Equatable {
+        var plan: FuelPlan
+        var stops: [Double]
+        var window: StopPicks.FuelWindow
+    }
+
+    /// One row of the list and, on the Fuel list, where it sits in the stretch.
+    private struct Shown: Identifiable {
+        let place: AlongPlace
+        let band: StopPicks.Band?
+        var id: String { place.id }
+    }
+
+    private var tripMiles: Double { route.distanceMeters / 1609.344 }
+
+    /// The stretch the Fuel list looks at on this road, from this vehicle's
+    /// tank and the fuel stops already added.
+    private func fuelCut() -> FuelCut? {
+        guard kind == .fuel, search.isEmpty else { return nil }
+        let stops = model.plannedStops.filter(\.isFuel).compactMap { stop -> FuelStop? in
+            let at = stop.item.placemark.coordinate
+            guard let mile = PlacesAlongRoute.milesAlong(of: at, route: route) else { return nil }
+            return FuelStop(mile: mile, coordinate: at)
+        }
+        let plan = FuelPoints.compute(route: route, vehicle: model.vehicle, stops: stops)
+        let miles = stops.map(\.mile)
+        return FuelCut(
+            plan: plan, stops: miles,
+            window: StopPicks.fuelWindow(hereMile: 0, endMile: tripMiles, stops: miles, plan: plan))
+    }
+
+    /// The rows in the order to show them: fuel by its stretch and bands,
+    /// food and hotels best first, the rest in road order.
+    private func ordered(_ places: [AlongPlace]) -> [Shown] {
+        let base = shown(places)
+        // A typed search keeps the order the search gave; a food search (a
+        // cuisine press) is still put best first.
+        guard search.isEmpty || kind == .food else { return base.map { Shown(place: $0, band: nil) } }
+        if kind == .fuel, let fuel {
+            let rows = base.map { StopRanking.row($0, kind: .fuel, facts: facts[$0.id]) }
+            let (_, order) = StopPicks.fuelOrder(
+                hereMile: 0, endMile: tripMiles, budget: habits.usualCost(kind: .fuel),
+                stops: fuel.stops, plan: fuel.plan, rows: rows)
+            return order.map { Shown(place: base[$0.index], band: $0.band) }
+        }
+        return StopRanking.ranked(base, kind: kind, facts: facts).map { Shown(place: $0, band: nil) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
@@ -115,15 +172,24 @@ struct PlaceListView: View {
             // An answer for a button the driver has left must not land: it
             // would put that button's places under this one's heading.
             let found: PlaceList
+            // The Fuel list asks the map only about the stretch the tank
+            // covers, so its first rows come sooner; a tank that covers the
+            // whole road asks about all of it, as before.
+            let cut = fuelCut()
+            if cut != fuel { fuel = cut }
+            var stretch: ClosedRange<Double>?
+            if let window = cut?.window, window.from > 0.5 || window.red != nil {
+                stretch = window.from...max(window.from, window.red ?? tripMiles)
+            }
             if search.isEmpty {
                 found = await PlacesAlongRoute.list(
-                    kind, route: route, refresh: refresh > 0,
+                    kind, route: route, refresh: refresh > 0, spread: stretch == nil, miles: stretch,
                     early: { partial in
                         guard !keptRows, !Task.isCancelled, case .ready(let places) = partial
                         else { return }
                         list = partial
                         shownFor = asked
-                        FoodSearchStars.shared.show(shown(places), kind: kind)
+                        FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
                     },
                     stillLooking: kind == .truckParking
                         ? { if !Task.isCancelled { notice = PlacesAlongRoute.stillLookingText } }
@@ -139,7 +205,9 @@ struct PlaceListView: View {
             shownFor = asked
             loading = false
             if case .ready(let places)? = list {
-                if kind == .fuel, search.isEmpty {
+                // Stations past the end are looked for only when the list
+                // reaches the end of the road.
+                if kind == .fuel, search.isEmpty, cut?.window.red == nil {
                     model.fuelMilesPastEnd = (
                         route.id,
                         FuelPoints.milesPastEnd(
@@ -148,7 +216,26 @@ struct PlaceListView: View {
                     )
                     model.recomputeFuelPlan()
                 }
-                FoodSearchStars.shared.show(shown(places), kind: kind)
+                FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
+                // Stars, reviews and cost for the top rows, then one more
+                // sort; not under a row the driver has already pressed.
+                if search.isEmpty || kind == .food, StopRanking.ranks(kind) {
+                    // A closed place drops down the list and others take its
+                    // row: the new top rows are asked about too, three
+                    // rounds at most.
+                    var asked: Set<String> = []
+                    for _ in 0..<3 {
+                        let top = ordered(places).map(\.place).prefix(StopRanking.askedAbout)
+                            .filter { facts[$0.id] == nil && !asked.contains($0.id) }
+                        if top.isEmpty { break }
+                        asked.formUnion(top.map(\.id))
+                        let known = await StopRanking.facts(for: Array(top))
+                        if Task.isCancelled || stars.focusID != nil { return }
+                        if known.isEmpty { break }
+                        facts.merge(known) { _, new in new }
+                        FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
+                    }
+                }
             } else {
                 FoodSearchStars.shared.clear(kind)
             }
@@ -165,14 +252,21 @@ struct PlaceListView: View {
             }
         case .ready(let places)?:
             // A pressed map mark brings its row into view (owner 2026-11-15).
+            // The top rows show; the rest are a scroll away, so the road
+            // stays in view on a small screen (owner 2026-11-16).
+            let rows = ordered(places)
             ScrollViewReader { scroller in
-                LazyVStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
-                    ForEach(shown(places)) { place in row(place).id(place.id) }
-                    if loading {
-                        HStack(spacing: GoldenLive.gap(6)) {
-                            ProgressView().controlSize(.small)
-                            Text("Looking farther along the road...")
-                                .scaledFont(.caption).foregroundStyle(.secondary)
+                ScrollWhenTight(topRows: StopPicks.rowsInView(screen: golden.size)) {
+                    LazyVStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, shown in
+                            row(shown.place, band: shown.band).id(shown.id).topRow(index)
+                        }
+                        if loading {
+                            HStack(spacing: GoldenLive.gap(6)) {
+                                ProgressView().controlSize(.small)
+                                Text("Looking farther along the road...")
+                                    .scaledFont(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -207,14 +301,22 @@ struct PlaceListView: View {
         }
     }
 
-    private func row(_ place: AlongPlace) -> some View {
-        HStack(alignment: .top, spacing: GoldenLive.gap(8)) {
+    private func row(_ place: AlongPlace, band: StopPicks.Band? = nil) -> some View {
+        // The picture sits level with the middle of its card.
+        HStack(alignment: .center, spacing: GoldenLive.gap(8)) {
             Image(systemName: place.isPublicToilet ? "toilet.fill" : Self.symbol(place.icon))
                 .scaledFont(size: 14, weight: .bold)
-                .foregroundStyle((place.icon == .restroom || place.isPublicToilet) ? Color.blue : Theme.cta)
+                .foregroundStyle(Self.tint(place))
                 .goldenFrame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
-                Text(BrandMark.displayName(place.name)).scaledFont(size: 13, weight: .semibold).lineLimit(1)
+                HStack(spacing: GoldenLive.gap(4)) {
+                    if let band {
+                        Circle().fill(Self.bandColor(band))
+                            .goldenFrame(width: 9, height: 9)
+                            .accessibilityLabel(Self.bandWords(band))
+                    }
+                    Text(BrandMark.displayName(place.name)).scaledFont(size: 13, weight: .semibold).lineLimit(1)
+                }
                 Text(
                     "\(place.milesAlong.fixed(0)) mi along, \(place.milesFromRoute.fixed(1)) mi off the road"
                 )
@@ -269,6 +371,11 @@ struct PlaceListView: View {
     private func add(_ place: AlongPlace) {
         let item = place.mapItem
         let symbol = place.isPublicToilet ? "toilet.fill" : Self.symbol(place.icon)
+        if search.isEmpty || kind == .food {
+            habits.picked(
+                kind: kind, name: place.name,
+                costTier: facts[place.id]?.costTier ?? BrandKnowledge.costTier(name: place.name))
+        }
         Task { notice = await model.addToTrip(item, fuel: kind == .fuel, symbol: symbol) }
     }
 
@@ -306,6 +413,30 @@ struct PlaceListView: View {
         }
     }
 
+    /// The dot beside a fuel station's name: where it sits against the
+    /// yellow and red lines on the road.
+    static func bandColor(_ band: StopPicks.Band) -> Color {
+        switch band {
+        case .green: Theme.riskGreen
+        case .yellow: Theme.riskYellow
+        case .red: Theme.riskRed
+        }
+    }
+
+    static func bandWords(_ band: StopPicks.Band) -> String {
+        switch band {
+        case .green: "Near the start of this tank"
+        case .yellow: "Near the yellow line"
+        case .red: "Near the red line"
+        }
+    }
+
+    /// Blue for a restroom, pink for a members-only gym, the app colour for the rest.
+    static func tint(_ place: AlongPlace) -> Color {
+        if place.icon == .restroom || place.isPublicToilet { return .blue }
+        return place.icon == .gym ? .pink : Theme.cta
+    }
+
     static func symbol(_ icon: PlaceIcon) -> String {
         switch icon {
         case .restroom: "toilet.fill"
@@ -317,6 +448,7 @@ struct PlaceListView: View {
         case .scale: "scalemass.fill"
         case .shower: "shower.fill"
         case .sight: "star.fill"
+        case .gym: "dumbbell.fill"
         }
     }
 }

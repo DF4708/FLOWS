@@ -3234,11 +3234,23 @@ struct NavigationHUD: View {
             // The stations are rows of the card's one list (owner,
             // 2026-11-14): past the last of them the next radio type comes
             // up, with no second list to get stuck in.
-            ForEach(model.radioBrowser.stations.prefix(30)) { station in
-                amfmStationRow(station)
+            // The top rows show and the rest roll inside their own small
+            // window (owner, 2026-11-16), so the next radio type and the
+            // road stay in view.
+            ScrollWhenTight(topRows: radioTopRows) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                    ForEach(Array(model.radioBrowser.stations.prefix(30).enumerated()), id: \.element.id) {
+                        index, station in
+                        amfmStationRow(station).topRow(index)
+                    }
+                }
             }
         }
     }
+
+    /// Rows a radio type shows before it rolls: three on a phone, more
+    /// where the screen has room for the card and the road together.
+    private var radioTopRows: Int { StopPicks.rowsInView(screen: golden.size) }
 
     /// The service the streaming chips and search play on: the picked one
     /// when it plays here, else Apple Music.
@@ -3515,20 +3527,26 @@ struct NavigationHUD: View {
                     }
                 })
             let feeds = scannerFeeds
-            ForEach(feeds) { feed in
-                let playing = scannerPlayingID == feed.id
-                let index = feeds.firstIndex { $0.id == feed.id } ?? 0
-                stationRow(
-                    "\(feed.city) — \(feed.what)",
-                    detail: "City 911 list, \(feed.delay)",
-                    playing: playing,
-                    play: { watchScannerFeed(feed) },
-                    pause: {
-                        model.openDispatch.watchedFeedID = nil
-                        model.scanner.enabled = false
-                    },
-                    back: { watchScannerFeed(feeds[(index - 1 + feeds.count) % feeds.count]) },
-                    forward: { watchScannerFeed(feeds[(index + 1) % feeds.count]) })
+            ScrollWhenTight(topRows: radioTopRows) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                    ForEach(feeds) { feed in
+                        let playing = scannerPlayingID == feed.id
+                        let index = feeds.firstIndex { $0.id == feed.id } ?? 0
+                        stationRow(
+                            "\(feed.city) — \(feed.what)",
+                            detail: "City 911 list, \(feed.delay)",
+                            playing: playing,
+                            play: { watchScannerFeed(feed) },
+                            pause: {
+                                model.openDispatch.watchedFeedID = nil
+                                model.scanner.enabled = false
+                            },
+                            back: { watchScannerFeed(feeds[(index - 1 + feeds.count) % feeds.count]) },
+                            forward: { watchScannerFeed(feeds[(index + 1) % feeds.count]) }
+                        )
+                        .topRow(index)
+                    }
+                }
             }
             if let status = model.openDispatch.status, model.scanner.enabled {
                 Text(status).scaledFont(.caption).foregroundStyle(.secondary)
@@ -3568,28 +3586,37 @@ struct NavigationHUD: View {
     private var emergencyRadioSection: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
             weatherRadioSection
-            // The station that speaks for where the driver is (D7): NOAA's
-            // own transmitter by GPS, to tune by hand on a weather-band radio.
-            ForEach(weatherDialRows, id: \.transmitter.callSign) { near in
-                let miles = (near.meters / 1609.344).fixed(0)
-                let far = near.meters > WeatherTransmitters.usualReachMeters
-                tuneByHandRow(
-                    "Weather band \(near.transmitter.megahertz) MHz",
-                    detail: "\(near.transmitter.site), \(near.transmitter.state) "
-                        + "(\(near.transmitter.callSign)), \(miles) mi away"
-                        + (far ? ". May be too far to hear." : ""))
+            // Stations with a play button come first; the ones to tune by
+            // hand on the car's own radio sit under them (owner, 2026-11-16).
+            let relays = nearbyRelays
+            ScrollWhenTight(topRows: radioTopRows) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
+                    ForEach(Array(relays.enumerated()), id: \.element.channel.id) { index, near in
+                        let playing =
+                            model.radio.playingChannelID == near.channel.id && !model.radio.isPaused
+                        stationRow(
+                            near.channel.name,
+                            detail: "Weather radio, \((near.meters / 1609.344).fixed(0)) mi away",
+                            playing: playing,
+                            play: { playStation(near.channel) },
+                            pause: { model.radio.stop() }
+                        )
+                        .topRow(index)
+                    }
+                    onDeviceRows(from: relays.count)
+                    // The station that speaks for where the driver is (D7): NOAA's
+                    // own transmitter by GPS, to tune by hand on a weather-band radio.
+                    ForEach(weatherDialRows, id: \.transmitter.callSign) { near in
+                        let miles = (near.meters / 1609.344).fixed(0)
+                        let far = near.meters > WeatherTransmitters.usualReachMeters
+                        tuneByHandRow(
+                            "Weather band \(near.transmitter.megahertz) MHz",
+                            detail: "\(near.transmitter.site), \(near.transmitter.state) "
+                                + "(\(near.transmitter.callSign)), \(miles) mi away"
+                                + (far ? ". May be too far to hear." : ""))
+                    }
+                }
             }
-            ForEach(nearbyRelays, id: \.channel.id) { near in
-                let playing =
-                    model.radio.playingChannelID == near.channel.id && !model.radio.isPaused
-                stationRow(
-                    near.channel.name,
-                    detail: "Weather radio, \((near.meters / 1609.344).fixed(0)) mi away",
-                    playing: playing,
-                    play: { playStation(near.channel) },
-                    pause: { model.radio.stop() })
-            }
-            onDeviceRows
         }
     }
 
@@ -3752,8 +3779,16 @@ struct NavigationHUD: View {
     /// The road alert channels, under the weather radio: the cab channels
     /// that stream get a play button; the rest say what to tune by hand.
     @ViewBuilder
-    private var onDeviceRows: some View {
-        Group {
+    /// `first` is this group's first row number in the section's top rows.
+    private func onDeviceRows(from first: Int) -> some View {
+        let streams = TruckerRadio.frequencyGuide.filter { model.radio.cabStream(for: $0.0) != nil }
+        let byHand: [(String, String)] = TruckerRadio.frequencyGuide
+            .filter { model.radio.cabStream(for: $0.0) == nil }
+            .compactMap { channel, what in
+                if model.truckerUI { return (channel, what) }
+                return TruckerRadio.carBandLabel(channel).map { ($0, what) }
+            }
+        return Group {
             // Each cab channel gets its own row + play button. CB (27 MHz) and
             // Highway Advisory AM are LOCAL two-way/low-power broadcasts with
             // no licensed internet relays — those play buttons stay disabled
@@ -3761,40 +3796,31 @@ struct NavigationHUD: View {
             // gains a stream URL (trucker_radio.json) lights up.
             // Playable stations lead; channels with no internet relay
             // collapse into one line below instead of a wall of grayed rows.
-            ForEach(
-                TruckerRadio.frequencyGuide.filter {
-                    model.radio.cabStream(for: $0.0) != nil
-                }, id: \.0
-            ) { channel, what in
-                if let stream = model.radio.cabStream(for: channel) {
+            ForEach(Array(streams.enumerated()), id: \.element.0) { index, row in
+                if let stream = model.radio.cabStream(for: row.0) {
                     stationRow(
-                        channel, detail: what,
+                        row.0, detail: row.1,
                         playing: model.radio.playingChannelID == stream.id
                             && !model.radio.isPaused,
                         play: {
                             radioHabits.used(.emergency)
                             model.radio.play(stream)
                         },
-                        pause: { model.radio.stop() })
+                        pause: { model.radio.stop() }
+                    )
+                    .topRow(first + index)
                 }
             }
             // No law-enforcement row. There is no lawful, keyless feed to
             // offer, and a paragraph explaining WHY a thing is missing takes
             // more of the card than the thing would have — so it is simply
             // absent, the way an unavailable channel should be.
-            let overAir = TruckerRadio.frequencyGuide.filter {
-                model.radio.cabStream(for: $0.0) == nil
-            }
             // One row per channel (owner, 2026-11-14): what to tune by hand
             // and what it reports. Trucker mode lists every cab channel (CB
             // needs a CB set); everyone else sees only what a normal car
             // radio can tune.
-            ForEach(overAir, id: \.0) { channel, what in
-                if model.truckerUI {
-                    tuneByHandRow(channel, detail: what)
-                } else if let dial = TruckerRadio.carBandLabel(channel) {
-                    tuneByHandRow(dial, detail: what)
-                }
+            ForEach(Array(byHand.enumerated()), id: \.offset) { index, row in
+                tuneByHandRow(row.0, detail: row.1).topRow(first + streams.count + index)
             }
         }
     }
