@@ -51,6 +51,11 @@ final class FoodSearchStars: ObservableObject {
         places = Array(found.prefix(Self.most))
     }
 
+    /// Clear the marks a different plain list left behind.
+    func clearOthers(than kind: PlaceKind) {
+        if self.kind != kind, owner == "list" { clear(self.kind) }
+    }
+
     /// Clear the marks, but only the ones `kind`'s list put up.
     func clear(_ kind: PlaceKind, by owner: String = "list") {
         if self.kind == kind, self.owner == owner, !places.isEmpty {
@@ -95,6 +100,46 @@ struct PlaceListView: View {
     /// Stars, review counts and cost for the places at the top, asked after
     /// the first rows are up; the list is put in order once more with them.
     @State private var facts: [String: StopRanking.Facts] = [:]
+    /// The first rows are asked about while the rest of the list still loads.
+    @State private var earlyFacts: Task<Void, Never>?
+
+    /// Stars, reviews, hours and cost for the top rows, then one more sort;
+    /// not under a row the driver has already pressed. A closed place drops
+    /// down the list and others take its row: the new top rows are asked
+    /// about too, three rounds at most.
+    private func learnFacts(_ places: [AlongPlace], for key: String) async {
+        guard search.isEmpty || kind == .food, StopRanking.ranks(kind) else { return }
+        var asked: Set<String> = []
+        for _ in 0..<3 {
+            let top = ordered(places).map(\.place).prefix(StopRanking.askedAbout)
+                .filter { facts[$0.id] == nil && !asked.contains($0.id) }
+            if top.isEmpty { break }
+            asked.formUnion(top.map(\.id))
+            let known = await StopRanking.facts(for: Array(top))
+            if Task.isCancelled || stars.focusID != nil || shownFor != key { return }
+            if known.isEmpty { break }
+            facts.merge(known) { _, new in new }
+            if case .ready(let now)? = list {
+                FoodSearchStars.shared.show(ordered(now).map(\.place), kind: kind)
+            }
+        }
+    }
+
+    /// A row found out by itself whether its place is open (the list's own
+    /// question about it can fail once and is not asked again). What the
+    /// row shows and where it sits must agree: a closed place goes under
+    /// the open ones, not under a row the driver has already pressed.
+    private func rowLearned(open: Bool, id: String) {
+        guard search.isEmpty || kind == .food, StopRanking.ranks(kind), stars.focusID == nil,
+            facts[id]?.isOpen != open
+        else { return }
+        var known = facts[id] ?? StopRanking.Facts()
+        known.isOpen = open
+        facts[id] = known
+        if case .ready(let now)? = list {
+            FoodSearchStars.shared.show(ordered(now).map(\.place), kind: kind)
+        }
+    }
 
     private struct FuelCut: Equatable {
         var plan: FuelPlan
@@ -164,9 +209,14 @@ struct PlaceListView: View {
             // taken off) keeps its rows until the new ones come.
             let asked = "\(kind)/\(search)"
             if shownFor != asked { list = nil }
+            // The marks of the list shown before (hotels under Showers) go
+            // at once; this list puts its own up when its rows come.
+            FoodSearchStars.shared.clearOthers(than: kind)
             // Rows kept from the road before stay whole until the new list
             // is whole: the first few new rows must not take their place.
             let keptRows = list != nil
+            earlyFacts?.cancel()
+            earlyFacts = nil
             loading = true
             PlacesAlongRoute.dropPreload(except: search.isEmpty ? kind : nil, route: route)
             // An answer for a button the driver has left must not land: it
@@ -190,6 +240,9 @@ struct PlaceListView: View {
                         list = partial
                         shownFor = asked
                         FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
+                        if earlyFacts == nil {
+                            earlyFacts = Task { await learnFacts(places, for: asked) }
+                        }
                     },
                     stillLooking: kind == .truckParking
                         ? { if !Task.isCancelled { notice = PlacesAlongRoute.stillLookingText } }
@@ -217,30 +270,16 @@ struct PlaceListView: View {
                     model.recomputeFuelPlan()
                 }
                 FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
-                // Stars, reviews and cost for the top rows, then one more
-                // sort; not under a row the driver has already pressed.
-                if search.isEmpty || kind == .food, StopRanking.ranks(kind) {
-                    // A closed place drops down the list and others take its
-                    // row: the new top rows are asked about too, three
-                    // rounds at most.
-                    var asked: Set<String> = []
-                    for _ in 0..<3 {
-                        let top = ordered(places).map(\.place).prefix(StopRanking.askedAbout)
-                            .filter { facts[$0.id] == nil && !asked.contains($0.id) }
-                        if top.isEmpty { break }
-                        asked.formUnion(top.map(\.id))
-                        let known = await StopRanking.facts(for: Array(top))
-                        if Task.isCancelled || stars.focusID != nil { return }
-                        if known.isEmpty { break }
-                        facts.merge(known) { _, new in new }
-                        FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
-                    }
-                }
+                earlyFacts?.cancel()
+                await learnFacts(places, for: asked)
             } else {
                 FoodSearchStars.shared.clear(kind)
             }
         }
-        .onDisappear { FoodSearchStars.shared.clear(kind) }
+        .onDisappear {
+            earlyFacts?.cancel()
+            FoodSearchStars.shared.clear(kind)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -332,7 +371,8 @@ struct PlaceListView: View {
                 }
                 PlaceFactsLookup(
                     name: place.name, coordinate: place.coordinate, knownPhone: place.phone,
-                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT()
+                    secondsFromGMT: place.mapItem.timeZone?.secondsFromGMT(),
+                    learned: { open in rowLearned(open: open, id: place.id) }
                 )
                 .scaledFont(.caption2)
             }

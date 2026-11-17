@@ -251,7 +251,8 @@ struct TripPDFPage: View {
             .padding(.top, 10)
 
             HStack(spacing: 8) {
-                Text("Step").frame(width: 24, alignment: .trailing)
+                // "Step" does not fit the number column and broke in two.
+                Text("#").frame(width: 24, alignment: .trailing)
                 Text("What to do").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Miles").frame(width: 56, alignment: .trailing)
             }

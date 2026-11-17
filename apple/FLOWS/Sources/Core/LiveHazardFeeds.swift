@@ -1265,6 +1265,9 @@ actor LiveHazardFeedFetcher {
                 let (data, resp) = try? await ThrottledNet.fetch(u),
                 (resp as? HTTPURLResponse)?.statusCode == 200,
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                // A server that ran out of time answers 200 with a remark and no
+                // rows: that is no answer, so the next mirror is asked.
+                json["remark"] == nil,
                 let elements = json["elements"] as? [[String: Any]]
             else { continue }
             await OverpassLadder.shared.answered(index)
@@ -1290,6 +1293,9 @@ actor LiveHazardFeedFetcher {
             guard let (data, resp) = try? await ThrottledNet.fetch(request),
                 (resp as? HTTPURLResponse)?.statusCode == 200,
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                // A server that ran out of time answers 200 with a remark and no
+                // rows: that is no answer, so the next mirror is asked.
+                json["remark"] == nil,
                 let elements = json["elements"] as? [[String: Any]]
             else { continue }
             await OverpassLadder.shared.answered(index)

@@ -3237,11 +3237,22 @@ struct NavigationHUD: View {
             // The top rows show and the rest roll inside their own small
             // window (owner, 2026-11-16), so the next radio type and the
             // road stay in view.
+            // Only the rows in view are built when the card opens; the rest
+            // are built as they are rolled to, so the card opens at once.
+            let stations = Array(model.radioBrowser.stations.prefix(30))
+            let inView = min(radioTopRows, stations.count)
             ScrollWhenTight(topRows: radioTopRows) {
                 VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-                    ForEach(Array(model.radioBrowser.stations.prefix(30).enumerated()), id: \.element.id) {
+                    ForEach(Array(stations.prefix(inView).enumerated()), id: \.element.id) {
                         index, station in
                         amfmStationRow(station).topRow(index)
+                    }
+                    if stations.count > inView {
+                        LazyVStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                            ForEach(stations.dropFirst(inView), id: \.id) { station in
+                                amfmStationRow(station)
+                            }
+                        }
                     }
                 }
             }

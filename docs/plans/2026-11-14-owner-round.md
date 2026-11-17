@@ -1031,3 +1031,21 @@ not yet looked at on an iPad.
 - **Map place box** has no question line; **website row** above the phone number; **Radio** lists playable stations first.
 - **PDF page** redrawn (blue name band, three fact boxes, every stop with its picture, banded steps, footer). Fault fixed: the old sheet listed only the first stop. Not yet seen rendered in the print preview.
 - Checks: Swift format clean; typecheck OK for Mac and iOS; Rust 689 passed, 0 failed; FLOWSTests succeeded; iOS build succeeded. Mac build, sweep, iPad and Mac walks not run in this pass.
+
+## Sixteenth pass, 2026-11-17 (sixteenth owner post, the unfinished items)
+
+- **Showers.** The list now also asks the phone's map search for gyms and marks them "Members only" with a coloured gym icon; a shower anyone can use (truck stop, travel center) ranks above a gym (`PlacesAlongRoute.showerCandidates`, `StopRanking.worth`). Seen on the iPhone 17.
+- **Timed-out map data reply.** An Overpass reply that carries a "remark" (it ran out of time) was read as "nothing found". It is now treated as a failed try, so the next mirror is asked (`LiveHazardFeeds.overpassElements`, both forms).
+- **Stale pins cleared.** Opening one Trip Options list clears the map pins of the others (`FoodSearchStars.clearOthers(than:)`).
+- **Early open and closed facts.** The top rows are asked about as soon as the list has places, so the order settles sooner (`PlaceList.earlyFacts`, `learnFacts`).
+- **Closed place sinks.** Fault found: "Life Time, Closed" led the Showers list. The ranking read the hours on this device's clock and the row read them on the place's clock. The ranking now gets the place's own time zone, and a row tells its list when it learns open or closed (`StopRanking.facts`, `PlaceFactsLookup.learned`, `PlaceList.rowLearned`). Seen: three open rows on top.
+- **Meal lists ignore "closed now".** A meal is hours ahead, so a breakfast place closed at midnight is not pushed down (`MealLists.ordered`). Seen: Fast food, Breakfast and Lunch lists with three rows each. Open note: a place that opens after the meal window still ranks; that needs hours at meal time.
+- **Row cut measured by one row.** `TopRowMark` measures only the last wanted row, so Showers stops at three rows on the phone (Theme.swift).
+- **Radio opens faster.** The AM/FM list draws its first rows at once and the rest lazily (`NavigationHUD`). Opening took 823 and 1159 ms before, 157 to 267 ms after.
+- **PDF.** The "#" heading shows; the page was seen in the print preview.
+- **A picked breakfast** folds to one line with Remove; later meals keep their lists. Seen on the iPhone 17 (test stop removed again; one habit count written in the simulator only).
+- **Confirmed in code, no change:** blue toll mark on the map route and green "+$X toll est." on the route card (owner, 2026-11-14), toll counted in the trip cost when known; time-delayed auto-centre; lane highlighting; learned picks in the ranking; weather asked in parallel; the route panel tucking itself in after planning is intended.
+- **Sweep seed 5900** (driving and planning; 402x874, 874x402, 1024x768): all pass. Driving worst open 181 to 267 ms.
+- **Open notes.** A meal-window label on the map is cut at the left screen edge. On the phone the Radio window and the meal lists still cover much of the route. At a standstill the live-drive car showed its side view. Not seen in this pass: iPad row counts, the Mac walk, the light-theme glow.
+- **Waiting on the owner.** Lane guidance distances (resend), drawn art for pickup, van, truck and motorcycle views, the campground account and key.
+- Checks after all edits: Swift format clean; typecheck OK for Mac and iOS; FLOWSTests succeeded; Mac and iOS builds succeeded. No Rust edits since the fifteenth pass (689 passed there).

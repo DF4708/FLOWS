@@ -466,6 +466,7 @@ struct ScrollWhenTight<Content: View>: View {
                 }
                 .coordinateSpace(name: TopRowEdges.space)
                 .environment(rowEdges)
+                .environment(\.topRowsWanted, topRows)
             }
             .scrollBounceBehavior(.basedOnSize)
             .footFade((fadesFoot || topRows != nil) && contentHeight > cap + 0.5)
@@ -1049,16 +1050,36 @@ final class TopRowEdges {
     var bottoms: [Int: CGFloat] = [:]
 }
 
+private struct TopRowsWantedKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
+extension EnvironmentValues {
+    /// How many rows the list around this row shows at rest.
+    fileprivate var topRowsWanted: Int? {
+        get { self[TopRowsWantedKey.self] }
+        set { self[TopRowsWantedKey.self] = newValue }
+    }
+}
+
 private struct TopRowMark: ViewModifier {
     let index: Int
     @Environment(TopRowEdges.self) private var edges: TopRowEdges?
+    @Environment(\.topRowsWanted) private var wanted
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .named(TopRowEdges.space)).maxY
-        } action: { foot in
-            guard let edges, abs((edges.bottoms[index] ?? -1) - foot) > 0.5 else { return }
-            edges.bottoms[index] = foot
+        // Only the last row in view sets the cut. When every row of a long
+        // list reported its place, each report laid the list out again, and
+        // a 30 row radio list took over half a second to open.
+        if let wanted, index == wanted - 1 {
+            content.onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .named(TopRowEdges.space)).maxY
+            } action: { foot in
+                guard let edges, abs((edges.bottoms[index] ?? -1) - foot) > 0.5 else { return }
+                edges.bottoms[index] = foot
+            }
+        } else {
+            content
         }
     }
 }

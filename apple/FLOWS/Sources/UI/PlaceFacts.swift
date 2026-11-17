@@ -137,6 +137,9 @@ struct PlaceFactsLookup: View {
     /// under a map place's box do not move under the finger when the
     /// number arrives.
     var holdsLine = false
+    /// Told whether the place is open once the row knows, so a list can
+    /// put a closed place under the open ones.
+    var learned: (@MainActor (Bool) -> Void)? = nil
 
     @State private var status: OpenStatus?
     @State private var phone: String?
@@ -177,6 +180,7 @@ struct PlaceFactsLookup: View {
                 info?.status
                 ?? info?.isOpenNow.map { OpenStatus(isOpen: $0, until: .unknown) }
             phone = info?.phone
+            if let open = status?.isOpen { learned?(open) }
             if asksMap, !name.isEmpty {
                 let request = MKLocalSearch.Request()
                 request.naturalLanguageQuery = name

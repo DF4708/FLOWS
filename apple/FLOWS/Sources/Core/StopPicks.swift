@@ -235,7 +235,19 @@ enum StopRanking {
     }
 
     /// The lists that are put in recommended order; the rest stay in road order.
-    static func ranks(_ kind: PlaceKind) -> Bool { kind == .fuel || kind == .food || kind == .hotels }
+    static func ranks(_ kind: PlaceKind) -> Bool {
+        kind == .fuel || kind == .food || kind == .hotels || kind == .showers
+    }
+
+    /// A place's special worth: a fuel stop by its name, and a shower anyone
+    /// can use (a truck stop) ahead of a members-only gym.
+    private static func worth(_ place: AlongPlace, kind: PlaceKind) -> Double {
+        switch kind {
+        case .fuel: StopPicks.fuelWorth(place.name)
+        case .showers: place.icon == .gym ? 0 : 1
+        default: 0
+        }
+    }
 
     /// How many places at the top of a list are asked about by name.
     static let askedAbout = 6
@@ -243,7 +255,7 @@ enum StopRanking {
     static func row(_ place: AlongPlace, kind: PlaceKind, facts: Facts?) -> StopPicks.Row {
         StopPicks.Row(
             milesAlong: place.milesAlong, milesOff: place.milesFromRoute,
-            worth: kind == .fuel ? StopPicks.fuelWorth(place.name) : 0,
+            worth: worth(place, kind: kind),
             picks: StopHabits.shared.picks(kind: kind, name: place.name),
             stars: facts?.stars, reviews: facts?.reviews,
             costTier: facts?.costTier ?? BrandKnowledge.costTier(name: place.name),
@@ -263,10 +275,15 @@ enum StopRanking {
         await withTaskGroup(of: (String, Facts?).self) { group in
             for place in places.prefix(askedAbout) {
                 let (id, name, at) = (place.id, place.name, place.coordinate)
+                // The place's own clock, as its row uses: read on this
+                // device's clock, a place in another zone ranked as open
+                // while its row said closed.
+                let zone = place.mapItem.timeZone?.secondsFromGMT()
                 group.addTask {
                     guard
                         let info = await RatingsProvider.info(
-                            name: name, latitude: at.latitude, longitude: at.longitude),
+                            name: name, latitude: at.latitude, longitude: at.longitude,
+                            secondsFromGMT: zone),
                         let open = Optional(info.status?.isOpen ?? info.isOpenNow),
                         info.rating != nil || info.price != nil || open != nil
                     else { return (id, nil) }

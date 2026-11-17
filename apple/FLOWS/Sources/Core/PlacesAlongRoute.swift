@@ -204,7 +204,16 @@ enum PlacesAlongRoute {
             if case .ready = partial { early(partial) }
         }
         switch kind {
-        case .showers, .rest, .truckParking:
+        case .showers:
+            let found = await showerCandidates(route: route, flat: flat, totalMiles: total) { first in
+                guard let early, !Task.isCancelled else { return }
+                let partial = answer(
+                    sideChecked(corridor(first, flat: flat), route: route, kind: kind), spread: spread)
+                if case .ready = partial { early(partial) }
+            }
+            candidates = found?.rows
+            complete = found?.complete ?? true
+        case .rest, .truckParking:
             let found = await overpassCandidates(kind, flat: flat) { first in
                 guard let early else { return }
                 early(
@@ -732,8 +741,54 @@ enum PlacesAlongRoute {
         "Pilot|Flying J|Love|Petro|TravelCenters|TA Travel|Sapp Bros|Iowa 80|Little America"
     /// Gym chains where member showers are the standard in every club (owner
     /// 2026-11-16); rest_filter.rs has the last word.
-    private static let showerGyms =
-        "Planet Fitness|LA Fitness|Gold.s Gym|Crunch|24 Hour Fitness|YMCA|YWCA|Life Time|Equinox"
+    private static let gymCategory = MKPointOfInterestCategory.fitnessCenter.rawValue
+
+    /// Showers come from three places asked together: the bundled truck
+    /// stops (known at once), the phone's own map for gyms (a few seconds),
+    /// and OpenStreetMap's shower tags (slow, sometimes no answer). Each is
+    /// shown as it comes in, so the first rows do not wait for the slowest.
+    private static func showerCandidates(
+        route: PlannedRoute, flat: [Double], totalMiles: Double,
+        early: @escaping ([Candidate]) -> Void
+    ) async -> Found? {
+        async let mapRows = overpassCandidates(.showers, flat: flat) { _ in }
+        let table = candidates(from: tableRows(.showers, flat: flat), kind: .showers)
+        if !table.isEmpty { early(table) }
+        let hits = await mapKitSearch(
+            query: "gym", icon: .gym, route: route, totalMiles: totalMiles,
+            attractionsOnly: false, payScaleNote: false,
+            progress: { soFar in
+                let gyms = showerGyms(soFar)
+                if !gyms.isEmpty { early(table + gyms) }
+            })
+        let gyms = showerGyms(hits ?? [])
+        if !gyms.isEmpty { early(table + gyms) }
+        let found = await mapRows
+        var rows = found?.rows ?? table
+        for g in gyms where !rows.contains(where: { near($0, g) }) { rows.append(g) }
+        if found == nil && hits == nil { return nil }
+        return Found(rows: rows, complete: hits != nil && (found?.complete ?? false))
+    }
+
+    /// The map's gym hits that are clubs of a chain where showers are the
+    /// standard (rest_filter.rs decides), as members-only shower places.
+    private static func showerGyms(_ hits: [Candidate]) -> [Candidate] {
+        let clubs = hits.filter { $0.categoryRaw == gymCategory }
+        let kept = candidates(
+            from: clubs.map {
+                Row(
+                    name: $0.name, tags: "leisure=fitness_centre", lat: $0.latitude,
+                    lon: $0.longitude, detail: nil)
+            }, kind: .showers)
+        return kept.map { k in
+            var out = k
+            if let hit = clubs.first(where: { near($0, k) && $0.name == k.name }) {
+                out.website = hit.website
+                out.phone = hit.phone
+            }
+            return out
+        }
+    }
     /// Buc-ee's is a rest stop only: no overnight parking, no driver showers.
     private static let bucees = "Buc-ee"
 
@@ -771,10 +826,11 @@ enum PlacesAlongRoute {
         case .showers:
             // Real shower tags, and truck stops that have showers; pools, bath
             // houses and spas are dropped in rest_filter.rs.
+            // Gyms come from the phone's own map search (showerCandidates):
+            // asking this map for them by name along a whole road ran out of
+            // time and the list came back empty.
             body =
                 "nwr[\"amenity\"=\"shower\"]\(around);nwr[\"shower\"=\"yes\"]\(around);" + stops
-                + "nwr[\"leisure\"~\"fitness_centre|sports_centre\"][\"name\"~\"\(showerGyms)\",i]\(around);"
-                + "nwr[\"leisure\"~\"fitness_centre|sports_centre\"][\"brand\"~\"\(showerGyms)\",i]\(around);"
         case .rest:
             body =
                 "nwr[\"highway\"=\"rest_area\"]\(around);nwr[\"highway\"=\"services\"]\(around);"

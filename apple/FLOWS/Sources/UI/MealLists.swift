@@ -145,8 +145,15 @@ struct MealListsView: View {
     /// A meal's rows, best first; none for a meal already picked.
     private func ordered(_ places: [AlongPlace], meal: Meal) -> [AlongPlace] {
         guard picked(meal) == nil else { return [] }
+        // A meal is hours ahead: a place closed right now (a breakfast
+        // place at midnight) may be open then, so "closed now" is left out.
+        let later = facts.mapValues { known in
+            var known = known
+            known.isOpen = nil
+            return known
+        }
         return StopRanking.ranked(
-            Self.rows(places, meal: meal, ovals: stage.ovals), kind: .food, facts: facts)
+            Self.rows(places, meal: meal, ovals: stage.ovals), kind: .food, facts: later)
     }
 
     @ViewBuilder
