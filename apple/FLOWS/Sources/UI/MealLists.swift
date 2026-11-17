@@ -129,12 +129,27 @@ struct MealListsView: View {
             shownSearch = search
             // Stars, reviews and cost for each meal's top rows, then one more sort.
             guard case .ready(let places)? = list else { return }
-            let top = Self.meals.flatMap { ordered(places, meal: $0.meal).prefix(StopRanking.askedAbout) }
-            for meal in stride(from: 0, to: top.count, by: StopRanking.askedAbout) {
-                let batch = Array(top[meal..<min(top.count, meal + StopRanking.askedAbout)])
-                let known = await StopRanking.facts(for: batch.filter { facts[$0.id] == nil })
-                if Task.isCancelled { return }
-                if !known.isEmpty, stars.focusID == nil { facts.merge(known) { _, new in new } }
+            // What was learned a short while ago goes in first, so the same
+            // search comes up in the order it had.
+            let before = StopRanking.remembered(for: places)
+            if !before.isEmpty { facts.merge(before) { mine, _ in mine } }
+            // The facts move rows, and the new top rows are asked about too,
+            // three rounds at most: the order settles on the first look and
+            // the next look has nothing new to ask.
+            var asked: Set<String> = []
+            for _ in 0..<3 {
+                let top = Self.meals.flatMap {
+                    ordered(places, meal: $0.meal).prefix(StopRanking.askedAbout)
+                        .filter { facts[$0.id] == nil && !asked.contains($0.id) }
+                }
+                if top.isEmpty { break }
+                asked.formUnion(top.map(\.id))
+                for start in stride(from: 0, to: top.count, by: StopRanking.askedAbout) {
+                    let batch = Array(top[start..<min(top.count, start + StopRanking.askedAbout)])
+                    let known = await StopRanking.facts(for: batch)
+                    if Task.isCancelled { return }
+                    if !known.isEmpty, stars.focusID == nil { facts.merge(known) { _, new in new } }
+                }
             }
         }
         .onChange(of: stage.ovals) { _, _ in updateStars() }
@@ -160,9 +175,19 @@ struct MealListsView: View {
         guard picked(meal) == nil else { return [] }
         // A meal is hours ahead: a place closed right now (a breakfast
         // place at midnight) may be open then, so "closed now" is left out.
+        // A place known to stay closed through every stretch of this meal
+        // (it opens after the meal time) sinks.
+        let times = stage.ovals.filter { $0.meal == meal }.compactMap { oval in
+            oval.fromTime.flatMap { from in oval.toTime.map { (from, $0) } }
+        }
         let later = facts.mapValues { known in
             var known = known
-            known.isOpen = nil
+            let shut =
+                !times.isEmpty
+                && times.allSatisfy {
+                    OpenHours.closedThrough(weekly: known.weekly, status: known.status, from: $0.0, to: $0.1)
+                }
+            known.isOpen = shut ? false : nil
             return known
         }
         return StopRanking.ranked(
@@ -287,27 +312,39 @@ struct MealListsView: View {
 /// The black ovals on the road where each meal falls (P10).
 struct MealOvalsLayer: MapContent {
     let ovals: [MealOval]
+    /// The road's west and east ends (longitude), when known.
+    var westEast: ClosedRange<Double>?
 
     var body: some MapContent {
         ForEach(Array(ovals.enumerated()), id: \.offset) { _, oval in
+            let east = Self.labelGoesEast(oval.centre.longitude, westEast: westEast)
             // A light fill: the road's own colour still reads inside it.
             MapPolygon(coordinates: Self.outline(oval))
                 .foregroundStyle(Color.black.opacity(0.12))
                 .stroke(Color.black, lineWidth: 2)
             // "Dinner 5:30 to 7:30": which meal the oval is, and when. It sits
-            // beside the road, so the stars on the road stay clear of it.
-            Annotation("", coordinate: oval.centre, anchor: .trailing) {
+            // beside the oval, on the side with more of the road's map.
+            Annotation("", coordinate: oval.centre, anchor: east ? .leading : .trailing) {
                 Text(Self.label(oval))
                     .scaledFont(size: 11, weight: .heavy)
                     .goldenPadding(.horizontal, 8).goldenPadding(.vertical, 3)
                     .background(Color.black.opacity(0.82))
                     .foregroundStyle(.white)
                     .clipShape(Capsule())
-                    .goldenPadding(.trailing, 16)
+                    .goldenPadding(east ? .leading : .trailing, 16)
                     .allowsHitTesting(false)
                     .accessibilityLabel(oval.cardText)
             }
         }
+    }
+
+    /// A label hangs west of its oval. The map is fitted to the road and a
+    /// label is about a third of a phone's width, so an oval in the road's
+    /// west half may have too little map on that side and its label would
+    /// run off the screen: that one hangs east, where more of the road is.
+    static func labelGoesEast(_ longitude: Double, westEast: ClosedRange<Double>?) -> Bool {
+        guard let westEast, westEast.upperBound > westEast.lowerBound else { return false }
+        return (longitude - westEast.lowerBound) / (westEast.upperBound - westEast.lowerBound) < 0.5
     }
 
     static func label(_ oval: MealOval) -> String {

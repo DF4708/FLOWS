@@ -232,6 +232,10 @@ enum StopRanking {
         var costTier: Int?
         /// Open or closed right now, when a provider said.
         var isOpen: Bool?
+        /// Open or closed and until when, and the weekly hours behind it:
+        /// what a meal list reads to judge a meal hours ahead.
+        var status: OpenStatus?
+        var weekly: OpenHours.Weekly?
     }
 
     /// The lists that are put in recommended order; the rest stay in road order.
@@ -289,12 +293,50 @@ enum StopRanking {
                         info.rating != nil || info.price != nil || open != nil
                     else { return (id, nil) }
                     let tier = info.price.map { RatingsAndCost.costTier(yelpPrice: $0, rating: info.rating) }
-                    return (id, Facts(stars: info.rating, reviews: info.reviews, costTier: tier, isOpen: open))
+                    var weekly = info.weekly
+                    if weekly?.secondsFromGMT == nil { weekly?.secondsFromGMT = zone }
+                    return (
+                        id,
+                        Facts(
+                            stars: info.rating, reviews: info.reviews, costTier: tier, isOpen: open,
+                            status: info.status, weekly: weekly)
+                    )
                 }
             }
             var out: [String: Facts] = [:]
             for await (id, facts) in group { if let facts { out[id] = facts } }
+            remember(out)
             return out
         }
+    }
+
+    /// What the lists learned a short while ago, by place. A list opened
+    /// again starts from it, so it comes up in the order it had: without it
+    /// the first look and the next one asked about different top rows and
+    /// showed two orders (seen 2026-11-17). Kept in memory only, and only
+    /// for a while: open or closed goes stale.
+    private static var learned: [String: (facts: Facts, at: Date)] = [:]
+    static let rememberedSeconds: TimeInterval = 20 * 60
+    private static let rememberedMost = 600
+
+    static func remember(_ known: [String: Facts], now: Date = Date()) {
+        for (id, facts) in known { learned[id] = (facts, now) }
+        guard learned.count > rememberedMost else { return }
+        learned = learned.filter { now.timeIntervalSince($0.value.at) < rememberedSeconds }
+        // Still too many inside the time: the oldest go.
+        if learned.count > rememberedMost {
+            let keep = learned.sorted { $0.value.at > $1.value.at }.prefix(rememberedMost)
+            learned = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+    }
+
+    static func remembered(for places: [AlongPlace], now: Date = Date()) -> [String: Facts] {
+        var out: [String: Facts] = [:]
+        for place in places {
+            if let known = learned[place.id], now.timeIntervalSince(known.at) < rememberedSeconds {
+                out[place.id] = known.facts
+            }
+        }
+        return out
     }
 }

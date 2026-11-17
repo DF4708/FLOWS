@@ -5275,6 +5275,12 @@ final class AppModel: ObservableObject {
         RouteFilter.closestMatch(in: passableChoices, filters: judgingFilters, limits: judgingLimits)
     }
 
+    /// Whether `id` is a road the driver is being offered right now (shown
+    /// under the filters, or the closest match when none fits).
+    func isOffered(_ id: PlannedRoute.ID) -> Bool {
+        RouteFilter.stillOffered(id, shown: filteredChoices.map(\.id), closest: closestChoice?.id)
+    }
+
     /// Full FLOWS scoring for ONE route — alerts, field blend, segments,
     /// summary numbers. Used by the choices hydration AND by every leg swap
     /// (added stop, escalation reroute, resume-to-destination) so the nav map

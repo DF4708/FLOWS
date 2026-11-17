@@ -257,6 +257,17 @@ final class LegSwapAndRoadAheadTests: XCTestCase {
         XCTAssertNil(RouteFilter.closestMatch(in: [], filters: filters, limits: FilterLimits()))
     }
 
+    /// Trip Options and its GO hold only for a road still offered: one in
+    /// the shown list, or the closest match when the list is empty. A road a
+    /// filter hid after the driver picked it is not offered.
+    func testARoadAFilterHidIsNoLongerOffered() {
+        XCTAssertTrue(RouteFilter.stillOffered(2, shown: [1, 2], closest: 1))
+        XCTAssertFalse(RouteFilter.stillOffered(3, shown: [1, 2], closest: 3))  // hidden, others fit
+        XCTAssertTrue(RouteFilter.stillOffered(3, shown: [], closest: 3))  // none fits: the closest
+        XCTAssertFalse(RouteFilter.stillOffered(2, shown: [], closest: 3))
+        XCTAssertFalse(RouteFilter.stillOffered(2, shown: [], closest: nil))
+    }
+
     /// Milwaukee to Madison: every road Apple offers touches a highway, so
     /// all break No highways once. The closest match — the road the map
     /// highlights — is the local-roads one, not the calm fast interstate.

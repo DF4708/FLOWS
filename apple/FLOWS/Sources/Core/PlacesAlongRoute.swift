@@ -318,10 +318,19 @@ enum PlacesAlongRoute {
             return answer(places, spread: false)
         }
         let key = whole
+        // The whole road is asked a stop at a time; the rows found so far
+        // go up after each stop that answers, so the first rows do not wait
+        // for the far end of a long road.
         guard
             let found = await mapKitSearch(
                 query: words, icon: .food, route: route, totalMiles: total, attractionsOnly: false,
-                payScaleNote: false)
+                payScaleNote: false,
+                progress: early.map { early in
+                    { soFar in
+                        let rows = sideChecked(corridor(soFar, flat: flat), route: route, kind: .food)
+                        if case .ready(let shown) = answer(rows, spread: false) { early(shown) }
+                    }
+                })
         else {
             return .failed("Could not look for places right now. Check your connection and try again.")
         }
@@ -997,9 +1006,9 @@ enum PlacesAlongRoute {
     /// The map's own category for a campground or an RV park, as the tag
     /// rest_filter.rs reads.
     private static let campCategories: [String: String] = [
-        MKPointOfInterestCategory.campground.rawValue: "tourism=camp_site",
+        MKPointOfInterestCategory.campground.rawValue: "tourism=camp_site;source=map",
         // The RV park category by its own name: the constant needs iOS 18.
-        "MKPOICategoryRVPark": "tourism=caravan_site",
+        "MKPOICategoryRVPark": "tourism=caravan_site;source=map",
     ]
 
     /// Visitor centers or campgrounds: the federal table (known at once),

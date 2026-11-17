@@ -180,6 +180,45 @@ fn is_campground(name: &str, tags: &str) -> bool {
     }) {
         return false;
     }
+    // The phone map files summer camps, scout camps and church camps with
+    // the campgrounds (seen: "Camp Woodbrooke", 2026-11-17). A row known
+    // only from that category (`source=map`) needs more than the category:
+    // "Camp Something" with no camping word is a camp for children or a
+    // retreat, and so is one named for scouts, youth or a church.
+    if tag(tags, "source") == Some("map") {
+        let has = |list: &[&str]| w.iter().any(|x| list.contains(&x.as_str()));
+        let camping = has(&[
+            "campground",
+            "campgrounds",
+            "campsite",
+            "campsites",
+            "camping",
+            "campers",
+            "koa",
+            "rv",
+            "park",
+            "resort",
+            "tent",
+            "tents",
+        ]);
+        let youth = has(&[
+            "scout",
+            "scouts",
+            "ymca",
+            "ywca",
+            "bible",
+            "youth",
+            "church",
+            "ministry",
+            "ministries",
+            "christian",
+            "retreat",
+            "kids",
+        ]);
+        if youth || (has(&["camp"]) && !camping) {
+            return false;
+        }
+    }
     if matches!(tag(tags, "tourism"), Some("camp_site" | "caravan_site")) {
         return true;
     }

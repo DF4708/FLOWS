@@ -153,6 +153,38 @@ enum OpenHours {
             until: .time(Date(timeIntervalSinceReferenceDate: floor + Double(minutes) * 60)))
     }
 
+    /// A place's weekly hours and the clock they are read on (nil = this
+    /// device's clock).
+    struct Weekly: Equatable, Sendable {
+        var periods: [Period]
+        var secondsFromGMT: Int?
+    }
+
+    /// True only when the place is known to stay closed from `from` to `to`
+    /// (a meal's time on the road): closed for good, or its weekly hours
+    /// say closed at `from` with no opening before `to`, or it is closed
+    /// now and next opens after `to`. Anything not known is false.
+    static func closedThrough(
+        weekly: Weekly?, status: OpenStatus?, from: Date, to: Date, calendar: Calendar = .current
+    ) -> Bool {
+        if let status, !status.isOpen, status.until == .permanently { return true }
+        guard to >= from else { return false }
+        if let weekly {
+            var placeCalendar = calendar
+            if let seconds = weekly.secondsFromGMT, let zone = TimeZone(secondsFromGMT: seconds) {
+                placeCalendar.timeZone = zone
+            }
+            if let found = state(
+                periods: weekly.periods, minuteOfWeek: minuteOfWeek(from, calendar: placeCalendar))
+            {
+                guard !found.open, let wait = found.minutes else { return false }
+                return Double(wait) * 60 > to.timeIntervalSince(from)
+            }
+        }
+        if let status, !status.isOpen, case .time(let opens) = status.until { return opens > to }
+        return false
+    }
+
     // MARK: - Reading the two providers
 
     /// Google Places (New) `regularOpeningHours.periods`: each has an `open`

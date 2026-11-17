@@ -451,6 +451,14 @@ extension RouteFilter {
     /// touches some highway, so every route broke No highways once, the
     /// calmest-then-fastest tie-break picked the interstate, and the map
     /// highlighted a highway under a lit No highways chip.
+    /// Whether the road `id` is one the driver is being offered right now:
+    /// it is in the shown list, or the list is empty and it is the closest
+    /// match. Trip Options and its GO hold only for an offered road, so a
+    /// filter that hides a road after the driver picked it closes them.
+    static func stillOffered<ID: Equatable>(_ id: ID, shown: [ID], closest: ID?) -> Bool {
+        shown.contains(id) || (shown.isEmpty && closest == id)
+    }
+
     static func closestMatch(
         in routes: [PlannedRoute], filters: Set<RouteFilter>,
         limits: FilterLimits

@@ -152,6 +152,9 @@ actor YelpLink {
         /// Open or closed and until when (owner, 2026-11-14); nil when the
         /// provider has no hours for the place.
         var status: OpenStatus? = nil
+        /// The weekly hours behind `status`, kept so a meal hours ahead can
+        /// be judged; nil when the provider's live answer disagreed with them.
+        var weekly: OpenHours.Weekly? = nil
         /// The phone number as the provider writes it.
         var phone: String? = nil
         /// The business page, when the provider requires linking to it
@@ -203,6 +206,7 @@ actor YelpLink {
         let hoursBlock = (first["business_hours"] as? [[String: Any]])?.first
         let openNow = hoursBlock?["is_open_now"] as? Bool
         var status: OpenStatus?
+        var weekly: OpenHours.Weekly?
         if (first["is_closed"] as? Bool) == true {
             status = OpenStatus(isOpen: false, until: .permanently)
         } else if let open = hoursBlock?["open"] as? [[String: Any]],
@@ -210,9 +214,9 @@ actor YelpLink {
         {
             // Yelp's own open-now wins where the two disagree (a holiday):
             // then only the state is shown, without a time that may be wrong.
-            status =
-                openNow == nil || openNow == read.isOpen
-                ? read : OpenStatus(isOpen: openNow ?? read.isOpen, until: .unknown)
+            let agrees = openNow == nil || openNow == read.isOpen
+            status = agrees ? read : OpenStatus(isOpen: openNow ?? read.isOpen, until: .unknown)
+            if agrees { weekly = OpenHours.Weekly(periods: OpenHours.yelpPeriods(open), secondsFromGMT: nil) }
         } else if let openNow {
             status = OpenStatus(isOpen: openNow, until: .unknown)
         }
@@ -223,6 +227,7 @@ actor YelpLink {
             url: (first["url"] as? String).flatMap(URL.init),
             source: .yelp)
         info.status = status
+        info.weekly = weekly
         info.phone = (first["display_phone"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         info.reviews = first["review_count"] as? Int
         cache[key] = (Date(), info)
@@ -303,6 +308,7 @@ actor GooglePlacesLink {
         let regular = first["regularOpeningHours"] as? [String: Any]
         let hours = regular?["weekdayDescriptions"] as? [String]
         var status: OpenStatus?
+        var kept: OpenHours.Weekly?
         if (first["businessStatus"] as? String) == "CLOSED_PERMANENTLY" {
             status = OpenStatus(isOpen: false, until: .permanently)
         } else if let raw = regular?["periods"] as? [[String: Any]] {
@@ -316,6 +322,7 @@ actor GooglePlacesLink {
             // disagree: then only the state shows, without a doubtful time.
             if let weekly, openNow == nil || openNow == weekly.isOpen {
                 status = weekly
+                if !read.always { kept = OpenHours.Weekly(periods: read.periods, secondsFromGMT: offset) }
             } else if let openNow {
                 status = OpenStatus(isOpen: openNow, until: .unknown)
             }
@@ -327,6 +334,7 @@ actor GooglePlacesLink {
             price: price, isOpenNow: status?.isOpen ?? openNow,
             hours: hours, source: .google)
         info.status = status
+        info.weekly = kept
         info.phone = (first["nationalPhoneNumber"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         info.reviews = first["userRatingCount"] as? Int
         cache[key] = (Date(), info)
@@ -418,6 +426,7 @@ actor OSMHoursLink {
         if let tag = found.hours, let periods = OpenHours.osmPeriods(tag) {
             info.status = OpenHours.status(periods: periods, secondsFromGMT: secondsFromGMT)
             info.isOpenNow = info.status?.isOpen
+            info.weekly = OpenHours.Weekly(periods: periods, secondsFromGMT: secondsFromGMT)
         }
         info.phone = found.phone
         return info.status == nil && info.phone == nil ? nil : info
@@ -547,6 +556,7 @@ enum RatingsProvider {
             if liveOpen == nil || (liveOpen == weekly.isOpen && (out.status?.until ?? .unknown) == .unknown) {
                 out.status = weekly
                 out.isOpenNow = weekly.isOpen
+                out.weekly = free.weekly
             }
         }
         if out.phone == nil { out.phone = free.phone }

@@ -78,8 +78,11 @@ fn records(path: &Path) -> Result<Vec<Vec<String>>, String> {
     Ok(out)
 }
 
+/// Header name → column number, and the rows under the header.
+type Table = (HashMap<String, usize>, Vec<Vec<String>>);
+
 /// A file's rows as header name → column number, and the rows under it.
-fn table(dir: &Path, name: &str) -> Result<(HashMap<String, usize>, Vec<Vec<String>>), String> {
+fn table(dir: &Path, name: &str) -> Result<Table, String> {
     let mut rows = records(&dir.join(name))?;
     if rows.is_empty() {
         return Err(format!("{name} is empty"));

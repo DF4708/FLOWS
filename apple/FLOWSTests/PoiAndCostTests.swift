@@ -275,4 +275,42 @@ final class PoiAndCostTests: XCTestCase {
         XCTAssertEqual(RatingsProvider.merged(keyed: keyed, free: free)?.status?.until, .always)
         XCTAssertEqual(RatingsProvider.merged(keyed: nil, free: free)?.phone, "+1 555 0100")
     }
+
+    /// A meal hours ahead: a place sinks only when it is known to stay
+    /// closed through the whole meal time, read on the place's own clock.
+    func testAPlaceClosedThroughAMealTime() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        // Tuesday 2026-11-17 at the given UTC hour and minute.
+        func at(_ hour: Int, _ minute: Int = 0) -> Date {
+            utc.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: hour, minute: minute))!
+        }
+        // Open 16:00 to 22:00 every day.
+        let evenings = (0..<7).compactMap {
+            OpenHours.period(mondayDay: $0, startMinute: 16 * 60, endMinute: 22 * 60)
+        }
+        func shut(_ weekly: OpenHours.Weekly?, _ status: OpenStatus?, _ from: Date, _ to: Date) -> Bool {
+            OpenHours.closedThrough(weekly: weekly, status: status, from: from, to: to, calendar: utc)
+        }
+        let here = OpenHours.Weekly(periods: evenings, secondsFromGMT: 0)
+        XCTAssertTrue(shut(here, nil, at(7), at(9)), "opens after breakfast")
+        XCTAssertFalse(shut(here, nil, at(17), at(19)), "open at dinner")
+        XCTAssertFalse(shut(here, nil, at(15), at(16, 30)), "opens inside the meal time")
+        XCTAssertTrue(shut(here, nil, at(15), at(15, 59)), "one minute short of opening")
+        XCTAssertFalse(shut(here, nil, at(21), at(23)), "open at the start")
+        // The same hours six hours west: 22:30 UTC is 16:30 there.
+        let west = OpenHours.Weekly(periods: evenings, secondsFromGMT: -6 * 3600)
+        XCTAssertFalse(shut(west, nil, at(22, 30), at(23, 30)))
+        XCTAssertTrue(shut(west, nil, at(17), at(19)))
+        // No weekly hours: only the next opening is known.
+        let opensAtEleven = OpenStatus(isOpen: false, until: .time(at(11)))
+        XCTAssertTrue(shut(nil, opensAtEleven, at(7), at(9)))
+        XCTAssertFalse(shut(nil, opensAtEleven, at(10), at(12)))
+        XCTAssertTrue(shut(nil, OpenStatus(isOpen: false, until: .permanently), at(7), at(9)))
+        // Not known is never "closed".
+        XCTAssertFalse(shut(nil, nil, at(7), at(9)))
+        XCTAssertFalse(shut(nil, OpenStatus(isOpen: false, until: .unknown), at(7), at(9)))
+        XCTAssertFalse(shut(nil, OpenStatus(isOpen: true, until: .time(at(6))), at(7), at(9)))
+        XCTAssertFalse(shut(OpenHours.Weekly(periods: [], secondsFromGMT: 0), nil, at(7), at(9)))
+    }
 }

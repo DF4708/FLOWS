@@ -524,6 +524,16 @@ struct ContentView: View {
                         }
                     }
                 }
+                // A filter can hide a road after the driver picked it (map data
+                // that arrives late, a check that fails closed). Its options
+                // close then: their GO must not start a road no longer offered.
+                .onChange(of: stageModel.stage == .tripOptions ? model.filteredChoices.map(\.id) : []) { _, _ in
+                    if stageModel.stage == .tripOptions, let id = stageModel.routeID,
+                        model.routeChoices.contains(where: { $0.id == id }), !model.isOffered(id)
+                    {
+                        stageModel.backToRoutes()
+                    }
+                }
                 // Under the walkthrough the map and planner are covered, so a
                 // screen reader must not reach them either.
                 .accessibilityHidden((!walkthroughSeen && model.onboarded) || tutorial.showing)
@@ -1856,11 +1866,23 @@ struct ContentView: View {
             timed: model.mealTimingOn)
     }
 
+    /// The west and east ends of the road the meal ovals sit on.
+    private var ovalRoadWestEast: ClosedRange<Double>? {
+        guard let route = model.routeChoices.first(where: { $0.id == stageModel.routeID }) else {
+            return nil
+        }
+        let rect = route.fullPolyline.boundingMapRect
+        guard !rect.isNull, rect.size.width > 0 else { return nil }
+        let west = MKMapPoint(x: rect.minX, y: rect.midY).coordinate.longitude
+        let east = MKMapPoint(x: rect.maxX, y: rect.midY).coordinate.longitude
+        return west < east ? west...east : nil
+    }
+
     /// Everything drawn on the map, in drawing order (first is lowest).
     @MapContentBuilder
     private var mapLayers: some MapContent {
         if stageModel.stage == .tripOptions, !stageModel.ovals.isEmpty {
-            MealOvalsLayer(ovals: stageModel.ovals)
+            MealOvalsLayer(ovals: stageModel.ovals, westEast: ovalRoadWestEast)
         }
         if let plan = model.fuelPlan, !plan.points.isEmpty {
             FuelLinesLayer(points: plan.points, cameraDistance: cameraDistance)
@@ -2426,10 +2448,14 @@ struct ContentView: View {
                 // pinned straight to it flicks round; easing the short way makes
                 // the turn read as a turn. (Crossing north eases 10°, not 350° —
                 // VehicleTrack.easedHeading.)
+                // Stopped while the camera follows: the marker finishes its turn
+                // to the course the camera holds. Left frozen part way, a stop
+                // just after a turn kept the side view up at the light.
                 let reported = VehicleTrack.heading(
                     courseDegrees: fix.course,
                     speedMps: max(fix.speed, 0),
-                    previous: drawnHeading)
+                    previous: drawnHeading,
+                    heldCourse: cameraFollows && chaseEngaged ? chaseAngle?.heading : nil)
                 // Written only when they move: a write redraws the map's layers,
                 // and standing at a light sends the same fix each second.
                 let heading: Double?

@@ -52,12 +52,17 @@ enum VehicleTrack {
     }
 
     /// The direction to point the marker: the reported course while moving,
-    /// the last known one while stopped. Never a guess.
+    /// the last known one while stopped. Never a guess. `heldCourse` is the
+    /// last course the following camera took; a stopped marker that already
+    /// has a heading settles on it, so a turn cut short by a stop finishes.
     static func heading(
         courseDegrees: Double, speedMps: Double,
-        previous: Double?
+        previous: Double?, heldCourse: Double? = nil
     ) -> Double? {
-        guard speedMps > stoppedMps, courseDegrees >= 0 else { return previous }
+        guard speedMps > stoppedMps, courseDegrees >= 0 else {
+            if previous != nil, let heldCourse, heldCourse.isFinite { return heldCourse }
+            return previous
+        }
         return courseDegrees
     }
 

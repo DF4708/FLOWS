@@ -62,6 +62,26 @@ final class VehicleTrackTests: XCTestCase {
                 previous: nil))
     }
 
+    func testAStopJustAfterATurnFinishesTheTurn() {
+        // The marker eases a little each fix. Stopped part way through a
+        // turn it settles on the course the following camera holds, so the
+        // side view does not stay up at the light.
+        XCTAssertEqual(
+            VehicleTrack.heading(
+                courseDegrees: -1, speedMps: 0,
+                previous: 40, heldCourse: 90), 90)
+        // No heading yet: still never a guess.
+        XCTAssertNil(
+            VehicleTrack.heading(
+                courseDegrees: -1, speedMps: 0,
+                previous: nil, heldCourse: 90))
+        // Moving: the reported course, whatever the camera holds.
+        XCTAssertEqual(
+            VehicleTrack.heading(
+                courseDegrees: 180, speedMps: 20,
+                previous: 40, heldCourse: 90), 180)
+    }
+
     func testAMovingVehicleUsesTheReportedCourse() {
         XCTAssertEqual(
             VehicleTrack.heading(

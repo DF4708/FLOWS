@@ -3912,6 +3912,27 @@ fn seeded_visitor_centers_and_campgrounds() {
             0.0,
             "{shop}"
         );
+        // The phone map's campground category alone is not enough: a camp
+        // for children or a retreat sits in it too. A real campground's
+        // name still passes, and so does one the tags (not that category)
+        // vouch for.
+        let youth = ["Scout Camp", "Bible Camp", "Youth Camp", "Retreat"];
+        let from_map = "tourism=camp_site;source=map;want=camp";
+        for name in [
+            format!("Camp {place}"),
+            format!("{place} {}", youth[seed.pick(youth.len())]),
+        ] {
+            assert_eq!(classify(&name, from_map)[0], 0.0, "{name}");
+        }
+        assert_eq!(classify(&camp, from_map), [1.0, KIND_CAMP, 0.0], "{camp}");
+        assert_eq!(
+            classify(&format!("Camp {place} RV Resort"), from_map),
+            [1.0, KIND_CAMP, 0.0]
+        );
+        assert_eq!(
+            classify(&format!("Camp {place}"), "tourism=camp_site;want=camp"),
+            [1.0, KIND_CAMP, 0.0]
+        );
         // Showers: only a campground whose sites list them, for campers only.
         let listed = seed.flip();
         let tags = if listed {

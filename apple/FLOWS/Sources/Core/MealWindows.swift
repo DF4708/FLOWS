@@ -35,6 +35,9 @@ struct MealOval: Equatable, Sendable {
     /// starts and ends.
     var fromClockSeconds: Double = 0
     var toClockSeconds: Double = 0
+    /// When the drive reaches each end of the stretch.
+    var fromTime: Date?
+    var toTime: Date?
 
     static func == (a: MealOval, b: MealOval) -> Bool {
         a.meal == b.meal && a.fromMile == b.fromMile && a.toMile == b.toMile
@@ -149,7 +152,9 @@ enum MealWindows {
                     bearingDegrees: mid?.bearingDegrees ?? p.bearingDegrees,
                     fromMile: a, toMile: b, usesDeviceClock: usesDevice,
                     path: roadPath(route: route, from: a, to: b),
-                    fromClockSeconds: answer[i + 3], toClockSeconds: answer[i + 4]))
+                    fromClockSeconds: answer[i + 3], toClockSeconds: answer[i + 4],
+                    fromTime: Date(timeIntervalSince1970: etas[Int(answer[i + 1])]),
+                    toTime: Date(timeIntervalSince1970: etas[Int(answer[i + 2])])))
         }
         return ovals
     }

@@ -475,7 +475,8 @@ struct GoButton: View {
     @EnvironmentObject private var stage: PlannerStageModel
     var body: some View {
         if stage.tripPlanReady,
-            let route = model.routeChoices.first(where: { $0.id == stage.routeID })
+            let route = model.routeChoices.first(where: { $0.id == stage.routeID }),
+            model.isOffered(route.id)
         {
             // Nothing drives on a road whose weather is still being checked:
             // the route card's GO opens this window at once, so the wait

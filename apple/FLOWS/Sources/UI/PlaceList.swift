@@ -142,6 +142,14 @@ struct PlaceListView: View {
         }
     }
 
+    /// What was learned about these places a short while ago goes back in
+    /// before they show, so a list opened again has the order it had.
+    private func recall(_ places: [AlongPlace]) {
+        guard StopRanking.ranks(kind) else { return }
+        let known = StopRanking.remembered(for: places)
+        if !known.isEmpty { facts.merge(known) { mine, _ in mine } }
+    }
+
     /// A row found out by itself whether its place is open (the list's own
     /// question about it can fail once and is not asked again). What the
     /// row shows and where it sits must agree: a closed place goes under
@@ -153,6 +161,7 @@ struct PlaceListView: View {
         var known = facts[id] ?? StopRanking.Facts()
         known.isOpen = open
         facts[id] = known
+        StopRanking.remember([id: known])
         if case .ready(let now)? = list {
             FoodSearchStars.shared.show(ordered(now).map(\.place), kind: kind)
         }
@@ -261,6 +270,7 @@ struct PlaceListView: View {
                     early: { partial in
                         guard !keptRows, !Task.isCancelled, case .ready(let places) = partial
                         else { return }
+                        recall(places)
                         list = partial
                         shownFor = asked
                         FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
@@ -275,9 +285,24 @@ struct PlaceListView: View {
                 if notice == PlacesAlongRoute.stillLookingText { notice = nil }
             } else {
                 FoodSearchStars.shared.clear(kind)
-                found = await PlacesAlongRoute.search(search, route: route)
+                // The first rows show while the far end of the road is
+                // still being asked about (the plain food list waited about
+                // 20 seconds for the whole road, 2026-11-17).
+                found = await PlacesAlongRoute.search(
+                    search, route: route,
+                    early: { places in
+                        guard !keptRows, !Task.isCancelled, !places.isEmpty else { return }
+                        recall(places)
+                        list = .ready(places)
+                        shownFor = asked
+                        FoodSearchStars.shared.show(ordered(places).map(\.place), kind: kind)
+                        if earlyFacts == nil {
+                            earlyFacts = Task { await learnFacts(places, for: asked) }
+                        }
+                    })
                 if Task.isCancelled { return }
             }
+            if case .ready(let places) = found { recall(places) }
             list = found
             shownFor = asked
             loading = false
