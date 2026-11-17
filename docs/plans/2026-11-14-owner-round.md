@@ -1007,3 +1007,17 @@ not yet looked at on an iPad.
 - N3 (less space between border and content) seen on the iPad in Settings and the drive bar.
 - After the change: Swift format clean; FLOWSTests 1014 run, 0 failed, 1 skipped; iOS and Mac builds succeeded.
 - Rust: full `cargo +1.93.0 test` rerun on the code with the truck parking change: 0 failures.
+
+### 2026-11-16, later: owner's fourteenth and fifteenth messages
+
+- **Text glow on half-clear cards.** A small black glow behind white text in the dark theme and a small white glow behind black text in the light theme (`FloatingCard`, Theme.swift). Seen in dark. Not seen in the light theme: the simulator copy drew dark.
+- **Upright phone bar.** All twelve buttons show in two even rows with no scrolling and no empty room (`NavigationHUD.buttonGrid`). Seen on the iPhone 17.
+- **Pop-ups widest first.** The pop-ups under the directions are ordered by width, widest on top (`WidestFirstVStack`, `WindowLayout.boxEarly`). Seen on the iPhone 17 and the iPad: place box above the Rest strip.
+- **Pop-ups hug their words.** New `GoldenHug` layout (Theme.swift): a pop-up takes the smallest golden cut of its place that still holds its content. Used by the Rest strip and the place box. Seen: the Rest strip went from 280 to about 214 points on the iPhone; the iPad place box lost about 200 points of blank width; a long place name still wraps on the iPhone.
+- **Compass.** Degrees and letter sit under the rose as in the backup, and at a standstill the reading falls back to the road ahead (`roadAheadBearing`). Seen: "271° W" on both devices.
+- **Map centring.** Default: centred on the vehicle. After planning: the whole route framed in the part of the screen no window covers. Seen on the iPhone 17 and the iPad.
+- **Sideways phone picture** for the owner: drafts/pictures/sideways-phone-fuel-window.png.
+- Checks after these edits: Swift format clean; typecheck OK for Mac and iOS; FLOWSTests 1014 run, 0 failed, 1 skipped; Mac and iOS builds succeeded. No Rust edits.
+- Not seen: the Mac copy (window capture failed three times, screen likely locked).
+- Showers: no code change. Options given to the owner (more truck-stop chains, gyms marked members only).
+- Sweep seed 5500 (driving and planning, three sizes) passed, worst open 372 ms.

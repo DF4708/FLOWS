@@ -98,8 +98,13 @@ struct RestWindow: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        // No wider than its words need, on a golden cut of its place.
+        GoldenHug { strip }
+    }
+
+    private var strip: some View {
         let red = RestPresence.isRed(model.restState, tooLongPopup: model.tooLongPrompt != nil)
-        HStack(spacing: GoldenLive.gap(8)) {
+        return HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: "bed.double.fill")
                 .scaledFont(size: 15, weight: .bold)
             Text(RestPresence.text(model.restState))

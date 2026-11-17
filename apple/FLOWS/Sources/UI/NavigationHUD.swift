@@ -368,7 +368,8 @@ struct NavigationHUD: View {
     /// pushing the drive bar off the bottom of it.
     @ViewBuilder
     private var bannerContent: some View {
-        VStack(spacing: golden.pad) {
+        // Widest on top (owner, 2026-11-16).
+        WidestFirstVStack(spacing: golden.pad) {
             if OfflinePill.shows(model.breadcrumbs) {
                 OfflinePill()
             }
@@ -2361,6 +2362,8 @@ struct NavigationHUD: View {
     /// actually headed?" without hunting for a floating control.
     private var bannerCompass: some View {
         let heading = CompassReading.normalized(compassTurn)
+        // The needle turns with the same reading the words give.
+        let needle = compassKnown ? compassTurn : (roadAheadBearing ?? 0)
         return VStack(spacing: 2) {
             ZStack {
                 // A lighter face with a rim: on the near-black banner an
@@ -2370,27 +2373,42 @@ struct NavigationHUD: View {
                 Image(systemName: "location.north.fill")
                     .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(Theme.riskRed)
-                    .rotationEffect(.degrees(-compassTurn))
+                    .rotationEffect(.degrees(-needle))
                 Text("N")
                     .scaledFont(size: 8, weight: .heavy)
                     .foregroundStyle(.white)
                     .offset(y: -13)
-                    .rotationEffect(.degrees(-compassTurn))
+                    .rotationEffect(.degrees(-needle))
             }
             .frame(width: golden.iconCircle * 0.82, height: golden.iconCircle * 0.82)
             // The reading in words and degrees — the part a driver can use
             // without interpreting a needle.
-            // No course yet (parked, or no fix): a dash, not "0° N".
-            Text(compassKnown ? CompassReading.label(heading) : "—")
-                .scaledFont(size: 10, weight: .bold)
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.9))
-                .fixedSize()
+            // No course yet (parked, or a Mac with no movement): the way
+            // the road ahead runs, read from the route itself, so the
+            // degrees and letters are always there (owner, 2026-11-16).
+            // A dash only when there is no road to read either.
+            Text(
+                compassKnown
+                    ? CompassReading.label(heading)
+                    : roadAheadBearing.map(CompassReading.label) ?? "—"
+            )
+            .scaledFont(size: 10, weight: .bold)
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.9))
+            .fixedSize()
         }
         .animation(.easeOut(duration: 0.3), value: compassTurn)
         .onAppear { turnCompass(to: model.location.course) }
         .onChange(of: model.location.course) { _, course in turnCompass(to: course) }
         .help("Heading")
+    }
+
+    /// The way the route runs just ahead of the vehicle, in degrees; nil
+    /// with no route. The compass reads it while there is no course.
+    private var roadAheadBearing: Double? {
+        guard let route = model.navigation.route else { return nil }
+        let mile = (model.navigation.guidance?.alongMeters ?? 0) / 1609.344
+        return route.point(atMile: mile + 0.01)?.bearingDegrees
     }
 
     /// Turn the needle the short way to `course`: the angle is kept
@@ -2440,16 +2458,36 @@ struct NavigationHUD: View {
             barLayout(iconOnlyStops: false) { controlsRow }
             barLayout(iconOnlyStops: true) { controlsRow }
             barLayout(iconOnlyStops: true) { controlsTwoRows }
-            // A phone held upright: two rows of controls, and the stop
-            // buttons scroll sideways rather than push the controls into a
-            // third row.
+            // A screen held upright: the trip total, the music keys and End
+            // on top, and under them EVERY other button in even rows that
+            // fill the bar: nothing scrolls sideways and no row has a hole
+            // in it (owner, 2026-11-16).
             VStack(spacing: GoldenLive.gap(8)) {
-                controlsTwoRows
-                SideFadeRow { poiButtonRow(iconOnly: golden.small) }
+                HStack(spacing: 0) {
+                    tripStats
+                    Spacer(minLength: GoldenLive.gap(6))
+                    if MusicController.isAvailable {
+                        musicControls
+                        Spacer(minLength: GoldenLive.gap(6))
+                    }
+                    endButton
+                }
+                buttonGrid
             }
+            // The largest text sizes: the total takes a row of its own.
             VStack(spacing: GoldenLive.gap(8)) {
-                controlsThreeRows
-                SideFadeRow { poiButtonRow(iconOnly: golden.small) }
+                HStack {
+                    tripStats
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: GoldenLive.gap(10)) {
+                    if MusicController.isAvailable {
+                        musicControls
+                    }
+                    Spacer(minLength: 4)
+                    endButton
+                }
+                buttonGrid
             }
         }
         .floatingCard()
@@ -2520,31 +2558,6 @@ struct NavigationHUD: View {
         }
     }
 
-    /// Three rows when even two cannot hold the trip total beside the vehicle
-    /// view and End (the largest text sizes): the total gets a row of its
-    /// own, so End never runs off the bar.
-    private var controlsThreeRows: some View {
-        VStack(spacing: GoldenLive.gap(8)) {
-            HStack {
-                tripStats
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: GoldenLive.gap(10)) {
-                recenterButton
-                Spacer()
-                endButton
-            }
-            HStack(spacing: GoldenLive.gap(10)) {
-                radioButton
-                if MusicController.isAvailable {
-                    musicControls
-                }
-                Spacer()
-                towingButton
-            }
-        }
-    }
-
     /// Time and distance left, side by side in one type size under a single
     /// "Total" header whose rule spans both — one reading, not two chips.
     /// The tank's remaining range is NOT repeated here; the gauge cluster
@@ -2576,7 +2589,10 @@ struct NavigationHUD: View {
     /// Back to the vehicle: a car under a magnifying glass (owner,
     /// 2026-10-01) — it zooms the map back onto the vehicle.
     @ViewBuilder
-    private var recenterButton: some View {
+    private var recenterButton: some View { recenterButton(wide: false) }
+
+    @ViewBuilder
+    private func recenterButton(wide: Bool) -> some View {
         if model.mode == .navigating {
             Button {
                 model.recenterRequested = true
@@ -2584,7 +2600,8 @@ struct NavigationHUD: View {
                 VehicleZoomIcon(
                     size: barButtonHeight * 0.5, symbol: model.vehicleShape.symbol(.side)
                 )
-                .frame(width: barButtonHeight, height: barButtonHeight)
+                .frame(maxWidth: wide ? .infinity : barButtonHeight)
+                .frame(minWidth: barButtonHeight, minHeight: barButtonHeight, maxHeight: barButtonHeight)
                 .background(Theme.fill(0.06))
                 .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
             }
@@ -2595,7 +2612,9 @@ struct NavigationHUD: View {
     }
 
     /// Towing: a truck pulling a box trailer, the kind you rent to move.
-    private var towingButton: some View {
+    private var towingButton: some View { towingButton(wide: false) }
+
+    private func towingButton(wide: Bool) -> some View {
         Button {
             if !model.showTowingCard { setAsideStopCard() }
             model.showTowingCard.toggle()
@@ -2604,7 +2623,8 @@ struct NavigationHUD: View {
             // Lit while its card is open, like the radio, and while towing is on.
             let lit = model.towingActive || model.showTowingCard
             TowingIcon(size: barButtonHeight * 0.36)
-                .frame(width: barButtonHeight, height: barButtonHeight)
+                .frame(maxWidth: wide ? .infinity : barButtonHeight)
+                .frame(minWidth: barButtonHeight, minHeight: barButtonHeight, maxHeight: barButtonHeight)
                 .background(lit ? Color.brown : Theme.fill(0.06))
                 .foregroundStyle(lit ? .white : .primary)
                 .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
@@ -2614,7 +2634,9 @@ struct NavigationHUD: View {
         .accessibilityLabel("Towing")
     }
 
-    private var radioButton: some View {
+    private var radioButton: some View { radioButton(wide: false) }
+
+    private func radioButton(wide: Bool) -> some View {
         Button {
             // Show/hide only — the card is the radio's home and its stop
             // buttons end playback; hiding the card never cuts the audio.
@@ -2622,7 +2644,8 @@ struct NavigationHUD: View {
         } label: {
             Image(systemName: "radio.fill")
                 .scaledFont(size: 15, weight: .semibold)
-                .frame(width: barButtonHeight, height: barButtonHeight)
+                .frame(maxWidth: wide ? .infinity : barButtonHeight)
+                .frame(minWidth: barButtonHeight, minHeight: barButtonHeight, maxHeight: barButtonHeight)
                 .background(showRadio ? Color.brown : Theme.fill(0.06))
                 .foregroundStyle(showRadio ? .white : .primary)
                 .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
@@ -2640,12 +2663,39 @@ struct NavigationHUD: View {
     /// The stop buttons, every one as wide as the widest ("Parking" no
     /// longer wider than "Rest") and as tall as the controls above.
     private func poiButtonRow(iconOnly: Bool) -> some View {
-        EqualWidthHStack(spacing: GoldenLive.gap(6)) {
-            ForEach(
-                model.truckerUI
-                    ? POIService.Kind.truckerKinds
-                    : POIService.Kind.standardKinds
-            ) { kind in
+        loadingLikelyAhead(
+            EqualWidthHStack(spacing: GoldenLive.gap(6)) {
+                ForEach(barKinds) { kind in
+                    poiButton(kind, iconOnly: iconOnly)
+                }
+            })
+    }
+
+    private var barKinds: [POIService.Kind] {
+        model.truckerUI ? POIService.Kind.truckerKinds : POIService.Kind.standardKinds
+    }
+
+    /// Every button of the bar but the music keys and End, in even rows
+    /// that fill the bar's width (a screen held upright).
+    private var buttonGrid: some View {
+        loadingLikelyAhead(
+            BalancedRowsLayout(minItemWidth: barButtonHeight, spacing: GoldenLive.gap(6)) {
+                ForEach(barKinds) { kind in
+                    poiButton(kind, iconOnly: true)
+                }
+                radioButton(wide: true)
+                towingButton(wide: true)
+                recenterButton(wide: true)
+            }
+            // Measured with no width on offer it asks for none, so the bar
+            // takes the screen's width and the rows share it.
+            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity))
+    }
+
+    @ViewBuilder
+    private func poiButton(_ kind: POIService.Kind, iconOnly: Bool) -> some View {
+        Group {
+            Group {
                 let selected = model.poi.activeKind == kind
                 Button {
                     // The lit button is its stop list's own icon: pressed
@@ -2696,11 +2746,14 @@ struct NavigationHUD: View {
                 .buttonStyle(.plain)
             }
         }
-        // The list this driver opens most starts loading before its button
-        // is pressed (owner, 2026-11-15): when the drive starts, each time a
-        // list closes, and every four minutes while none is open, so the
-        // answer kept is for where the vehicle is now.
-        .task(id: model.poi.activeKind == nil) {
+    }
+
+    /// The list this driver opens most starts loading before its button
+    /// is pressed (owner, 2026-11-15): when the drive starts, each time a
+    /// list closes, and every four minutes while none is open, so the
+    /// answer kept is for where the vehicle is now.
+    private func loadingLikelyAhead<Row: View>(_ row: Row) -> some View {
+        row.task(id: model.poi.activeKind == nil) {
             while model.poi.activeKind == nil, !Task.isCancelled {
                 model.poi.loadLikelyAhead(of: model.effectivePosition)
                 try? await Task.sleep(for: .seconds(240))

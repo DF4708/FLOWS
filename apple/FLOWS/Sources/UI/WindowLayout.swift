@@ -743,17 +743,37 @@ enum WindowLayout {
         // call window (it stood on the left wall before that rule). Only
         // what stands in a window's own rows limits it: above the gauge it
         // may reach the icon strip, so it stays centred on a phone.
-        for slot in [WindowSlot.rest, .call] where input.open.contains(slot) {
-            let h = height(slot)
+        //
+        // They stand widest on top (owner, 2026-11-16): the box of a place
+        // tapped on the map is as wide as the pop-up cards, so where that is
+        // wider than a strip it goes first and the strips follow under it.
+        let stack: [WindowSlot] = input.open.filter {
+            [.infoCard, .vehicleLimits, .risk].contains($0)
+        }
+        let iconStrip = result.frames[.iconColumn]
+        let popupRect = { (y: CGFloat, h: CGFloat, wish: CGFloat) -> CGRect in
             let rows = CGRect(x: bounds.minX, y: y, width: bounds.width, height: h + m.g)
             var right = bounds.maxX
-            if let strip = result.frames[.iconColumn], strip.intersects(rows) {
+            if let strip = iconStrip, strip.intersects(rows) {
                 right = min(right, strip.minX - m.g)
             }
-            let w = max(min(right - columnLeft, 280 * m.unit), 0)
+            let w = max(min(right - columnLeft, wish), 0)
             let x = max(min(bounds.midX - w / 2, right - w), columnLeft)
+            return CGRect(x: x, y: y, width: w, height: h)
+        }
+        let stripWish = 280 * m.unit
+        var boxEarly: CGRect?
+        if stack.last == .infoCard, result.bandWidth > stripWish + 0.5 {
+            let h = min(height(.infoCard), max(floor - y, 0))
+            if h >= floorHeight(.infoCard, natural: height(.infoCard), unit: m.unit) - 0.5 {
+                boxEarly = popupRect(y, h, result.bandWidth)
+                y += h + m.g
+            }
+        }
+        for slot in [WindowSlot.rest, .call] where input.open.contains(slot) {
+            let h = height(slot)
             if y + h <= floor + 0.5 {
-                result.frames[slot] = CGRect(x: x, y: y, width: w, height: h)
+                result.frames[slot] = popupRect(y, h, stripWish)
                 y += h + m.g
             } else {
                 // No room for the whole strip (a phone on its side with a
@@ -766,7 +786,8 @@ enum WindowLayout {
         // (a phone), the gauge starts under the strips instead of pushing
         // them off centre (owner, 2026-11-16: every pop-up is centred).
         if let wall = result.frames[.instruments] {
-            let under = [WindowSlot.rest, .call].compactMap { result.frames[$0] }
+            let strips = [WindowSlot.rest, .call].compactMap { result.frames[$0] }
+            let under = (strips + [boxEarly].compactMap { $0 })
                 .filter { $0.insetBy(dx: -m.g, dy: -m.g).intersects(wall) }
                 .map { $0.maxY + m.g }.max()
             if let top = under, top > wall.minY {
@@ -869,13 +890,11 @@ enum WindowLayout {
             }
         }
 
-        let stack: [WindowSlot] = input.open.filter {
-            [.infoCard, .vehicleLimits, .risk].contains($0)
-        }
         // One at a time in the left column while driving (W14), the last
         // opened.
         if let slot = stack.last {
-            let h = min(height(slot), max(floor - y, 0))
+            let early = slot == .infoCard ? boxEarly : nil
+            let h = early?.height ?? min(height(slot), max(floor - y, 0))
             // The map key hugs the bottom right: against the instruments wall,
             // down on the drive bar (owner, 2026-11-15).
             var rect =
@@ -889,14 +908,7 @@ enum WindowLayout {
             // cards (owner, 2026-11-16). It stood on the left wall, pushed
             // off centre by the gauge on a phone.
             if slot == .infoCard {
-                let rows = CGRect(x: bounds.minX, y: y, width: bounds.width, height: h + m.g)
-                var right = bounds.maxX
-                if let strip = result.frames[.iconColumn], strip.intersects(rows) {
-                    right = min(right, strip.minX - m.g)
-                }
-                let w = max(min(right - columnLeft, result.bandWidth), 0)
-                let x = max(min(bounds.midX - w / 2, right - w), columnLeft)
-                rect = CGRect(x: x, y: y, width: w, height: h)
+                rect = early ?? popupRect(y, h, result.bandWidth)
             }
             // A card shorter than the floor fits as it is (a place card with a
             // name and two buttons measured under 120 and was sent to its
@@ -909,6 +921,16 @@ enum WindowLayout {
                 (input.open.lastIndex(of: .cards) ?? -1) > (input.open.lastIndex(of: slot) ?? -1)
             if !fits || (clash && cardsNewer) {
                 result.collapsed.append(slot)
+                // The box went to its icon: the strips under it move up
+                // into its rows.
+                if let early {
+                    for strip in [WindowSlot.rest, .call] {
+                        if let frame = result.frames[strip], frame.minY > early.minY {
+                            result.frames[strip] = popupRect(
+                                frame.minY - early.height - m.g, frame.height, stripWish)
+                        }
+                    }
+                }
             } else {
                 if clash {
                     result.frames[.cards] = nil

@@ -213,10 +213,19 @@ extension EnvironmentValues {
 struct FloatingCard: ViewModifier {
     @Environment(\.golden) private var golden
     @Environment(\.halfClearCards) private var halfClear
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var glow: Color { colorScheme == .dark ? .black : .white }
 
     func body(content: Content) -> some View {
         content
             .padding(golden.padCard)
+            // On a see-through window every word and icon gets a tight glow
+            // against its ink, so it reads over whatever part of the map
+            // shows through: a small black glow behind white words, a small
+            // white glow behind black words (owner, 2026-11-16).
+            .shadow(color: halfClear ? glow : .clear, radius: halfClear ? 1.5 : 0)
+            .shadow(color: halfClear ? glow.opacity(0.8) : .clear, radius: halfClear ? 3 : 0)
             .background {
                 if halfClear {
                     // Half see-through, over a blur: the map's colours come
@@ -921,3 +930,99 @@ struct BalancedRowsLayout: Layout {
         }
     }
 #endif
+
+/// A column whose rows stand widest on top, each centred: the pop-ups under
+/// the live directions (owner, 2026-11-16). Rows of one width keep the order
+/// they were written in.
+struct WidestFirstVStack: Layout {
+    var spacing: CGFloat = 8
+
+    private func sizes(_ subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let all = sizes(subviews, width: proposal.width)
+        let gaps = spacing * CGFloat(max(all.count - 1, 0))
+        return CGSize(
+            width: all.map(\.width).max() ?? 0,
+            height: all.map(\.height).reduce(0, +) + gaps)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) {
+        let all = sizes(subviews, width: bounds.width)
+        let order = all.indices.sorted {
+            let a = all[$0].width.rounded()
+            let b = all[$1].width.rounded()
+            return a == b ? $0 < $1 : a > b
+        }
+        var y = bounds.minY
+        for index in order {
+            subviews[index].place(
+                at: CGPoint(x: bounds.midX, y: y), anchor: .top,
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
+            y += all[index].height + spacing
+        }
+    }
+}
+
+/// One pop-up drawn no wider than its words need (owner, 2026-11-16: "If a
+/// pop-up has blank space in its width, it should be shrunk, if possible, and
+/// fit within a golden-ratio division"). The width is the smallest golden cut
+/// of the offered width that still holds the content, centred in its place.
+struct GoldenHug: Layout {
+    /// Golden cuts of the whole: each step down by the golden ratio, with the
+    /// two golden cuts of the piece between two steps.
+    static let shares: [CGFloat] = {
+        let phi: CGFloat = 1.618_033_988_749_895
+        var out: [CGFloat] = []
+        var step: CGFloat = 1
+        for _ in 0..<4 {
+            out.append(step)
+            out.append(step * (1 - 1 / (phi * phi * phi * phi)))
+            out.append(step * (1 - 1 / (phi * phi * phi)))
+            step /= phi
+        }
+        return out
+    }()
+
+    static func width(content: CGFloat, offered: CGFloat) -> CGFloat {
+        let fits = shares.map { ($0 * offered).rounded() }.filter { $0 >= content - 0.5 }
+        return fits.min() ?? offered
+    }
+
+    private func width(_ subviews: Subviews, offered: CGFloat?) -> CGFloat {
+        let content = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        guard let offered, offered.isFinite else { return content }
+        return Self.width(content: content, offered: offered)
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let w = width(subviews, offered: proposal.width)
+        let h =
+            subviews.map {
+                $0.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            }.max() ?? 0
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) {
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+}

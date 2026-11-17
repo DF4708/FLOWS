@@ -618,26 +618,20 @@ struct ContentView: View {
     /// interest — a Starbucks, a park): "Add it to your trip?" — yes makes
     /// it a stop (or, with no trip yet, the destination).
     private func placeCard(_ feature: MapFeature) -> some View {
-        // On a phone the two buttons go under the words, so the name keeps
-        // the card's whole width.
-        Group {
-            if isCompact {
-                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-                    HStack(spacing: GoldenLive.gap(10)) { placeCardWords(feature) }
-                    HStack(spacing: GoldenLive.gap(8)) {
-                        Spacer(minLength: 0)
-                        placeCardButtons(feature)
-                    }
-                }
-            } else {
-                HStack(spacing: GoldenLive.gap(10)) {
-                    placeCardWords(feature)
-                    Spacer(minLength: 4)
-                    placeCardButtons(feature)
-                }
+        // The two buttons stand beside the words on every screen; a long
+        // name takes a second line. Under the words they left a blank band
+        // beside the name and another beside the buttons (owner, 2026-11-16:
+        // a pop-up with blank space is shrunk).
+        // The box is no wider than its words and buttons need, on a golden
+        // cut of its place.
+        GoldenHug {
+            HStack(spacing: GoldenLive.gap(10)) {
+                placeCardWords(feature)
+                Spacer(minLength: 4)
+                placeCardButtons(feature)
             }
+            .floatingCard()
         }
-        .floatingCard()
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
     }
 
@@ -668,7 +662,6 @@ struct ContentView: View {
                 .scaledFont(.caption)
             }
         }
-        if isCompact { Spacer(minLength: 0) }
     }
 
     @ViewBuilder private func placeCardButtons(_ feature: MapFeature) -> some View {
