@@ -2252,8 +2252,15 @@ struct NavigationHUD: View {
                     .opacity(live ? 0.9 : 1)
                     .minimumScaleFactor(0.7)
                     .lineLimit(2)
-                // The lanes in words, under the directions.
-                if !lost, let lanesSaid = laneWords(instruction: instruction) {
+                // The reminder to move over for the exit or turn ahead (owner,
+                // 2026-11-17), else the lanes in words, under the directions.
+                if !lost, let reminder = model.laneReminder {
+                    Text(reminder)
+                        .scaledFont(size: 11, weight: .semibold)
+                        .foregroundStyle(Theme.riskGreen)
+                        .minimumScaleFactor(0.8)
+                        .lineLimit(2)
+                } else if !lost, let lanesSaid = laneWords(instruction: instruction) {
                     Text(lanesSaid)
                         .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(Theme.riskGreen)

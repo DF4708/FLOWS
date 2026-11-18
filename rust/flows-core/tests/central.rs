@@ -3823,6 +3823,14 @@ fn seeded_stop_worth_and_the_usual_cost() {
     for name in ["Anytime Fitness", "Curves", "Corner Gym", "Iron Works"] {
         assert_eq!(classify(name, gym), [0.0, KIND_SHOWER, 0.0], "{name}");
     }
+    // A chain's child care site is not its gym.
+    for name in [
+        "YMCA Child Care",
+        "YMCA Early Learning Center",
+        "YMCA Preschool",
+    ] {
+        assert_eq!(classify(name, gym), [0.0, KIND_SHOWER, 0.0], "{name}");
+    }
     assert_eq!(
         classify("Planet Fitness", "shop=sports;want=shower")[0],
         0.0
@@ -3956,4 +3964,347 @@ fn seeded_visitor_centers_and_campgrounds() {
     // Neither kind is on the plain rest list by name alone.
     assert_eq!(classify("Badlands Campground", "")[0], 0.0);
     assert_eq!(classify("Badlands Visitor Center", "")[0], 0.0);
+}
+
+#[test]
+fn seeded_risk_spread_from_the_records_and_the_readings() {
+    use flows_core::risk_spread::{
+        blended_sigma, bucket, learn, seasonal_sigma, stand_in_family, MAX_READINGS, PRIOR_WEIGHT,
+    };
+    // A hazard the records do not keep by name borrows a family they do.
+    assert_eq!(stand_in_family("Rain chance"), "qpf_flood");
+    assert_eq!(stand_in_family("Tornado"), "convective");
+    assert_eq!(stand_in_family("Ice"), "winter");
+    assert_eq!(stand_in_family("Fog"), "");
+    assert_eq!(stand_in_family(""), "");
+    let mut seed = Seed(0x51C4_2026_1117_0001);
+    for _ in 0..2_000 {
+        // The records: the spread of the thirteen weeks around now, by hand.
+        let weekly: Vec<f64> = (0..52).map(|_| seed.range(0.0, 1.0)).collect();
+        let week = seed.pick(52) as i64;
+        let near: Vec<f64> = (-6..=6)
+            .map(|d: i64| weekly[(week + d).rem_euclid(52) as usize])
+            .collect();
+        let mean = near.iter().sum::<f64>() / 13.0;
+        let by_hand = (near.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / 13.0).sqrt();
+        let sigma0 = seasonal_sigma(&weekly, week);
+        assert!((sigma0 - by_hand).abs() < 1e-9, "{sigma0} {by_hand}");
+        assert!((0.0..=0.5).contains(&sigma0));
+        // A week far from now changes nothing.
+        let mut far = weekly.clone();
+        let far_week = (week + 20).rem_euclid(52) as usize;
+        far[far_week] = 1.0 - far[far_week];
+        assert_eq!(seasonal_sigma(&far, week), sigma0);
+        // The same year a year later reads the same.
+        assert_eq!(seasonal_sigma(&weekly, week + 52), sigma0);
+
+        // The bucket: season of the year by part of the day.
+        let hour = seed.pick(24) as i64;
+        let b = bucket(week, hour);
+        assert_eq!(b, (week / 13) * 4 + hour / 6);
+        assert!((0..16).contains(&b));
+
+        // The readings: sums by hand while under the cap.
+        let n = 1 + seed.pick(60);
+        let readings: Vec<f64> = (0..n).map(|_| seed.range(0.0, 1.0)).collect();
+        let mut stat = vec![0.0; 3];
+        for x in &readings {
+            stat = learn(&stat, *x);
+        }
+        let sum: f64 = readings.iter().sum();
+        let sum_sq: f64 = readings.iter().map(|x| x * x).sum();
+        assert_eq!(stat[0], n as f64);
+        assert!((stat[1] - sum).abs() < 1e-9 && (stat[2] - sum_sq).abs() < 1e-9);
+        // A reading that is not a score changes nothing.
+        for bad in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+            assert_eq!(learn(&stat, bad), stat);
+        }
+        // The blend, by hand: the records count as twelve readings.
+        let scatter = (sum_sq - sum * sum / n as f64).max(0.0);
+        let want = ((PRIOR_WEIGHT * sigma0 * sigma0 + scatter) / (PRIOR_WEIGHT + n as f64))
+            .sqrt()
+            .min(0.5);
+        let got = blended_sigma(sigma0, &stat);
+        assert!((got - want).abs() < 1e-9, "{got} {want}");
+        // It lies between the records' spread and the readings' own.
+        let own = (scatter / n as f64).sqrt();
+        assert!(got >= sigma0.min(own) - 1e-9 && got <= sigma0.max(own) + 1e-9);
+        // No readings: the records alone.
+        assert_eq!(blended_sigma(sigma0, &[0.0, 0.0, 0.0]), sigma0);
+        assert_eq!(blended_sigma(sigma0, &[]), sigma0);
+    }
+    // Past the cap the count holds at the cap and the newest still counts.
+    let mut stat = vec![0.0; 3];
+    for _ in 0..500 {
+        stat = learn(&stat, 0.2);
+    }
+    assert!((stat[0] - MAX_READINGS).abs() < 1e-9);
+    assert!(blended_sigma(0.0, &stat) < 1e-6);
+    for _ in 0..2_000 {
+        stat = learn(&stat, 0.8);
+    }
+    assert!((stat[0] - MAX_READINGS).abs() < 1e-9);
+    assert!((stat[1] / stat[0] - 0.8).abs() < 0.001, "old readings fade");
+    // Readings that swing the most a score can: the spread tops out at 0.5.
+    let mut swing = vec![0.0; 3];
+    for i in 0..200 {
+        swing = learn(&swing, if i % 2 == 0 { 0.0 } else { 1.0 });
+    }
+    let top = blended_sigma(0.5, &swing);
+    assert!(top <= 0.5 && top > 0.49);
+    // Records that are not numbers count as no spread.
+    assert_eq!(blended_sigma(f64::NAN, &[]), 0.0);
+    assert_eq!(seasonal_sigma(&[], 3), 0.0);
+    assert_eq!(seasonal_sigma(&[0.4], 3), 0.0);
+}
+
+#[test]
+fn seeded_lane_reminders_leave_time_to_move_over() {
+    use flows_core::lane_timing::{
+        distances, exits_ahead, kind_and_side, line, mean_gap, phase, side_from_lanes,
+        DEFAULT_START_M, KIND_EXIT, KIND_NONE, KIND_TURN, LOOK_AHEAD_M, METERS_PER_MILE,
+        PHASE_IN_LANE, PHASE_MOVE, PHASE_NONE,
+    };
+    use flows_core::places_text::{SIDE_LEFT, SIDE_NONE, SIDE_RIGHT};
+    let (left, right, none) = (
+        i64::from(SIDE_LEFT),
+        i64::from(SIDE_RIGHT),
+        i64::from(SIDE_NONE),
+    );
+    let mile = METERS_PER_MILE;
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+
+    // The owner's default: start two miles out, in the lane one mile out.
+    // It holds wherever exits are two miles apart or more, and when the
+    // exits ahead are not known.
+    for exits in [-1, 0, 1, 2] {
+        for speed in [f64::NAN, 0.0, 25.0, 29.0, 35.0] {
+            let d = distances(KIND_EXIT, speed, mean_gap(exits, 4.0 * mile), 0);
+            assert!(close(d[0], 2.0 * mile) && close(d[1], mile), "{d:?}");
+        }
+    }
+    // The owner's city example: an exit each quarter mile for four miles,
+    // so start a quarter mile out and be in the lane for the last eighth.
+    let d = distances(KIND_EXIT, 24.5, mean_gap(16, 4.0 * mile), 0);
+    assert!(
+        close(d[0], 0.25 * mile) && close(d[1], 0.125 * mile),
+        "{d:?}"
+    );
+    // Between the two it is the mean gap, with no jump: an exit a mile.
+    let d = distances(KIND_EXIT, 29.0, mean_gap(4, 4.0 * mile), 3);
+    assert!(close(d[0], mile) && close(d[1], 0.5 * mile), "{d:?}");
+    // Packed tighter than a lane change takes, time sets the floor: five
+    // seconds in the lane, four for each lane crossed.
+    let d = distances(KIND_EXIT, 30.0, mean_gap(64, 4.0 * mile), 4);
+    assert!(
+        close(d[1], 150.0) && close(d[0], 150.0 + 3.0 * 4.0 * 30.0),
+        "{d:?}"
+    );
+
+    let mut seed = Seed(0x1A4E_2026_1117_0001);
+    for _ in 0..4_000 {
+        let speed = seed.range(0.5, 50.0);
+        let v = speed.min(45.0);
+        let exits = seed.pick(48) as i64;
+        let lanes = seed.pick(9) as i64;
+        let d = distances(KIND_EXIT, speed, mean_gap(exits, LOOK_AHEAD_M), lanes);
+        let (start, in_lane) = (d[0], d[1]);
+        // Never past the default, never the lane after the exit.
+        assert!(start <= DEFAULT_START_M + 1e-9 && in_lane <= start && in_lane > 0.0);
+        // The gap rule, by hand.
+        let gap = if exits >= 1 {
+            DEFAULT_START_M.min(LOOK_AHEAD_M / exits as f64)
+        } else {
+            DEFAULT_START_M
+        };
+        assert!(start >= gap - 1e-9 && in_lane >= gap / 2.0 - 1e-9);
+        // Time in the lane, and time to cross to it.
+        assert!(in_lane >= 5.0 * v - 1e-9);
+        let cross = if lanes >= 1 {
+            ((lanes - 1) as f64).clamp(1.0, 3.0)
+        } else {
+            2.0
+        };
+        assert!(
+            start - in_lane >= cross * 4.0 * v - 1e-9,
+            "{d:?} {speed} {lanes}"
+        );
+        // More exits ahead never start the move sooner.
+        let more = distances(KIND_EXIT, speed, mean_gap(exits + 1, LOOK_AHEAD_M), lanes);
+        assert!(more[0] <= start + 1e-9 && more[1] <= in_lane + 1e-9);
+
+        // The phases: nothing, then move, then be in the lane, in that order.
+        let at = seed.range(0.0, 2.5 * mile);
+        let p = phase(at, start, in_lane);
+        let by_hand = if at <= in_lane {
+            PHASE_IN_LANE
+        } else if at <= start {
+            PHASE_MOVE
+        } else {
+            PHASE_NONE
+        };
+        assert_eq!(p, by_hand);
+        assert!(
+            phase(at * 0.5, start, in_lane) >= p,
+            "nearer is never an earlier phase"
+        );
+
+        // A street turn: thirty seconds out, never under 200 m. On a road
+        // not known to have a second lane there is no lane to move to.
+        let t = distances(KIND_TURN, speed, mean_gap(exits, LOOK_AHEAD_M), lanes);
+        if lanes >= 2 {
+            assert!(t[0] <= DEFAULT_START_M && t[1] <= t[0] && t[1] > 0.0);
+            assert!(t[0] >= (30.0 * v).clamp(200.0, 800.0) - 1e-9);
+        } else {
+            assert_eq!(t, [0.0, 0.0]);
+        }
+        // Nothing to remind: no distances, no phase.
+        assert_eq!(distances(KIND_NONE, speed, 400.0, lanes), [0.0, 0.0]);
+        assert_eq!(phase(at, 0.0, 0.0), PHASE_NONE);
+    }
+    assert_eq!(phase(f64::NAN, 3_000.0, 1_500.0), PHASE_NONE);
+    assert_eq!(phase(-1.0, 3_000.0, 1_500.0), PHASE_NONE);
+
+    // Which rule, and which side. FLOWS names the side of the exit or the
+    // turn; with no side known it says nothing.
+    let highway = 29.0;
+    let street = 11.0;
+    for (words, speed, want) in [
+        ("Take exit 142B toward Madison", highway, [KIND_EXIT, right]),
+        (
+            "Take exit 5 on the left toward Loop 1",
+            highway,
+            [KIND_EXIT, left],
+        ),
+        ("Take the ramp on the left", street, [KIND_EXIT, left]),
+        ("Take the ramp onto I-94 W", highway, [KIND_EXIT, right]),
+        ("Take the ramp onto I-94 W", street, [KIND_NONE, none]),
+        (
+            "Keep left at the fork onto I-39 S",
+            highway,
+            [KIND_EXIT, left],
+        ),
+        ("Keep right to stay on US-12", highway, [KIND_EXIT, right]),
+        ("Keep left at the fork", street, [KIND_TURN, left]),
+        ("Turn right onto State St", street, [KIND_TURN, right]),
+        ("Turn left onto Right Fork Rd", street, [KIND_TURN, left]),
+        ("Continue onto Main St", street, [KIND_NONE, none]),
+        ("Merge onto I-90 E", highway, [KIND_NONE, none]),
+        ("Make a U-turn at Park St", street, [KIND_NONE, none]),
+        (
+            "At the roundabout, take the second exit",
+            street,
+            [KIND_NONE, none],
+        ),
+        (
+            "Arrive at your destination on the right",
+            street,
+            [KIND_NONE, none],
+        ),
+        ("", highway, [KIND_NONE, none]),
+    ] {
+        assert_eq!(kind_and_side(words, speed), want, "{words}");
+        // A speed that is not known is not highway speed.
+        if speed == street {
+            assert_eq!(kind_and_side(words, f64::NAN), want, "{words}");
+        }
+    }
+    // The side from a tagged road's lit lanes, when the words gave none.
+    assert_eq!(side_from_lanes(&[0], 4), left);
+    assert_eq!(side_from_lanes(&[0, 1], 4), left);
+    assert_eq!(side_from_lanes(&[3], 4), right);
+    assert_eq!(side_from_lanes(&[1, 2], 4), none);
+    assert_eq!(side_from_lanes(&[0, 3], 4), none);
+    assert_eq!(side_from_lanes(&[0], 1), none);
+    assert_eq!(side_from_lanes(&[], 3), none);
+
+    // The words. A fast lane is never named: only the exit's or turn's side.
+    assert_eq!(
+        line(PHASE_MOVE, right, KIND_EXIT),
+        "Start moving to the right lane for your exit."
+    );
+    assert_eq!(
+        line(PHASE_IN_LANE, left, KIND_TURN),
+        "Be in the left lane for your turn."
+    );
+    for (p, s, k) in [
+        (PHASE_NONE, right, KIND_EXIT),
+        (PHASE_MOVE, none, KIND_EXIT),
+        (PHASE_IN_LANE, left, KIND_NONE),
+    ] {
+        assert_eq!(line(p, s, k), "");
+    }
+
+    // Exits ahead: the junctions on this road's own line in the next four
+    // miles. A road running north, a point each tenth of a mile for six.
+    let lat_per_mile = mile / 111_194.93;
+    let lat0: f64 = 43.0;
+    let lon0 = -89.4;
+    let route: Vec<f64> = (0..=60)
+        .flat_map(|i| [lat0 + f64::from(i) * 0.1 * lat_per_mile, lon0])
+        .collect();
+    let east_30m = 30.0 / (111_320.0 * lat0.to_radians().cos());
+    for _ in 0..300 {
+        // An exit each `gap` miles, the first a little way on.
+        let gap = [0.25, 0.5, 1.0, 2.0][seed.pick(4)];
+        let first = seed.range(0.05, gap - 0.05);
+        let mut junctions = Vec::new();
+        let mut want = 0;
+        let mut at = first;
+        let mut sure = true;
+        while at < 5.9 {
+            junctions.extend([lat0 + at * lat_per_mile, lon0]);
+            // The lanes going the other way, 30 m over and a little way
+            // on: not this road's, and not a second mapping of its exit.
+            junctions.extend([lat0 + (at + 0.03) * lat_per_mile, lon0 + east_30m]);
+            // The same exit mapped twice a few metres on: counted once.
+            if seed.flip() {
+                junctions.extend([lat0 + at * lat_per_mile + 0.000_05, lon0]);
+            }
+            if at < 3.97 {
+                want += 1;
+            } else if at < 4.03 {
+                // Too near the four-mile line to say by hand.
+                sure = false;
+            }
+            at += gap;
+        }
+        if !sure {
+            continue;
+        }
+        let got = exits_ahead(
+            &route,
+            route.len() / 2,
+            &junctions,
+            junctions.len() / 2,
+            LOOK_AHEAD_M,
+        );
+        assert_eq!(got, want, "gap {gap} first {first}");
+        // The count gives the gap back: with sixteen exits in the four
+        // miles the reminder starts a quarter mile out.
+        if got == 16 {
+            let d = distances(KIND_EXIT, 24.5, mean_gap(got, LOOK_AHEAD_M), 0);
+            assert!(close(d[0], 0.25 * mile), "{d:?}");
+        }
+    }
+    // No junctions, or no road: none.
+    assert_eq!(
+        exits_ahead(&route, route.len() / 2, &[], 0, LOOK_AHEAD_M),
+        0
+    );
+    assert_eq!(exits_ahead(&[], 0, &[43.0, -89.4], 1, LOOK_AHEAD_M), 0);
+    // Only the road up to the driver's own exit is counted, and the gap is
+    // that road over its exits: three exits in six tenths of a mile.
+    let near = [0.2, 0.4, 0.6, 0.9, 1.3]
+        .iter()
+        .flat_map(|at| [lat0 + at * lat_per_mile, lon0])
+        .collect::<Vec<f64>>();
+    let counted = exits_ahead(&route, route.len() / 2, &near, 5, 0.6 * mile + 50.0);
+    assert_eq!(counted, 3);
+    assert!(close(mean_gap(counted, 0.6 * mile), 0.2 * mile));
+    // A stretch longer than four miles counts as four; nothing known is 0.
+    assert!(close(mean_gap(4, 9.0 * mile), mile));
+    assert_eq!(mean_gap(0, mile), 0.0);
+    assert_eq!(mean_gap(3, f64::NAN), 0.0);
+    assert_eq!(exits_ahead(&route, route.len() / 2, &near, 5, f64::NAN), 0);
 }

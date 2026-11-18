@@ -361,6 +361,7 @@ targets:
       - path: FLOWS/Sources/Core/FilterLimits.swift
       - path: FLOWS/Sources/Core/RiskTiming.swift
       - path: FLOWS/Sources/Core/AlertLengthLearning.swift
+      - path: FLOWS/Sources/Core/RiskSpread.swift
       - path: FLOWS/Sources/Core/VehicleProfile.swift
       - path: FLOWS/Sources/Core/VehicleSpecs.swift
       - path: FLOWS/Sources/Core/FuelPrices.swift
@@ -417,6 +418,7 @@ targets:
       - path: FLOWS/Sources/Core/RoadEfficiencyLearning.swift
       - path: FLOWS/Sources/Core/ManeuverSymbol.swift
       - path: FLOWS/Sources/Core/LaneData.swift
+      - path: FLOWS/Sources/Core/LaneTiming.swift
       - path: FLOWS/Sources/Core/RadioTuning.swift
       - path: FLOWS/Sources/Core/DaylightClock.swift
       - path: FLOWS/Sources/Core/EscalationPolicy.swift

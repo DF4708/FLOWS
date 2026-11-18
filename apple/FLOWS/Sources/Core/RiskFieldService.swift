@@ -104,6 +104,58 @@ final class RiskFieldService: ObservableObject {
         return field.summary(at: i)
     }
 
+    // MARK: how much a place's score moves (the card's "σ")
+
+    /// The 20-year climatology, kept for the spread; nil until loaded.
+    private(set) var climateYear: ClimateYear?
+
+    /// The ZIP under a coordinate (the nearest centroid within ~30 km).
+    func zip(at coord: CLLocationCoordinate2D) -> String? {
+        guard let field, let i = field.nearest(coord) else { return nil }
+        return field.zip(at: i)
+    }
+
+    /// How much this hazard's score moves at this place, 0...0.5: the
+    /// records' spread for the season (the largest among `families`, the
+    /// climatology families shown as this hazard), blended with the readings
+    /// this device has taken here in this season and part of the day. Nil
+    /// when neither the records nor the device know the place.
+    func spread(
+        kindName: String, families: [String], at coord: CLLocationCoordinate2D,
+        now: Date = Date(), memory: RiskSpreadMemory = .shared
+    ) -> Double? {
+        guard let zip = zip(at: coord) else { return nil }
+        let week = SeasonalRiskModel.week(now)
+        func recorded(_ names: [String]) -> Double? {
+            names.compactMap { family -> Double? in
+                guard let weekly = climateYear?.weekly(zip: zip, family: family) else { return nil }
+                return RiskSpread.seasonal(weekly: weekly, week: week)
+            }.max()
+        }
+        // A hazard the records do not keep by name borrows a family they do.
+        let sigma0 =
+            recorded(families)
+            ?? RiskSpread.standInFamily(kindName: kindName).flatMap { recorded([$0]) }
+        let hour = Calendar.current.component(.hour, from: now)
+        let sums = memory.sums(
+            zip: zip, family: kindName, bucket: RiskSpread.bucket(week: week, hour: hour))
+        guard sigma0 != nil || sums[0] >= 2 else { return nil }
+        return RiskSpread.blended(sigma0: sigma0 ?? 0, stat: sums)
+    }
+
+    /// One reading of this hazard's score at a place, filed for the spread.
+    func noteReading(
+        kindName: String, at coord: CLLocationCoordinate2D, score: Double,
+        now: Date = Date(), memory: RiskSpreadMemory = .shared
+    ) {
+        guard let zip = zip(at: coord) else { return }
+        let hour = Calendar.current.component(.hour, from: now)
+        memory.record(
+            zip: zip, family: kindName,
+            bucket: RiskSpread.bucket(week: SeasonalRiskModel.week(now), hour: hour),
+            score: score, now: now)
+    }
+
     /// ZIP entries whose centroid falls inside `region`, worst-score-first
     /// for the given family, capped — the choropleth overlay's working set.
     /// Memoized: mapLayer asks for the same working set at least twice per
@@ -242,14 +294,16 @@ final class RiskFieldService: ObservableObject {
         // Fourier coefficients. R-engine entries are the ones with polygon
         // rings — those carry live-engine scores and are never touched.
         // The rescore (33k zips × families) stays OFF the main actor.
-        await Task.detached(priority: .utility) {
+        // The table is kept after the rescore: a risk card reads a ZIP's whole
+        // year from it to say how much the score moves this season.
+        climateYear = await Task.detached(priority: .utility) { () -> ClimateYear? in
             let sp = flowsSignposter.beginInterval("rescore+grid")
             defer { flowsSignposter.endInterval("rescore+grid", sp) }
-            if let table = HarmonicClimatology.loadBundled() {
-                let week = SeasonalRiskModel.week()
-                let rebuilt = field.harmonicRescore(table: table, week: week)
-                riskLog.info("harmonic climatology: \(rebuilt) national zips rescored for week \(week)")
-            }
+            guard let table = HarmonicClimatology.loadBundled() else { return nil }
+            let week = SeasonalRiskModel.week()
+            let rebuilt = field.harmonicRescore(table: table, week: week)
+            riskLog.info("harmonic climatology: \(rebuilt) national zips rescored for week \(week)")
+            return ClimateYear(table)
         }.value
         self.field = field
         families = field.families
@@ -391,6 +445,9 @@ final class RiskField: Sendable {
         guard handle.has_summary(Int64(index)) else { return nil }
         return RiskSummaryText.plain(handle.summary(Int64(index)).text)
     }
+
+    /// The ZIP code of an entry.
+    func zip(at index: Int) -> String { handle.zip(Int64(index)).text }
 
     func entry(_ index: Int) -> RiskFieldService.ZipEntry {
         let i = Int64(index)

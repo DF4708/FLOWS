@@ -567,6 +567,74 @@ final class PlanningBurstTests: XCTestCase {
         XCTAssertEqual(AlertLengthMemory(directory: dir).eventCount, 0)
     }
 
+    /// The risk card shows the percent and how much it moves ("47% | σ2%",
+    /// owner, 2026-11-17). The spread starts from the records and takes one
+    /// reading an hour from this device; erase forgets the readings.
+    func testRiskSpreadIsLearnedOneReadingAnHourAndErased() throws {
+        XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: 0.02), "47% | σ2%")
+        XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: nil), "47%")
+        // A spread under one point is small, not zero.
+        XCTAssertEqual(RiskSpread.badge(score: 0.43, sigma: 0.003), "43% | σ<1%")
+        XCTAssertEqual(
+            RiskSpread.spoken(score: 0.43, sigma: 0.003),
+            "Risk 43 percent, usually within 1 point of that")
+        // Rain is not a family in the records; it borrows the wet-weeks one.
+        XCTAssertEqual(RiskSpread.standInFamily(kindName: "Rain chance"), "qpf_flood")
+        XCTAssertNil(RiskSpread.standInFamily(kindName: "Fog"))
+        XCTAssertNil(RiskSpread.standInFamily(kindName: ""))
+        XCTAssertEqual(
+            RiskSpread.spoken(score: 0.47, sigma: 0.02),
+            "Risk 47 percent, usually within 2 points of that")
+
+        // A flat year has no spread; a year that swings has one.
+        XCTAssertEqual(
+            try XCTUnwrap(RiskSpread.seasonal(weekly: [Double](repeating: 0.3, count: 52), week: 10)), 0,
+            accuracy: 1e-7)
+        let swing = (0..<52).map { $0 % 2 == 0 ? 0.2 : 0.4 }
+        XCTAssertEqual(try XCTUnwrap(RiskSpread.seasonal(weekly: swing, week: 10)), 0.1, accuracy: 0.005)
+        XCTAssertNil(RiskSpread.seasonal(weekly: [], week: 10))
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flows-risk-spread-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let memory = RiskSpreadMemory(directory: dir)
+        let bucket = RiskSpread.bucket(week: 46, hour: 15)
+        XCTAssertEqual(bucket, 3 * 4 + 2)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        // Same hour twice: one reading. Then one more an hour for a day.
+        memory.record(zip: "53703", family: "Rain", bucket: bucket, score: 0.2, now: start)
+        memory.record(zip: "53703", family: "Rain", bucket: bucket, score: 0.9, now: start.addingTimeInterval(60))
+        XCTAssertEqual(memory.sums(zip: "53703", family: "Rain", bucket: bucket), [1, 0.2, 0.2 * 0.2])
+        for h in 1..<24 {
+            memory.record(
+                zip: "53703", family: "Rain", bucket: bucket, score: h % 2 == 0 ? 0.2 : 0.6,
+                now: start.addingTimeInterval(Double(h) * 3_600))
+        }
+        let sums = memory.sums(zip: "53703", family: "Rain", bucket: bucket)
+        XCTAssertEqual(sums[0], 24)
+        // Readings that swing 0.2 either side pull a flat record's spread up,
+        // in proportion: the records count as twelve readings.
+        let blended = RiskSpread.blended(sigma0: 0, stat: sums)
+        XCTAssertEqual(blended, (24.0 * 0.04 / 36).squareRoot(), accuracy: 1e-9)
+        XCTAssertEqual(RiskSpread.blended(sigma0: 0.07, stat: [0, 0, 0]), 0.07)
+        // Refused: a score out of range, a place with no ZIP.
+        memory.record(zip: "53703", family: "Wind", bucket: bucket, score: 1.4, now: start)
+        memory.record(zip: "", family: "Wind", bucket: bucket, score: 0.4, now: start)
+        XCTAssertEqual(memory.bucketCount, 1)
+
+        // Kept across launches, sealed; gone on erase.
+        let saved = expectation(description: "saved")
+        SecureBehaviorStore.persistQueue.async { saved.fulfill() }
+        wait(for: [saved], timeout: 5)
+        XCTAssertEqual(RiskSpreadMemory(directory: dir).bucketCount, 1)
+        let raw = try Data(contentsOf: dir.appendingPathComponent("flows_risk_spread.json"))
+        XCTAssertNil(String(data: raw, encoding: .utf8).flatMap { $0.range(of: "53703") })
+        memory.erase()
+        XCTAssertEqual(memory.bucketCount, 0)
+        XCTAssertEqual(RiskSpreadMemory(directory: dir).bucketCount, 0)
+    }
+
     /// With no end given, an alert runs as long as its kind usually does,
     /// by how severe, how wide and how sure it is (owner, 2026-11-11), from
     /// when it began.
@@ -1008,5 +1076,57 @@ final class PlanningBurstTests: XCTestCase {
         // A route driven more since than before keeps the newer record.
         newer.routes[shared] = record(41)
         XCTAssertEqual(newer.joined(withOlder: older).routes[shared]?.tripCount, 41)
+    }
+
+    /// The reminder to move over (owner, 2026-11-17): an exit waits for the
+    /// count of exits before it speaks; with none known it starts two miles
+    /// out and holds the lane for the last mile; in a city it shrinks with
+    /// the gap between exits; and it never steps back within one maneuver.
+    func testLaneReminderWaitsForTheGapAndOnlyMovesForward() {
+        let mile = 1_609.344
+        let exit = "Take exit 12 on the right"
+        var t = LaneReminderTracker()
+        XCTAssertNil(t.update(step: 3, instruction: exit, distance: 3 * mile, speedMps: 29, lanes: []))
+        XCTAssertTrue(t.needsExits(step: 3))
+        XCTAssertFalse(t.needsExits(step: 4))
+        // Inside two miles, the count not back yet: still nothing.
+        XCTAssertNil(t.update(step: 3, instruction: exit, distance: 1.9 * mile, speedMps: 29, lanes: []))
+        // The lookup failed: the default stands.
+        t.settle(step: 3, exits: nil, stretchMeters: 3 * mile)
+        XCTAssertFalse(t.needsExits(step: 3))
+        let move = t.update(step: 3, instruction: exit, distance: 1.9 * mile, speedMps: 29, lanes: [])
+        XCTAssertEqual(move?.phase, .move)
+        XCTAssertEqual(move?.text, "Start moving to the right lane for your exit.")
+        let held = t.update(step: 3, instruction: exit, distance: 0.9 * mile, speedMps: 29, lanes: [])
+        XCTAssertEqual(held?.phase, .inLane)
+        XCTAssertEqual(held?.text, "Be in the right lane for your exit.")
+        // A position jump back out, or a slow stretch: the phase holds.
+        let back = t.update(step: 3, instruction: exit, distance: 1.5 * mile, speedMps: 4, lanes: [])
+        XCTAssertEqual(back?.phase, .inLane)
+
+        // A new maneuver starts over. Sixteen exits in four miles: a quarter
+        // mile to start, the last eighth in the lane.
+        XCTAssertNil(t.update(step: 4, instruction: exit, distance: 3.9 * mile, speedMps: 24.5, lanes: []))
+        t.settle(step: 4, exits: 16, stretchMeters: 3.9 * mile + 2_000)
+        XCTAssertNil(t.update(step: 4, instruction: exit, distance: 0.3 * mile, speedMps: 24.5, lanes: []))
+        XCTAssertEqual(
+            t.update(step: 4, instruction: exit, distance: 0.2 * mile, speedMps: 24.5, lanes: [])?.phase, .move)
+        XCTAssertEqual(
+            t.update(step: 4, instruction: exit, distance: 0.1 * mile, speedMps: 24.5, lanes: [])?.phase,
+            .inLane)
+        // A late answer for an old maneuver changes nothing.
+        t.settle(step: 3, exits: 1, stretchMeters: mile)
+        XCTAssertFalse(t.needsExits(step: 4))
+
+        // No side known: nothing is said. An arrival: nothing.
+        var quiet = LaneReminderTracker()
+        XCTAssertNil(
+            quiet.update(step: 0, instruction: "Continue on Main St", distance: 300, speedMps: 13, lanes: []))
+        XCTAssertNil(
+            quiet.update(
+                step: 1, instruction: "Arrive at your destination on the right", distance: 300, speedMps: 13,
+                lanes: []))
+        quiet.reset()
+        XCTAssertFalse(quiet.needsExits(step: 1))
     }
 }

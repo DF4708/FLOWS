@@ -1442,6 +1442,47 @@ actor LiveHazardFeedFetcher {
         return lanes
     }
 
+    // MARK: highway exits ahead: OSM motorway_junction nodes
+
+    private var junctionCache: [String: [CLLocationCoordinate2D]] = [:]
+
+    /// The highway exits (OpenStreetMap `motorway_junction` nodes) in the box
+    /// around these route points, for the lane reminder's gap between exits
+    /// (LaneTiming). The box is widened outward to a hundredth of a degree,
+    /// so the query names an area about a kilometre coarse and not the road
+    /// being driven. nil when the lookup failed, which is not "no exits" and
+    /// is not kept.
+    func motorwayJunctions(around points: [CLLocationCoordinate2D]) async -> [CLLocationCoordinate2D]? {
+        guard let first = points.first else { return [] }
+        var south = first.latitude
+        var north = first.latitude
+        var west = first.longitude
+        var east = first.longitude
+        for p in points {
+            south = min(south, p.latitude)
+            north = max(north, p.latitude)
+            west = min(west, p.longitude)
+            east = max(east, p.longitude)
+        }
+        let s = Int((south * 100).rounded(.down))
+        let n = Int((north * 100).rounded(.up))
+        let w = Int((west * 100).rounded(.down))
+        let e = Int((east * 100).rounded(.up))
+        let key = "\(s)|\(w)|\(n)|\(e)"
+        if let cached = junctionCache[key] { return cached }
+        let query =
+            "[out:json][timeout:10];node[\"highway\"=\"motorway_junction\"]"
+            + "(\(Double(s) / 100),\(Double(w) / 100),\(Double(n) / 100),\(Double(e) / 100));out skel 600;"
+        guard let elements = await LiveHazardFeedFetcher.overpassElements(query) else { return nil }
+        let found = elements.compactMap { el -> CLLocationCoordinate2D? in
+            guard let lat = el["lat"] as? Double, let lon = el["lon"] as? Double else { return nil }
+            return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        }
+        junctionCache[key] = found
+        if junctionCache.count > 40 { CacheEviction.dropHalf(&junctionCache) }
+        return found
+    }
+
     // MARK: air + UV — Open-Meteo per ~0.5° cell (30-min TTL)
 
     private struct AirCell {

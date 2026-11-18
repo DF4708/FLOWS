@@ -386,8 +386,9 @@ struct ContentView: View {
         var longTerm = false
     }
     @State private var hazardInfo: HazardTapInfo?
-    /// The hazard card the X shrank to its icon (a new tap is a new id).
-    @State private var hazardMinimisedID: UUID?
+    /// How much the open card's score moves at its place ("σ"), looked up
+    /// once when the card opens; nil when it is not known.
+    @State private var hazardSigma: (card: UUID, value: Double?)?
     /// A place on the map itself the driver tapped (Apple's own points of
     /// interest), waiting on "Add it to your trip?".
     @State private var pickedRaw: AnyHashable?
@@ -597,23 +598,7 @@ struct ContentView: View {
                     .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
             }
             if let info = hazardInfo {
-                if hazardMinimisedID == info.id {
-                    Button {
-                        hazardMinimisedID = nil
-                    } label: {
-                        Image(systemName: info.kind.symbol)
-                            .scaledFont(size: 22, weight: .bold)
-                            .foregroundStyle(.white)
-                            .goldenFrame(width: 44, height: 44)
-                            .background(info.kind.color)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityLabel("Show the \(info.kind.cardTitle) card")
-                } else {
-                    hazardCard(info)
-                }
+                hazardCard(info)
             }
             if towingInDetailColumn {
                 TowingCard()
@@ -1426,6 +1411,13 @@ struct ContentView: View {
                                 && abs(hz.coordinate.longitude - r.center.longitude) < r.span.longitudeDelta / 2
                         }
                         viewportHazards = found + kept
+                        // Each reading is one more example of how this place's
+                        // score moves (the "σ" on the risk card): one an hour
+                        // per ZIP, hazard, season and part of the day.
+                        for hz in found {
+                            model.riskField.noteReading(
+                                kindName: hz.kind.name, at: hz.coordinate, score: hz.score, now: now)
+                        }
                         merged = viewportHazards
                         // Once per sweep, not per render: the areas and their icons
                         // (one per area, from the areas themselves). This sweep's ZIP
@@ -2950,8 +2942,12 @@ struct ContentView: View {
     private func hazardCard(_ info: HazardTapInfo) -> some View {
         let fieldSummary = model.riskField.summary(at: info.coordinate)
         let band = info.score.map { FlowsCore.riskBand(score: $0) }
+        // The last card's spread is never shown on this one.
+        let sigma = hazardSigma?.card == info.id ? hazardSigma?.value : nil
         return Group {
-            HStack(spacing: GoldenLive.gap(10)) {
+            // The X sits in the top right corner (owner, 2026-11-17), so the
+            // row lines up at the top, not the middle.
+            HStack(alignment: .top, spacing: GoldenLive.gap(10)) {
                 Image(systemName: info.kind.symbol)
                     .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(.white)
@@ -2962,8 +2958,11 @@ struct ContentView: View {
                     HStack(spacing: GoldenLive.gap(6)) {
                         Text(info.kind.cardTitle)
                             .scaledFont(size: 15, weight: .bold)
-                        if let band {
-                            Text(band.rawValue)
+                        if let band, let score = info.score {
+                            // The number, not the colour's name (owner,
+                            // 2026-11-17): "47% | σ2%", in the band's colour.
+                            Text(verbatim: RiskSpread.badge(score: score, sigma: sigma))
+                                .accessibilityLabel(RiskSpread.spoken(score: score, sigma: sigma))
                                 .scaledFont(.caption, weight: .heavy)
                                 .goldenPadding(.horizontal, 8)
                                 .goldenPadding(.vertical, 2)
@@ -2972,15 +2971,10 @@ struct ContentView: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    Text(
-                        info.event.map { "\($0) is in effect here." }
-                            ?? fieldSummary
-                            ?? "Conditions here could make driving harder. Drive with "
-                            + "care and watch for official warnings."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
+                    hazardSummary(info, fieldSummary: fieldSummary, band: band)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
                     if info.longTerm {
                         Text(
                             "This ZIP's long-term risk, from 20 years of storm "
@@ -2988,11 +2982,6 @@ struct ContentView: View {
                         )
                         .scaledFont(.caption2)
                         .foregroundStyle(.secondary)
-                    }
-                    if let score = info.score {
-                        Text(String("Local risk score \((score * 100).fixed(0))%"))
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                     // Expert actions, SCALED to the band — mild elevation
                     // gets proportionate advice (NWS/CDC/FEMA guidance).
@@ -3017,18 +3006,45 @@ struct ContentView: View {
                             .scaledFont(.caption, weight: .bold)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                // Closes the card. It used to shrink to a round icon that
+                // stayed at the top right of the screen (owner, 2026-11-17).
                 Button {
-                    hazardMinimisedID = info.id
+                    hazardInfo = nil
                 } label: {
                     CloseGlyph()
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Shrink to its icon")
+                .accessibilityLabel("Close")
             }
             .floatingCard()
+            .task(id: info.id) {
+                let value = model.riskField.spread(
+                    kindName: info.kind.name,
+                    families: model.riskField.families.filter {
+                        HazardStyle.kind(forFamily: $0).name == info.kind.name
+                    },
+                    at: info.coordinate)
+                hazardSigma = (info.id, value)
+            }
             .frame(maxWidth: isCompact ? .infinity : max(golden.sideColumn, WindowLayout.cardLeastWidth * golden.unit))
         }
+    }
+
+    /// The card's one line of words: the warning in force, else the ZIP's own
+    /// summary, else a plain line. The plain line no longer sends the driver
+    /// to look for official warnings, since FLOWS shows those itself, and a
+    /// low-risk place gets a milder line (owner, 2026-11-17). "could" is in
+    /// italics: it is the word that matters.
+    private func hazardSummary(_ info: HazardTapInfo, fieldSummary: String?, band: RiskBand?) -> Text {
+        if let event = info.event { return Text(verbatim: "\(event) is in effect here.") }
+        if let fieldSummary { return Text(verbatim: fieldSummary) }
+        if band == .clear || band == .green {
+            return Text("Risk here is low. Conditions ") + Text("could").italic()
+                + Text(" still make driving harder.")
+        }
+        return Text("Conditions here ") + Text("could").italic()
+            + Text(" make driving harder. Drive with care.")
     }
 
     /// Corridor hazard areas as REAL ZIP boundaries: risky corridor samples
@@ -5721,6 +5737,7 @@ struct SettingsSheet: View {
                                 learnedRow("Destinations kept", "\(model.recents.entries.count)")
                                 learnedRow("Choices recorded", "\(ChoiceLogStore.shared.eventCount)")
                                 learnedRow("Alerts learned from", "\(AlertLengthMemory.shared.eventCount)")
+                                learnedRow("Risk readings kept", "\(RiskSpreadMemory.shared.bucketCount)")
                                 learnedRow("Your pace", DrivingProfileStore.shared.profile.etaDescription)
                                 // Where the driver has actually been. The erase button
                                 // reached these four, but this list — "exactly what is

@@ -23,9 +23,10 @@
 
 use crate::{contain, split_texts};
 use flows_core::{
-    charge_ask, fuel_points, link_setup, meal_windows, pixel_art, places_along, plan_run,
-    pronounce, rest_clock, rest_filter, route_variety, share_link, spoken_text, stop_picks,
-    traffic_ahead, tutorial, voice_rules, wake_phrase, walkthrough_radio, wiki_text,
+    charge_ask, fuel_points, lane_timing, link_setup, meal_windows, pixel_art, places_along,
+    plan_run, pronounce, rest_clock, rest_filter, risk_spread, route_variety, share_link,
+    spoken_text, stop_picks, traffic_ahead, tutorial, voice_rules, wake_phrase, walkthrough_radio,
+    wiki_text,
 };
 
 #[swift_bridge::bridge]
@@ -118,6 +119,20 @@ mod ffi {
             trip_meters: f64,
             trip_seconds: f64,
         ) -> f64;
+
+        fn flows_risk_seasonal_sigma(weekly: &[f64], week: i64) -> f64;
+        fn flows_risk_spread_bucket(week: i64, hour: i64) -> i64;
+        fn flows_risk_stand_in_family(kind_name: &str) -> String;
+        fn flows_risk_spread_learn(stat: &[f64], x: f64) -> Vec<f64>;
+        fn flows_risk_blended_sigma(sigma0: f64, stat: &[f64]) -> f64;
+
+        fn flows_lane_kind_side(instruction: &str, speed_mps: f64) -> i64;
+        fn flows_lane_side_from_lanes(recommended: &[i64], total: i64) -> i64;
+        fn flows_lane_distances(kind: i64, speed_mps: f64, gap_m: f64, lanes: i64) -> Vec<f64>;
+        fn flows_lane_mean_gap(exits: i64, stretch_m: f64) -> f64;
+        fn flows_lane_phase(distance_m: f64, start_m: f64, in_lane_m: f64) -> i64;
+        fn flows_lane_exits_ahead(route: &[f64], junctions: &[f64], within_m: f64) -> i64;
+        fn flows_lane_line(phase: i64, side: i64, kind: i64) -> String;
 
         fn flows_spoken_expand(line: &str) -> String;
 
@@ -703,5 +718,89 @@ pub fn flows_tutorial_rows(table: &str, set: &str) -> Vec<f64> {
             out.extend(s.boxed);
         }
         out
+    })
+}
+
+pub fn flows_risk_seasonal_sigma(weekly: &[f64], week: i64) -> f64 {
+    contain(0.0, || risk_spread::seasonal_sigma(weekly, week))
+}
+
+pub fn flows_risk_spread_bucket(week: i64, hour: i64) -> i64 {
+    contain(0, || risk_spread::bucket(week, hour))
+}
+
+/// `risk_spread::stand_in_family`; "-" for none.
+pub fn flows_risk_stand_in_family(kind_name: &str) -> String {
+    contain("-".to_string(), || {
+        let family = risk_spread::stand_in_family(kind_name);
+        if family.is_empty() {
+            "-".to_string()
+        } else {
+            family.to_string()
+        }
+    })
+}
+
+/// `risk_spread::learn`. A panic answers the sums as they were.
+pub fn flows_risk_spread_learn(stat: &[f64], x: f64) -> Vec<f64> {
+    contain(stat.to_vec(), || risk_spread::learn(stat, x))
+}
+
+/// `risk_spread::blended_sigma`. A panic answers the records' own spread.
+pub fn flows_risk_blended_sigma(sigma0: f64, stat: &[f64]) -> f64 {
+    contain(sigma0, || risk_spread::blended_sigma(sigma0, stat))
+}
+
+/// `lane_timing::kind_and_side` as `kind * 4 + side`. A panic answers no
+/// reminder.
+pub fn flows_lane_kind_side(instruction: &str, speed_mps: f64) -> i64 {
+    contain(2, || {
+        let [kind, side] = lane_timing::kind_and_side(instruction, speed_mps);
+        kind * 4 + side
+    })
+}
+
+pub fn flows_lane_side_from_lanes(recommended: &[i64], total: i64) -> i64 {
+    contain(2, || lane_timing::side_from_lanes(recommended, total))
+}
+
+pub fn flows_lane_distances(kind: i64, speed_mps: f64, gap_m: f64, lanes: i64) -> Vec<f64> {
+    contain(vec![0.0, 0.0], || {
+        lane_timing::distances(kind, speed_mps, gap_m, lanes).to_vec()
+    })
+}
+
+/// `lane_timing::mean_gap`. A panic answers 0: not known.
+pub fn flows_lane_mean_gap(exits: i64, stretch_m: f64) -> f64 {
+    contain(0.0, || lane_timing::mean_gap(exits, stretch_m))
+}
+
+pub fn flows_lane_phase(distance_m: f64, start_m: f64, in_lane_m: f64) -> i64 {
+    contain(0, || lane_timing::phase(distance_m, start_m, in_lane_m))
+}
+
+/// `lane_timing::exits_ahead` over flat lat/lon pairs. A panic answers 0:
+/// not known, so the default distances stand.
+pub fn flows_lane_exits_ahead(route: &[f64], junctions: &[f64], within_m: f64) -> i64 {
+    contain(0, || {
+        lane_timing::exits_ahead(
+            route,
+            route.len() / 2,
+            junctions,
+            junctions.len() / 2,
+            within_m,
+        )
+    })
+}
+
+/// `lane_timing::line`; `-` for none.
+pub fn flows_lane_line(phase: i64, side: i64, kind: i64) -> String {
+    contain("-".to_string(), || {
+        let line = lane_timing::line(phase, side, kind);
+        if line.is_empty() {
+            "-".to_string()
+        } else {
+            line
+        }
     })
 }

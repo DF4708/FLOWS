@@ -142,6 +142,15 @@ final class NavigationEngine: ObservableObject {
         leg.ahead(from: lastNearestIndex, meters: meters).map { leg.points[$0] }
     }
 
+    /// The route's own points from the current position to `meters` ahead:
+    /// the line the exits ahead are counted on (LaneTiming).
+    func pointsAhead(meters: CLLocationDistance) -> [CLLocationCoordinate2D] {
+        guard let end = leg.ahead(from: lastNearestIndex, meters: meters),
+            leg.points.indices.contains(lastNearestIndex), end >= lastNearestIndex
+        else { return [] }
+        return Array(leg.points[lastNearestIndex...end])
+    }
+
     // MARK: per-fix update — the time-sensitive loop
 
     /// Last matched route index — the next fix searches a LOCAL WINDOW around

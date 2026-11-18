@@ -137,6 +137,10 @@ enum SpeechTopic {
     /// after a long warning, "in a quarter mile, turn left" came after the
     /// turn.
     static let turn = "turn"
+    /// A reminder to move over for the next exit or turn: a newer one makes
+    /// any still waiting stale. Its own topic, so it never takes back a turn
+    /// direction that is waiting.
+    static let lane = "lane"
     /// Settings → Voice → "Hear it": a second press replaces the first.
     static let voiceSample = "voice-sample"
 

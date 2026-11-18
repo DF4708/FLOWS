@@ -151,7 +151,24 @@ fn is_shower_gym(name: &str, tags: &str) -> bool {
         return false;
     }
     let text = format!("{} {}", name, tag(tags, "brand").unwrap_or(""));
-    if words(&text).join(" ").contains("anytime fitness") {
+    let joined = words(&text).join(" ");
+    if joined.contains("anytime fitness") {
+        return false;
+    }
+    // A chain's child care or school site is not its gym (seen: "YMCA Child
+    // Care" as a shower row, 2026-11-17).
+    if [
+        "child care",
+        "childcare",
+        "day care",
+        "daycare",
+        "preschool",
+        "early learning",
+        "after school",
+    ]
+    .iter()
+    .any(|p| joined.contains(p))
+    {
         return false;
     }
     crate::places_text::gym_has_showers(&text) == Some(true)

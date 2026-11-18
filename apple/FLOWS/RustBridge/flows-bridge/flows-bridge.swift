@@ -3705,6 +3705,46 @@ public func flows_rest_evaluate(_ inputs: UnsafeBufferPointer<Double>) -> RustVe
 public func flows_rest_miles_shown(_ secs_to_due: Double, _ miles_to_due: Double, _ trip_meters: Double, _ trip_seconds: Double) -> Double {
     __swift_bridge__$flows_rest_miles_shown(secs_to_due, miles_to_due, trip_meters, trip_seconds)
 }
+public func flows_risk_seasonal_sigma(_ weekly: UnsafeBufferPointer<Double>, _ week: Int64) -> Double {
+    __swift_bridge__$flows_risk_seasonal_sigma(weekly.toFfiSlice(), week)
+}
+public func flows_risk_spread_bucket(_ week: Int64, _ hour: Int64) -> Int64 {
+    __swift_bridge__$flows_risk_spread_bucket(week, hour)
+}
+public func flows_risk_stand_in_family<GenericToRustStr: ToRustStr>(_ kind_name: GenericToRustStr) -> RustString {
+    return kind_name.toRustStr({ kind_nameAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_risk_stand_in_family(kind_nameAsRustStr))
+    })
+}
+public func flows_risk_spread_learn(_ stat: UnsafeBufferPointer<Double>, _ x: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_risk_spread_learn(stat.toFfiSlice(), x))
+}
+public func flows_risk_blended_sigma(_ sigma0: Double, _ stat: UnsafeBufferPointer<Double>) -> Double {
+    __swift_bridge__$flows_risk_blended_sigma(sigma0, stat.toFfiSlice())
+}
+public func flows_lane_kind_side<GenericToRustStr: ToRustStr>(_ instruction: GenericToRustStr, _ speed_mps: Double) -> Int64 {
+    return instruction.toRustStr({ instructionAsRustStr in
+        __swift_bridge__$flows_lane_kind_side(instructionAsRustStr, speed_mps)
+    })
+}
+public func flows_lane_side_from_lanes(_ recommended: UnsafeBufferPointer<Int64>, _ total: Int64) -> Int64 {
+    __swift_bridge__$flows_lane_side_from_lanes(recommended.toFfiSlice(), total)
+}
+public func flows_lane_distances(_ kind: Int64, _ speed_mps: Double, _ gap_m: Double, _ lanes: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_lane_distances(kind, speed_mps, gap_m, lanes))
+}
+public func flows_lane_mean_gap(_ exits: Int64, _ stretch_m: Double) -> Double {
+    __swift_bridge__$flows_lane_mean_gap(exits, stretch_m)
+}
+public func flows_lane_phase(_ distance_m: Double, _ start_m: Double, _ in_lane_m: Double) -> Int64 {
+    __swift_bridge__$flows_lane_phase(distance_m, start_m, in_lane_m)
+}
+public func flows_lane_exits_ahead(_ route: UnsafeBufferPointer<Double>, _ junctions: UnsafeBufferPointer<Double>, _ within_m: Double) -> Int64 {
+    __swift_bridge__$flows_lane_exits_ahead(route.toFfiSlice(), junctions.toFfiSlice(), within_m)
+}
+public func flows_lane_line(_ phase: Int64, _ side: Int64, _ kind: Int64) -> RustString {
+    RustString(ptr: __swift_bridge__$flows_lane_line(phase, side, kind))
+}
 public func flows_spoken_expand<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr) -> RustString {
     return line.toRustStr({ lineAsRustStr in
         RustString(ptr: __swift_bridge__$flows_spoken_expand(lineAsRustStr))

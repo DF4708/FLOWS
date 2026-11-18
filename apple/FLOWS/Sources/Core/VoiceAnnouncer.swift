@@ -216,6 +216,7 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         }
         // A newer turn direction makes any still waiting stale.
         if topic == SpeechTopic.turn { _ = queue.cancel(topic: SpeechTopic.turn) }
+        if topic == SpeechTopic.lane { _ = queue.cancel(topic: SpeechTopic.lane) }
         if SpeechTopic.isUrgent(topic) {
             if let now = queue.enqueueFirst(text, topic: topic) {
                 start(now)

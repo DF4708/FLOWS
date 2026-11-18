@@ -3534,6 +3534,7 @@ final class AppModel: ObservableObject {
                 self.updateFuelLines()  // a yellow or red line crossed with no fill
                 self.updatePostedSpeedLimit(fix)  // the HUD speed sign
                 self.updateUpcomingLanes()  // lane row at the maneuver
+                self.updateLaneReminder(fix)  // "start moving over", "be in the lane"
                 self.updateCorridorWind(near: fix.coordinate)
                 // Saved corridors age out as they stop being useful:
                 // arrived, left far behind, or simply stale. Every 500 m —
@@ -4090,6 +4091,7 @@ final class AppModel: ObservableObject {
         vehicle.eraseRefuelLearning()
         BufferMemory.shared.erase()
         AlertLengthMemory.shared.erase()  // which alerts were seen, and how long they ran
+        RiskSpreadMemory.shared.erase()  // which ZIPs were read, and their scores
         RadioHabits.shared.erase()  // which radio types, kinds and playlists were played
         StopHabits.shared.erase()  // which stops were added from the lists, and their cost
         drivingInWindowSeconds = 0
@@ -4471,8 +4473,12 @@ final class AppModel: ObservableObject {
         // and at 60 mph the Overpass round trip never fit inside a second,
         // so the lookup was killed and restarted the whole way in, and lane
         // guidance never appeared at all.
+        // A highway exit is looked up from farther out: its reminder to move
+        // over starts up to two miles before it, and the count of lanes to
+        // cross sets how soon (LaneTiming).
+        let isExit = LaneTiming.kindAndSide(instruction: g.instruction, speedMps: 29).kind == .exit
         guard upcomingLanes.isEmpty, g.stepIndex != laneLookupStepInFlight,
-            g.distanceToManeuver < 1_600,
+            g.distanceToManeuver < (isExit ? 4_000 : 1_600),
             let point = navigation.coordinateAhead(meters: g.distanceToManeuver)
         else { return }
         let step = g.stepIndex
@@ -4483,6 +4489,66 @@ final class AppModel: ObservableObject {
                 self.navigation.guidance?.stepIndex == step
             else { return }
             if self.upcomingLanes != lanes { self.upcomingLanes = lanes }
+        }
+    }
+
+    // MARK: lane reminders (owner, 2026-11-17)
+
+    /// "Start moving to the right lane for your exit." and then "Be in the
+    /// right lane for your exit.": shown under the directions, and said once
+    /// each. Only ever the side of the next exit or turn; FLOWS does not send
+    /// a driver to a fast lane.
+    @Published private(set) var laneReminder: String?
+    private var laneTracker = LaneReminderTracker()
+    private var laneExitsTask: Task<Void, Never>?
+    private var laneExitsStepInFlight = -1
+    private var laneSpoken: (step: Int, phase: LaneTiming.Phase) = (-1, .none)
+
+    private func clearLaneReminder() {
+        if laneReminder != nil { laneReminder = nil }
+        laneTracker.reset()
+        laneExitsTask?.cancel()
+        laneExitsStepInFlight = -1
+        laneSpoken = (-1, .none)
+    }
+
+    private func updateLaneReminder(_ fix: CLLocation) {
+        guard mode == .navigating, !walkingMode, !isPassengerTransit,
+            let g = navigation.guidance, !g.isOffRoute
+        else {
+            clearLaneReminder()
+            return
+        }
+        let reminder = laneTracker.update(
+            step: g.stepIndex, instruction: g.instruction, distance: g.distanceToManeuver,
+            speedMps: fix.speed >= 0 ? fix.speed : .nan, lanes: upcomingLanes)
+        if laneReminder != reminder?.text { laneReminder = reminder?.text }
+        // Said once per phase, and not on top of the turn itself: inside
+        // 200 m the direction is being spoken.
+        if let reminder, speakTurns, (reminder.step, reminder.phase) != laneSpoken,
+            g.distanceToManeuver > 200
+        {
+            laneSpoken = (reminder.step, reminder.phase)
+            VoiceAnnouncer.shared.announce(reminder.text, topic: SpeechTopic.lane)
+        }
+        // A highway exit inside four miles: count the exits between here and
+        // it, once, so the reminder shrinks where exits come close together.
+        // A failed lookup settles on the default two miles and one mile.
+        guard laneTracker.needsExits(step: g.stepIndex), laneExitsStepInFlight != g.stepIndex
+        else { return }
+        let step = g.stepIndex
+        laneExitsStepInFlight = step
+        let stretch = min(g.distanceToManeuver, LaneTiming.lookAheadMeters)
+        let reach = stretch + LaneTiming.ownExitSlackMeters
+        let route = navigation.pointsAhead(meters: reach)
+        laneExitsTask?.cancel()
+        laneExitsTask = Task { [weak self] in
+            let junctions = await LiveHazardFeedFetcher.shared.motorwayJunctions(around: route)
+            guard let self, !Task.isCancelled, self.mode == .navigating else { return }
+            let exits = junctions.map {
+                LaneTiming.exitsAhead(route: route, junctions: $0, withinMeters: reach)
+            }
+            self.laneTracker.settle(step: step, exits: exits, stretchMeters: stretch)
         }
     }
 
@@ -6145,6 +6211,7 @@ final class AppModel: ObservableObject {
         upcomingLanes = []
         laneLookupStep = -1
         laneLookupStepInFlight = -1
+        clearLaneReminder()
         postedSpeedLimitMph = nil
         lastLimitPoint = nil
         lastLimitStep = nil

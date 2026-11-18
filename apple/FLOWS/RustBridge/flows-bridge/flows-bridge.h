@@ -774,6 +774,18 @@ double __swift_bridge__$flows_traffic_clear_minutes(struct __private__FfiSlice d
 int64_t __swift_bridge__$flows_traffic_choose(double through_s, double around_s, bool around_legal, double clear_s, double to_jam_s, double min_save_s);
 void* __swift_bridge__$flows_rest_evaluate(struct __private__FfiSlice inputs);
 double __swift_bridge__$flows_rest_miles_shown(double secs_to_due, double miles_to_due, double trip_meters, double trip_seconds);
+double __swift_bridge__$flows_risk_seasonal_sigma(struct __private__FfiSlice weekly, int64_t week);
+int64_t __swift_bridge__$flows_risk_spread_bucket(int64_t week, int64_t hour);
+void* __swift_bridge__$flows_risk_stand_in_family(struct RustStr kind_name);
+void* __swift_bridge__$flows_risk_spread_learn(struct __private__FfiSlice stat, double x);
+double __swift_bridge__$flows_risk_blended_sigma(double sigma0, struct __private__FfiSlice stat);
+int64_t __swift_bridge__$flows_lane_kind_side(struct RustStr instruction, double speed_mps);
+int64_t __swift_bridge__$flows_lane_side_from_lanes(struct __private__FfiSlice recommended, int64_t total);
+void* __swift_bridge__$flows_lane_distances(int64_t kind, double speed_mps, double gap_m, int64_t lanes);
+double __swift_bridge__$flows_lane_mean_gap(int64_t exits, double stretch_m);
+int64_t __swift_bridge__$flows_lane_phase(double distance_m, double start_m, double in_lane_m);
+int64_t __swift_bridge__$flows_lane_exits_ahead(struct __private__FfiSlice route, struct __private__FfiSlice junctions, double within_m);
+void* __swift_bridge__$flows_lane_line(int64_t phase, int64_t side, int64_t kind);
 void* __swift_bridge__$flows_spoken_expand(struct RustStr line);
 void* __swift_bridge__$flows_pronounce_line(struct RustStr line, struct __private__FfiSlice table, struct RustStr hand, struct __private__FfiSlice hand_lens, int64_t hand_count);
 void* __swift_bridge__$flows_pronounce_ipa(struct RustStr line, struct __private__FfiSlice table, struct RustStr hand, struct __private__FfiSlice hand_lens, int64_t hand_count);

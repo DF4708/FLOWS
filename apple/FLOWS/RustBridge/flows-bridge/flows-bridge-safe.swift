@@ -549,6 +549,26 @@ public func flows_rest_evaluate(_ inputs: Span<Double>) -> RustVec<Double> {
     _flowsLend(inputs) { (inputs: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_rest_evaluate(inputs) }
 }
 
+public func flows_risk_seasonal_sigma(_ weekly: Span<Double>, _ week: Int64) -> Double {
+    _flowsLend(weekly) { (weekly: UnsafeBufferPointer<Double>) -> Double in flows_risk_seasonal_sigma(weekly, week) }
+}
+
+public func flows_risk_spread_learn(_ stat: Span<Double>, _ x: Double) -> RustVec<Double> {
+    _flowsLend(stat) { (stat: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_risk_spread_learn(stat, x) }
+}
+
+public func flows_risk_blended_sigma(_ sigma0: Double, _ stat: Span<Double>) -> Double {
+    _flowsLend(stat) { (stat: UnsafeBufferPointer<Double>) -> Double in flows_risk_blended_sigma(sigma0, stat) }
+}
+
+public func flows_lane_side_from_lanes(_ recommended: Span<Int64>, _ total: Int64) -> Int64 {
+    _flowsLend(recommended) { (recommended: UnsafeBufferPointer<Int64>) -> Int64 in flows_lane_side_from_lanes(recommended, total) }
+}
+
+public func flows_lane_exits_ahead(_ route: Span<Double>, _ junctions: Span<Double>, _ within_m: Double) -> Int64 {
+    _flowsLend(route) { (route: UnsafeBufferPointer<Double>) -> Int64 in _flowsLend(junctions) { (junctions: UnsafeBufferPointer<Double>) -> Int64 in flows_lane_exits_ahead(route, junctions, within_m) } }
+}
+
 public func flows_pronounce_line<GenericToRustStr: ToRustStr>(_ line: GenericToRustStr, _ table: Span<UInt8>, _ hand: GenericToRustStr, _ hand_lens: Span<Int64>, _ hand_count: Int64) -> RustVec<Double> {
     _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustVec<Double> in _flowsLend(hand_lens) { (hand_lens: UnsafeBufferPointer<Int64>) -> RustVec<Double> in flows_pronounce_line(line, table, hand, hand_lens, hand_count) } }
 }
