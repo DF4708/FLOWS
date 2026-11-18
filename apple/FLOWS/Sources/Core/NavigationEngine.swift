@@ -102,7 +102,7 @@ final class NavigationEngine: ObservableObject {
         isWalkingRoute =
             route.isWalkingEstimate
             || route.route.transportType == .walking
-        flatten(route: route.route)
+        flatten(road: route)
         currentStep = firstRealStep()
         offRouteFixes = 0
         rerouteFailures = 0
@@ -311,7 +311,7 @@ final class NavigationEngine: ObservableObject {
             replanned.weatherRisk = current.weatherRisk
             replanned.alertHeadlines = current.alertHeadlines
             self.route = replanned
-            self.flatten(route: newRoute)
+            self.flatten(road: replanned)
             self.currentStep = self.firstRealStep()
             // The new route is shorter; a stale lastNearestIndex (e.g. ~30k
             // from 60% into the old trip) would form an invalid lo..<hi window
@@ -323,16 +323,24 @@ final class NavigationEngine: ObservableObject {
 
     // MARK: geometry prep
 
-    private func flatten(route: MKRoute) {
-        stepInstructions = []
+    /// Every part of the road in driving order: a road joined from several
+    /// requests (through stops, around or through wind) is guided to its
+    /// real end. Only the head was read, so such a drive counted the miles
+    /// to the first joint and "arrived" there.
+    private func flatten(road: PlannedRoute) {
         var steps: [[CLLocationCoordinate2D]] = []
-        for step in route.steps {
-            let poly = step.polyline
-            let coords = poly.coordinateList
-            guard !coords.isEmpty else { continue }
-            steps.append(coords)
-            stepInstructions.append(step.instructions.isEmpty ? "Continue" : step.instructions)
+        var words: [[String]] = []
+        for part in [road.route] + road.tails.map(\.route) {
+            var said: [String] = []
+            for step in part.steps {
+                let coords = step.polyline.coordinateList
+                guard !coords.isEmpty else { continue }
+                steps.append(coords)
+                said.append(step.instructions)
+            }
+            words.append(said)
         }
+        stepInstructions = LegGeometry.joinedWords(parts: words, stopsAtJoints: road.stopsAtJoints)
         leg = LegGeometry(steps: steps)
     }
 

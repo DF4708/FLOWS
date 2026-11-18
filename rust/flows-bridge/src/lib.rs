@@ -71,6 +71,7 @@ pub mod modes;
 pub mod places;
 pub mod places_text;
 pub mod recents_and_rides;
+pub mod records;
 pub mod risk;
 pub mod risk_advice;
 pub mod risk_area;

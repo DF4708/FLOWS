@@ -60,6 +60,9 @@ struct PlannedRoute: Identifiable, Sendable {
     /// roads after the first, in driving order. Distance, time and steps read
     /// the whole; the head is `route`.
     var tails: [SharedMapRoute] = []
+    /// The joints are stops the driver asked for (not a via point or the
+    /// edge of a windy stretch): the directions say "arrive" at each.
+    var stopsAtJoints = false
     /// The first road after the head (the one-stop case).
     var tail: SharedMapRoute? {
         get { tails.first }
@@ -145,6 +148,19 @@ struct PlannedRoute: Identifiable, Sendable {
         (familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin
             || flows_wind_level(0, false, peakGustMph ?? 0, peakGustMph != nil) >= 1
     }
+    /// The check points where the forecast wind is hard on a tall vehicle
+    /// (the same cut as `windIsHard`), in driving order. Empty when the wind
+    /// is calm, or hard only by an alert with no forecast point under it.
+    var windySamples: [CLLocationCoordinate2D] = []
+    /// The windy stretch with one check point of room on each side: where a
+    /// road through the wind leaves the fast road and comes back to it.
+    var windyStretch: (start: CLLocationCoordinate2D, end: CLLocationCoordinate2D)?
+    /// Built to take local roads only through the windy stretch (owner,
+    /// 2026-11-17): offered while No high winds is on and no road is calm.
+    var windLocal = false
+    /// Asked for to go around the windy stretch. One that is windy as well
+    /// answers nothing and is not offered.
+    var aroundWind = false
     /// Physical attributes from public data (RouteAttributes) — hydrated
     /// async like the weather; nil = unknown (never excludes a route).
     var maxGradePercent: Double?
@@ -166,6 +182,18 @@ struct PlannedRoute: Identifiable, Sendable {
     /// limits ride one query) — the card says "no map data" instead of
     /// spinning on "checking…" forever.
     var clearanceDataUnavailable = false
+    /// The federal bridge table's bridges on this road, whatever the vehicle
+    /// (`BridgeTable.rows`): eight numbers a bridge. The driver's height and
+    /// weight are judged against them when a filter asks (`FilterLimits`).
+    var bridgeRows: [Double] = []
+    /// How much of the road that table covers: 1 all of it, 2 only the part
+    /// inside the United States, 0 the table did not open; nil = not looked
+    /// up yet.
+    var bridgeCover: Int?
+    /// True when nothing checked some of this road's bridges: the federal
+    /// table does not cover all of it and the posted-sign lookup failed. A
+    /// bridge filter never passes such a road (owner, 2026-11-17).
+    var bridgesUnchecked: Bool { attributesScored && bridgeCover != 1 && clearanceDataUnavailable }
     /// A rough dollar figure for the toll roads this route drives (the same
     /// Overpass sweep finds them; `RouteAttributes.tollStretches`). nil =
     /// not known: the sweep failed, or it found no toll road where Apple
@@ -307,6 +335,8 @@ struct PlannedRoute: Identifiable, Sendable {
         familyPeaks = scored.familyPeaks
         headwindMph = scored.headwindMph
         peakGustMph = scored.peakGustMph
+        windySamples = scored.windySamples
+        windyStretch = scored.windyStretch
     }
 
     /// Fold in the physical-attribute pass (`AppModel.attributeScored`) from
@@ -319,6 +349,8 @@ struct PlannedRoute: Identifiable, Sendable {
         clearancesMeters = hydrated.clearancesMeters
         weightLimitsLbs = hydrated.weightLimitsLbs
         clearanceDataUnavailable = hydrated.clearanceDataUnavailable
+        bridgeRows = hydrated.bridgeRows
+        bridgeCover = hydrated.bridgeCover
         tollEstimateUSD = hydrated.tollEstimateUSD
         tollMarks = hydrated.tollMarks
         inspectionMarks = hydrated.inspectionMarks
@@ -423,12 +455,18 @@ enum RouteFilter: String, CaseIterable, Identifiable {
             return !route.hasHighways
         case .bridgeWeight:
             // Every posted weight limit on the corridor must take the rig's
-            // total weight (vehicle + towed). Unknown data never excludes.
+            // total weight (vehicle + towed), and so must every posted bridge
+            // in the federal table. A road nothing could check does not fit
+            // (owner, 2026-11-17); one still being looked up is not judged yet.
             return limits.passesWeightLimits(route.weightLimitsLbs)
+                && !route.bridgesUnchecked
+                && limits.bridgeVerdicts(route.bridgeRows).weight == 0
         case .noHighWinds:
             return !route.weatherScored || !route.windIsHard
         case .lowBridges:
             return limits.passesClearances(route.clearancesMeters)
+                && !route.bridgesUnchecked
+                && limits.bridgeVerdicts(route.bridgeRows).height == 0
         case .mountainGrades:
             return limits.passesGrade(route.maxGradePercent)
         }
@@ -470,6 +508,9 @@ extension RouteFilter {
         return routes.min { a, b in
             let (va, vb) = (broken(a), broken(b))
             if va != vb { return va < vb }
+            // No road is calm: the one that takes local roads through the
+            // windy part comes first (slower there, where gusts push hardest).
+            if filters.contains(.noHighWinds), a.windLocal != b.windLocal { return a.windLocal }
             let (ha, hb) = (onHighways(a), onHighways(b))
             if ha != hb { return ha < hb }
             if a.weatherRisk != b.weatherRisk { return a.weatherRisk < b.weatherRisk }
@@ -1182,5 +1223,25 @@ enum RouteWind {
     /// none carried gusts.
     static func peakGustMph(forecasts: [Int: ForecastConditions]) -> Double? {
         forecasts.values.compactMap(\.gustMph).filter { $0.isFinite && $0 >= 0 }.max()
+    }
+
+    /// The check points whose forecast wind is hard (steady or gust, the cut
+    /// of `flows_core::wind_stability`), in driving order, and the stretch
+    /// they span with one check point of room on each side.
+    static func windy(
+        samples: [CLLocationCoordinate2D], forecasts: [Int: ForecastConditions]
+    ) -> (
+        points: [CLLocationCoordinate2D],
+        stretch: (start: CLLocationCoordinate2D, end: CLLocationCoordinate2D)?
+    ) {
+        let hard = forecasts.filter { i, c in
+            samples.indices.contains(i)
+                && flows_wind_level(c.windMph ?? 0, c.windMph != nil, c.gustMph ?? 0, c.gustMph != nil) >= 1
+        }.keys.sorted()
+        guard let first = hard.first, let last = hard.last else { return ([], nil) }
+        return (
+            hard.map { samples[$0] },
+            (samples[max(first - 1, 0)], samples[min(last + 1, samples.count - 1)])
+        )
     }
 }

@@ -389,6 +389,10 @@ struct ContentView: View {
     /// How much the open card's score moves at its place ("σ"), looked up
     /// once when the card opens; nil when it is not known.
     @State private var hazardSigma: (card: UUID, value: Double?)?
+    /// The record families shown on the map as this hazard.
+    private func recordFamilies(kindName: String) -> [String] {
+        model.riskField.families.filter { HazardStyle.kind(forFamily: $0).name == kindName }
+    }
     /// A place on the map itself the driver tapped (Apple's own points of
     /// interest), waiting on "Add it to your trip?".
     @State private var pickedRaw: AnyHashable?
@@ -1412,11 +1416,15 @@ struct ContentView: View {
                         }
                         viewportHazards = found + kept
                         // Each reading is one more example of how this place's
-                        // score moves (the "σ" on the risk card): one an hour
-                        // per ZIP, hazard, season and part of the day.
+                        // score moves (the "σ" on the risk card): the day's
+                        // highest per ZIP and hazard, in the records file.
+                        var familiesByKind: [String: [String]] = [:]
                         for hz in found {
+                            let name = hz.kind.name
+                            let families = familiesByKind[name] ?? recordFamilies(kindName: name)
+                            familiesByKind[name] = families
                             model.riskField.noteReading(
-                                kindName: hz.kind.name, at: hz.coordinate, score: hz.score, now: now)
+                                kindName: name, families: families, at: hz.coordinate, score: hz.score, now: now)
                         }
                         merged = viewportHazards
                         // Once per sweep, not per render: the areas and their icons
@@ -2940,22 +2948,25 @@ struct ContentView: View {
     /// The tapped-hazard card. Anchoring belongs to `bottomCardSlot` — this
     /// only says what the card IS.
     private func hazardCard(_ info: HazardTapInfo) -> some View {
-        let fieldSummary = model.riskField.summary(at: info.coordinate)
+        let fieldSummary = model.riskField.summary(at: info.coordinate) {
+            HazardStyle.kind(forFamily: $0).name == info.kind.name
+        }
         let band = info.score.map { FlowsCore.riskBand(score: $0) }
         // The last card's spread is never shown on this one.
         let sigma = hazardSigma?.card == info.id ? hazardSigma?.value : nil
+        // The hazard's colour runs down the card's left side as a banner
+        // with the icon in its middle (owner, 2026-11-17), flush with the
+        // card's edge. The words start past it.
+        let banner = (40 * golden.unit).rounded()
         return Group {
-            // The X sits in the top right corner (owner, 2026-11-17), so the
-            // row lines up at the top, not the middle.
             HStack(alignment: .top, spacing: GoldenLive.gap(10)) {
-                Image(systemName: info.kind.symbol)
-                    .scaledFont(size: 22, weight: .bold)
-                    .foregroundStyle(.white)
-                    .goldenFrame(width: 40, height: 40)
-                    .background(info.kind.color)
-                    .clipShape(Circle())
+                Color.clear.frame(width: max(banner - golden.padCard, 0), height: 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: GoldenLive.gap(6)) {
+                    // The title, the number and the X share the top line, the
+                    // X in the corner. Everything under them runs the card's
+                    // whole width: the X used to hold a blank column down the
+                    // right side (owner, 2026-11-17).
+                    HStack(alignment: .top, spacing: GoldenLive.gap(6)) {
                         Text(info.kind.cardTitle)
                             .scaledFont(size: 15, weight: .bold)
                         if let band, let score = info.score {
@@ -2964,17 +2975,31 @@ struct ContentView: View {
                             Text(verbatim: RiskSpread.badge(score: score, sigma: sigma))
                                 .accessibilityLabel(RiskSpread.spoken(score: score, sigma: sigma))
                                 .scaledFont(.caption, weight: .heavy)
+                                .lineLimit(1)
+                                .fixedSize()
                                 .goldenPadding(.horizontal, 8)
                                 .goldenPadding(.vertical, 2)
                                 .background((band == .clear ? Color.secondary : band.color).opacity(0.15))
                                 .foregroundStyle(band == .clear ? Color.secondary : band.color)
                                 .clipShape(Capsule())
                         }
+                        Spacer(minLength: 4)
+                        // Closes the card. It used to shrink to a round icon
+                        // that stayed at the top right of the screen (owner,
+                        // 2026-11-17).
+                        Button {
+                            hazardInfo = nil
+                        } label: {
+                            CloseGlyph()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
                     }
                     hazardSummary(info, fieldSummary: fieldSummary, band: band)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if info.longTerm {
                         Text(
                             "This ZIP's long-term risk, from 20 years of storm "
@@ -3006,24 +3031,29 @@ struct ContentView: View {
                             .scaledFont(.caption, weight: .bold)
                     }
                 }
-                Spacer(minLength: 0)
-                // Closes the card. It used to shrink to a round icon that
-                // stayed at the top right of the screen (owner, 2026-11-17).
-                Button {
-                    hazardInfo = nil
-                } label: {
-                    CloseGlyph()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
             .floatingCard()
+            .overlay {
+                // Clipped to the card's own corners, so the banner's left
+                // side is the card's rounded edge.
+                HStack(spacing: 0) {
+                    info.kind.color
+                        .frame(width: banner)
+                        .overlay {
+                            Image(systemName: info.kind.symbol)
+                                .scaledFont(size: 22, weight: .bold)
+                                .foregroundStyle(.white)
+                        }
+                    Spacer(minLength: 0)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .task(id: info.id) {
                 let value = model.riskField.spread(
                     kindName: info.kind.name,
-                    families: model.riskField.families.filter {
-                        HazardStyle.kind(forFamily: $0).name == info.kind.name
-                    },
+                    families: recordFamilies(kindName: info.kind.name),
                     at: info.coordinate)
                 hazardSigma = (info.id, value)
             }
@@ -3235,6 +3265,25 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: GoldenLive.gap(5)).stroke(.white, lineWidth: 1.5))
                     .shadow(radius: 2)
                     .accessibilityLabel("Border check: stop for inspection")
+            }
+        }
+        // A round yellow bridge mark exactly where a bridge stands that the
+        // records cannot answer for (owner, 2026-11-17), while a bridge
+        // filter is on. Yellow: not known, which is not the same as unsafe.
+        let unchecked = model.filterLimits.uncheckedBridges(
+            route, height: model.routeFilters.contains(.lowBridges),
+            weight: model.routeFilters.contains(.bridgeWeight))
+        ForEach(Array(unchecked.prefix(80).enumerated()), id: \.offset) { _, at in
+            Annotation("", coordinate: at, anchor: .center) {
+                BridgeGlyph()
+                    .stroke(.black, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    .padding(GoldenLive.gap(4))
+                    .goldenFrame(width: 22, height: 22)
+                    .background(Theme.riskYellow)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    .shadow(radius: 2)
+                    .accessibilityLabel("Bridge not checked: no height or weight on record")
             }
         }
     }
@@ -4096,9 +4145,12 @@ struct FilterSlidersCard: View {
                                 "Vehicle height: " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet),
                                 folded: $heightFolded)
                             if !heightFolded {
-                                Slider(
+                                // The red line is how tall the vehicle itself stands:
+                                // left of it, a bridge FLOWS calls safe would hit.
+                                LimitSlider(
                                     value: $model.vehicleHeightFeet,
-                                    in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
+                                    range: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25,
+                                    most: model.vehicleStandsFeet)
                                 // Spell out the effect: height + 2 ft margin.
                                 Text(
                                     "Avoiding posted clearances of "
@@ -4123,9 +4175,12 @@ struct FilterSlidersCard: View {
                                 ),
                                 folded: $gradeFolded)
                             if !gradeFolded {
-                                Slider(
-                                    value: $model.maxGradeDegrees, in: 2...WalkthroughVehiclePage.steepestDegrees,
-                                    step: 0.5)
+                                // The red line is the steepest road the maker's
+                                // figures advise for this vehicle.
+                                LimitSlider(
+                                    value: $model.maxGradeDegrees,
+                                    range: 2...WalkthroughVehiclePage.steepestDegrees, step: 0.5,
+                                    most: model.vehicleDefaultMaxGradeDegrees)
                                 Text("Routes must stay flatter than this.")
                                     .scaledFont(size: 9)
                                     .foregroundStyle(.secondary)
@@ -4145,15 +4200,20 @@ struct FilterSlidersCard: View {
                                 }
                             }
                             if !vehicleWeightFolded {
-                                Slider(
+                                // The same moving red lines as the Towing card:
+                                // the most this scale may read, given the other.
+                                LimitSlider(
                                     value: $model.towVehicleWeightLbs,
-                                    in: model.vehicleWeightSliderFloor...40000, step: 100)
+                                    range: model.vehicleWeightSliderFloor...40000, step: 100,
+                                    most: model.towingVehicleMostLbs)
                             }
                             foldTitle(
                                 String("Towing weight: \(model.towTrailerWeightLbs.fixed(0)) lb"),
                                 folded: $towWeightFolded)
                             if !towWeightFolded {
-                                Slider(value: $model.towTrailerWeightLbs, in: 0...45000, step: 100)
+                                LimitSlider(
+                                    value: $model.towTrailerWeightLbs, range: 0...45000, step: 100,
+                                    most: model.towingTrailerMostLbs)
                             }
                             // Spell out the effect: the whole rig vs posted limits.
                             if let rig = model.filterLimits.rigWeightLbs {
@@ -4311,32 +4371,39 @@ extension FilterSlidersCard {
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    /// One bridge filter's answer on a road row: green when every bridge
+    /// fits, red when one does not, yellow when the records cannot say
+    /// (owner, 2026-11-17: yellow marks on the map show which bridges).
+    @ViewBuilder
+    private func bridgeReadRow(
+        _ read: FilterLimits.BridgeRead, waiting: String, none: String, bad: String,
+        number: (Double) -> String
+    ) -> some View {
+        switch read {
+        case .checking:
+            Text(waiting).scaledFont(size: 9).foregroundStyle(.secondary)
+        case .fits(let lowest):
+            Label(lowest.map(number) ?? none, systemImage: "checkmark.circle.fill")
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskGreen)
+        case .fails(let lowest):
+            Label(lowest.map(number) ?? bad, systemImage: "xmark.octagon.fill")
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskRed)
+        case .unchecked(let count):
+            Text(FilterLimits.uncheckedWords(count))
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskYellow)
+        }
+    }
+
     @ViewBuilder
     fileprivate func clearanceVerdict(_ r: PlannedRoute) -> some View {
-        let limits = model.filterLimits
         Group {
             if model.routeFilters.contains(.lowBridges) {
-                if let cl = r.clearancesMeters {
-                    let worst = cl.min()
-                    let passes = limits.passesClearances(cl)
-                    Label(
-                        worst.map { w -> String in
-                            // Whole inches FIRST. Truncating feet and then inches turned a posted
-                            // 13'0" (3.9624 m → 12.99999 ft) into 12'11", one inch under the sign.
-                            let inches = Int((w / 0.0254).rounded())
-                            return "\(inches / 12)'\(inches % 12)\""
-                        } ?? "no low posts",
-                        systemImage: passes ? "checkmark.circle.fill" : "xmark.octagon.fill"
-                    )
-                    .scaledFont(size: 9, weight: .bold)
-                    .foregroundStyle(passes ? Theme.riskGreen : Theme.riskRed)
-                } else if r.clearanceDataUnavailable {
-                    // The lookup failed: say so, not "still checking".
-                    Text("no bridge data").scaledFont(size: 9, weight: .bold)
-                        .foregroundStyle(Theme.riskYellow)
-                } else {
-                    Text("bridges…").scaledFont(size: 9).foregroundStyle(.secondary)
-                }
+                bridgeReadRow(
+                    model.filterLimits.heightRead(r), waiting: "bridges…", none: "no low bridges",
+                    bad: "too low", number: { FilterLimits.feetAndInches(meters: $0) })
             }
         }
         .lineLimit(1)
@@ -4351,19 +4418,10 @@ extension FilterSlidersCard {
                 if limits.rigWeightLbs == nil {
                     // No entered weight → nothing honest to check against.
                     Text("set weight").scaledFont(size: 9).foregroundStyle(.secondary)
-                } else if let wl = r.weightLimitsLbs {
-                    let passes = limits.passesWeightLimits(wl)
-                    Label(
-                        wl.min().map { String("\($0.fixed(0)) lb") } ?? "no weight signs",
-                        systemImage: passes ? "checkmark.circle.fill" : "xmark.octagon.fill"
-                    )
-                    .scaledFont(size: 9, weight: .bold)
-                    .foregroundStyle(passes ? Theme.riskGreen : Theme.riskRed)
-                } else if r.clearanceDataUnavailable {
-                    Text("no weight data").scaledFont(size: 9, weight: .bold)
-                        .foregroundStyle(Theme.riskYellow)
                 } else {
-                    Text("weight…").scaledFont(size: 9).foregroundStyle(.secondary)
+                    bridgeReadRow(
+                        limits.weightRead(r), waiting: "weight…", none: "no weak bridges",
+                        bad: "weak bridge", number: { "\($0.fixed(0)) lb" })
                 }
             }
         }
@@ -5629,6 +5687,9 @@ struct SettingsSheet: View {
                     + "Town locations for rental car links: U.S. Census Bureau, USGS "
                     + "Geographic Names Information System, Natural Earth and NGA "
                     + "GEOnet Names Server, public domain.\n"
+                    + "Bridge heights and weight limits: the Federal Highway "
+                    + "Administration's National Bridge Inventory, public domain.\n"
+                    + "Storm history: NOAA's Storm Events Database, public domain.\n"
                     + "Government feeds (NWS, USGS, FEMA, SPC, NOAA, Census TIGER, "
                     + "EPA, DOT WZDx, ECCC, SMN) are public-domain or open government "
                     + "data. FLOWS is not affiliated with any of these agencies."
@@ -5737,7 +5798,6 @@ struct SettingsSheet: View {
                                 learnedRow("Destinations kept", "\(model.recents.entries.count)")
                                 learnedRow("Choices recorded", "\(ChoiceLogStore.shared.eventCount)")
                                 learnedRow("Alerts learned from", "\(AlertLengthMemory.shared.eventCount)")
-                                learnedRow("Risk readings kept", "\(RiskSpreadMemory.shared.bucketCount)")
                                 learnedRow("Your pace", DrivingProfileStore.shared.profile.etaDescription)
                                 // Where the driver has actually been. The erase button
                                 // reached these four, but this list — "exactly what is
@@ -5792,6 +5852,15 @@ struct SettingsSheet: View {
                                 } message: {
                                     Text("This can't be undone.")
                                 }
+                                // Weather by ZIP, not the person: counted here so the
+                                // driver sees it, kept apart because the erase button
+                                // leaves it alone (owner, 2026-11-17).
+                                Text(
+                                    "Weather readings kept by ZIP: \(RiskRecords.shared.readings). "
+                                        + "They are about the weather, not about you, so they stay."
+                                )
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
                                 if erasedConfirmation {
                                     Text("Erased. The app is back to knowing nothing about your travel.")
                                         .scaledFont(.caption)
@@ -6938,9 +7007,10 @@ private struct FuelTypeChoice: View {
             selection: Binding(
                 get: { model.poi.fuelType },
                 set: { model.poi.fuelType = $0 }),
-            options: [.init(value: FuelType?.none, title: "Not set", symbol: "minus")]
-                + FuelType.allCases.map {
-                    .init(value: FuelType?.some($0), title: $0.rawValue, symbol: $0.symbol)
-                })
+            // No "Not set" row (owner, 2026-11-17): until a fuel is picked
+            // no row is lit, and that says it.
+            options: FuelType.allCases.map {
+                .init(value: FuelType?.some($0), title: $0.rawValue, symbol: $0.symbol)
+            })
     }
 }

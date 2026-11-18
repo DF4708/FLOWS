@@ -425,6 +425,19 @@ public func flows_places_text_recommended_lanes(_ lanes_flat: Span<Int64>, _ sid
     _flowsLend(lanes_flat) { (lanes_flat: UnsafeBufferPointer<Int64>) -> RustVec<Int64> in flows_places_text_recommended_lanes(lanes_flat, side) }
 }
 
+public func flows_records_open<GenericToRustStr: ToRustStr>(_ path: GenericToRustStr, _ seed: Span<UInt8>) -> Optional<FlowsRecords> {
+    _flowsLend(seed) { (seed: UnsafeBufferPointer<UInt8>) -> Optional<FlowsRecords> in flows_records_open(path, seed) }
+}
+
+extension FlowsRecordsRef {
+    public func note<GenericToRustStr: ToRustStr>(_ seed: Span<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ day: Int64, _ score: Double) -> Bool {
+        _flowsLend(seed) { (seed: UnsafeBufferPointer<UInt8>) -> Bool in self.note(seed, zip, family, day, score) }
+    }
+    public func sigma<GenericToRustStr: ToRustStr>(_ seed: Span<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ day: Int64) -> Double {
+        _flowsLend(seed) { (seed: UnsafeBufferPointer<UInt8>) -> Double in self.sigma(seed, zip, family, day) }
+    }
+}
+
 public func flows_rides_merged_recents<GenericToRustStr: ToRustStr>(_ names: GenericToRustStr, _ name_lengths: Span<Int64>, _ last_used: Span<Double>, _ uses: Span<Int64>, _ count: Int64, _ new_name: GenericToRustStr, _ new_last_used: Double, _ new_uses: Int64, _ now: Double) -> RustVec<Int64> {
     _flowsLend(name_lengths) { (name_lengths: UnsafeBufferPointer<Int64>) -> RustVec<Int64> in _flowsLend(last_used) { (last_used: UnsafeBufferPointer<Double>) -> RustVec<Int64> in _flowsLend(uses) { (uses: UnsafeBufferPointer<Int64>) -> RustVec<Int64> in flows_rides_merged_recents(names, name_lengths, last_used, uses, count, new_name, new_last_used, new_uses, now) } } }
 }
@@ -505,6 +518,10 @@ public func flows_rv_legal(_ facts: Span<Double>, _ n: Int64, _ limits: Span<Dou
     _flowsLend(facts) { (facts: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(limits) { (limits: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_rv_legal(facts, n, limits) } }
 }
 
+public func flows_rv_wind_via(_ from_lat: Double, _ from_lon: Double, _ to_lat: Double, _ to_lon: Double, _ windy: Span<Double>, _ attempt: Int64) -> RustVec<Double> {
+    _flowsLend(windy) { (windy: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_rv_wind_via(from_lat, from_lon, to_lat, to_lon, windy, attempt) }
+}
+
 public func flows_rv_point_at_mile(_ route: Span<Double>, _ n: Int64, _ mile: Double) -> RustVec<Double> {
     _flowsLend(route) { (route: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_rv_point_at_mile(route, n, mile) }
 }
@@ -553,12 +570,8 @@ public func flows_risk_seasonal_sigma(_ weekly: Span<Double>, _ week: Int64) -> 
     _flowsLend(weekly) { (weekly: UnsafeBufferPointer<Double>) -> Double in flows_risk_seasonal_sigma(weekly, week) }
 }
 
-public func flows_risk_spread_learn(_ stat: Span<Double>, _ x: Double) -> RustVec<Double> {
-    _flowsLend(stat) { (stat: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_risk_spread_learn(stat, x) }
-}
-
-public func flows_risk_blended_sigma(_ sigma0: Double, _ stat: Span<Double>) -> Double {
-    _flowsLend(stat) { (stat: UnsafeBufferPointer<Double>) -> Double in flows_risk_blended_sigma(sigma0, stat) }
+public func flows_risk_year_sigma<GenericToRustStr: ToRustStr>(_ table: Span<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ week: Int64) -> Double {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> Double in flows_risk_year_sigma(table, zip, family, week) }
 }
 
 public func flows_lane_side_from_lanes(_ recommended: Span<Int64>, _ total: Int64) -> Int64 {
@@ -783,6 +796,18 @@ public func flows_vehicle_policy_passes_clearances(_ vehicle_height_meters: Doub
 
 public func flows_vehicle_policy_passes_weight_limits(_ rig_weight_lbs: Double, _ has_rig_weight_lbs: Bool, _ limits_lbs: Span<Double>) -> Bool {
     _flowsLend(limits_lbs) { (limits_lbs: UnsafeBufferPointer<Double>) -> Bool in flows_vehicle_policy_passes_weight_limits(rig_weight_lbs, has_rig_weight_lbs, limits_lbs) }
+}
+
+public func flows_bridges_route_rows<GenericToRustStr: ToRustStr>(_ table: Span<UInt8>, _ lat: Span<Double>, _ lon: Span<Double>, _ step_points: Span<Int64>, _ instructions: GenericToRustStr) -> RustVec<Double> {
+    _flowsLend(table) { (table: UnsafeBufferPointer<UInt8>) -> RustVec<Double> in _flowsLend(lat) { (lat: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lon) { (lon: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(step_points) { (step_points: UnsafeBufferPointer<Int64>) -> RustVec<Double> in flows_bridges_route_rows(table, lat, lon, step_points, instructions) } } } }
+}
+
+public func flows_bridges_verdicts(_ rows: Span<Double>, _ need_m: Double, _ weight_lbs: Double) -> RustVec<Double> {
+    _flowsLend(rows) { (rows: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_bridges_verdicts(rows, need_m, weight_lbs) }
+}
+
+public func flows_bridges_settle_roles(_ rows: Span<Double>, _ lat: Span<Double>, _ lon: Span<Double>, _ ways: Span<Double>) -> RustVec<Double> {
+    _flowsLend(rows) { (rows: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lat) { (lat: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(lon) { (lon: UnsafeBufferPointer<Double>) -> RustVec<Double> in _flowsLend(ways) { (ways: UnsafeBufferPointer<Double>) -> RustVec<Double> in flows_bridges_settle_roles(rows, lat, lon, ways) } } } }
 }
 
 public func flows_vehicle_policy_grade_segments(_ elevations: Span<Double>, _ present: Span<UInt8>, _ spacing_meters: Double, _ start_mile: Double) -> RustVec<Double> {

@@ -2372,14 +2372,18 @@ struct RouteChoicesView: View {
                         if ctx.choices.isEmpty, !model.routeChoices.isEmpty, !model.everyRouteClosed {
                             VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                                 // "Looking" only while a search really runs;
-                                // it used to say so forever.
-                                Text(
-                                    model.routeSearchesInFlight > 0
-                                        ? "No route fits every filter — looking for one…"
-                                        : "No route fits every filter."
-                                )
-                                .scaledFont(.footnote)
-                                .foregroundStyle(.secondary)
+                                // it used to say so forever. With a closest
+                                // match under it, the line "No route fits
+                                // every filter" said the same thing twice in
+                                // smaller, greyer words (owner, 2026-11-17):
+                                // it stays only when there is no match to name.
+                                if model.routeSearchesInFlight > 0 {
+                                    Text("Looking for a route that fits…")
+                                        .scaledFont(.caption, weight: .semibold)
+                                } else if closestMatch == nil {
+                                    Text("No route fits every filter.")
+                                        .scaledFont(.caption, weight: .semibold)
+                                }
                                 if let closest = closestMatch {
                                     // Named before its GO: a count hid WHICH one
                                     // (a low bridge, a weight limit, high wind).
@@ -2389,6 +2393,18 @@ struct RouteChoicesView: View {
                                             .joined(separator: ", ")
                                     )
                                     .scaledFont(.caption, weight: .semibold)
+                                    // FLOWS looked for a calm road and there
+                                    // is none: say so, and what this one does.
+                                    if model.windCoversEveryRoad {
+                                        Text(
+                                            closest.windLocal
+                                                ? "Wind covers every road found. This one takes "
+                                                    + "slower local roads through the windy part."
+                                                : "Wind covers every road found."
+                                        )
+                                        .scaledFont(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    }
                                     // Apple's maps give no road with no highway
                                     // at all here; say which one this is.
                                     if model.brokenFilters(closest).contains(.noHighways),
@@ -2678,6 +2694,9 @@ struct RouteChoicesView: View {
         }
         if RouteTraffic.busier(route, among: choices) {
             points.append(("More traffic than a similar route right now", false))
+        }
+        if route.windLocal {
+            points.append(("Local roads through the windy part", true))
         }
         if route.windIsHard {
             points.append(("Strong winds or gusts — take care in a tall vehicle", false))
@@ -3353,21 +3372,38 @@ private struct RouteCard: View {
             // against YOUR height (the badge itself is picked for a 13'6"
             // semi), so a taller rig sees the red verdict, not a green one.
             if isTrucker, model.routeFilters.contains(.lowBridges) {
-                if let cl = route.clearancesMeters {
-                    let clears = model.filterLimits.passesClearances(cl)
-                    Label(
-                        cl.min().map {
-                            "Clearance checked: lowest post " + FilterLimits.feetAndInches(meters: $0)
-                                + (clears ? " — clears your vehicle" : " — too low for your vehicle")
-                        } ?? "Clearance checked: no posted low bridges on this route",
-                        systemImage: clears ? "checkmark.seal.fill" : "xmark.octagon.fill"
-                    )
-                    .scaledFont(.caption, weight: .bold)
-                    .foregroundStyle(clears ? Theme.riskGreen : Theme.riskRed)
-                } else {
+                switch model.filterLimits.heightRead(route) {
+                case .checking:
                     Label("Clearance check in progress…", systemImage: "clock")
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
+                case .fits(let lowest):
+                    Label(
+                        lowest.map {
+                            "Clearance checked: lowest bridge " + FilterLimits.feetAndInches(meters: $0)
+                                + " — clears your vehicle"
+                        } ?? "Clearance checked: no low bridges on this route",
+                        systemImage: "checkmark.seal.fill"
+                    )
+                    .scaledFont(.caption, weight: .bold)
+                    .foregroundStyle(Theme.riskGreen)
+                case .fails(let lowest):
+                    Label(
+                        lowest.map {
+                            "Clearance checked: lowest bridge " + FilterLimits.feetAndInches(meters: $0)
+                                + " — " + model.filterLimits.tooLowWords(lowest: $0)
+                        } ?? "Clearance checked: a bridge is too low for your vehicle",
+                        systemImage: "xmark.octagon.fill"
+                    )
+                    .scaledFont(.caption, weight: .bold)
+                    .foregroundStyle(Theme.riskRed)
+                case .unchecked(let count):
+                    Label(
+                        "Clearance: " + FilterLimits.uncheckedWords(count),
+                        systemImage: "questionmark.circle.fill"
+                    )
+                    .scaledFont(.caption, weight: .bold)
+                    .foregroundStyle(Theme.riskYellow)
                 }
             }
             if let gap = route.evChargingGapMiles {
@@ -3437,41 +3473,39 @@ private struct RouteCard: View {
         } else {
             parts.append(route.attributesScored ? "Grade: no data" : "Grade: checking…")
         }
-        if let clearances = route.clearancesMeters {
-            if let worst = clearances.min() {
-                var text = "Lowest clearance " + FilterLimits.feetAndInches(meters: worst)
-                if model.routeFilters.contains(.lowBridges) {
-                    text +=
-                        limits.passesClearances(clearances)
-                        ? " ✓" : " ✗ too low for your vehicle"
-                }
-                parts.append(text)
-            } else {
-                parts.append("No posted low clearances")
-            }
-        } else if route.clearanceDataUnavailable {
-            parts.append("Bridge heights: no map data")
-        } else {
+        // Bridges: the posted signs and the federal table read together. A
+        // bridge the records cannot answer for is said, never passed over.
+        let lowBridges = model.routeFilters.contains(.lowBridges)
+        switch limits.heightRead(route) {
+        case .checking:
             parts.append("Bridges: checking…")
+        case .fits(let lowest):
+            parts.append(
+                lowest.map { "Lowest bridge " + FilterLimits.feetAndInches(meters: $0) + (lowBridges ? " ✓" : "") }
+                    ?? "No low bridges")
+        case .fails(let lowest):
+            parts.append(
+                (lowest.map { "Lowest bridge " + FilterLimits.feetAndInches(meters: $0) } ?? "A low bridge")
+                    + (lowBridges ? " ✗ " + limits.tooLowWords(lowest: lowest) : ""))
+        case .unchecked(let count):
+            parts.append("Heights: " + FilterLimits.uncheckedWords(count))
         }
-        if let weightLimits = route.weightLimitsLbs {
-            if let lowest = weightLimits.min() {
-                var text = "Lowest weight sign \(lowest.fixed(0)) lb"
-                // Verdict only when the driver has GIVEN a weight — a ✓
-                // against no entered weight would be an empty promise.
-                if model.routeFilters.contains(.bridgeWeight), limits.rigWeightLbs != nil {
-                    text +=
-                        limits.passesWeightLimits(weightLimits)
-                        ? " ✓" : " ✗ too heavy for this road"
-                }
-                parts.append(text)
-            } else {
-                parts.append("No posted weight limits")
-            }
-        } else if !route.clearanceDataUnavailable {
-            // Weight limits ride the same Overpass fetch as the clearances —
-            // "no map data" above already covers the failure case.
+        // A verdict only when the driver has GIVEN a weight: a ✓ against no
+        // entered weight would be an empty promise.
+        let weakBridges = model.routeFilters.contains(.bridgeWeight) && limits.rigWeightLbs != nil
+        switch limits.weightRead(route) {
+        case .checking:
             parts.append("Weight limits: checking…")
+        case .fits(let lowest):
+            parts.append(
+                lowest.map { "Lowest weight sign \($0.fixed(0)) lb" + (weakBridges ? " ✓" : "") }
+                    ?? "No posted weight limits")
+        case .fails(let lowest):
+            parts.append(
+                (lowest.map { "Lowest weight sign \($0.fixed(0)) lb" } ?? "A weak bridge")
+                    + (weakBridges ? " ✗ too heavy for this road" : ""))
+        case .unchecked(let count):
+            parts.append("Weights: " + FilterLimits.uncheckedWords(count))
         }
         if let f = route.femaFloodFraction {
             // FEMA's mapped flood zones, not today's weather: said so, so a

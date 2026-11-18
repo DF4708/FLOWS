@@ -206,9 +206,12 @@ enum WindowLayout {
         let driving = input.state == .driving
         var cursor = bounds.minY + (driving ? height(.directions) + m.g : 0)
         let bandWidth: CGFloat
-        if phonePortrait {
+        if phonePortrait, !(driving && input.iconCount > 0) {
             bandWidth = bounds.width
         } else {
+            // While driving on a phone too: the band stops one icon short of
+            // each edge, so the round icons stand right under the directions,
+            // beside the notices, never below them (owner, 2026-11-17).
             bandWidth = min(m.popupMax, max(bounds.width - 2 * (m.icon + m.g), 0))
         }
         result.bandWidth = bandWidth
@@ -408,8 +411,10 @@ enum WindowLayout {
 
         let wanted = Set(cards)
         // Planning (the main screen, as at 3efb08a): the planner hangs from the
-        // bottom centre with the info card directly above it, and the map key
-        // sits in the bottom-left corner. Routes and Trip Options keep the
+        // bottom centre and the map key sits in the bottom-left corner. The
+        // info card is a pop-up, so it stands at the top centre like every
+        // other one (owner, 2026-11-16 and 2026-11-17); it used to sit right
+        // above the planner. Routes and Trip Options keep the
         // menu down the left.
         let planning = input.state == .planning
         let menuX = planning ? bounds.midX - m.menu / 2 : bounds.minX
@@ -426,8 +431,7 @@ enum WindowLayout {
                 infoOnLeft = true
             } else if !menuOpen, infoH <= avail {
                 result.frames[.infoCard] = CGRect(
-                    x: menuX, y: planning ? columnBottom - infoH : columnTop, width: m.menu,
-                    height: infoH)
+                    x: menuX, y: columnTop, width: m.menu, height: infoH)
                 infoOnLeft = true
             }
         }
@@ -440,10 +444,6 @@ enum WindowLayout {
             let menuY = planning ? columnBottom - menuH : menuTop
             result.frames[.leftMenu] = CGRect(x: menuX, y: menuY, width: m.menu, height: menuH)
             result.menuRender = CGRect(x: menuX, y: menuTop, width: m.menu, height: full)
-            if planning, infoOnLeft {
-                result.frames[.infoCard] = CGRect(
-                    x: menuX, y: menuY - m.g - infoH, width: m.menu, height: infoH)
-            }
         }
         // The map key stands in the bottom RIGHT corner whenever it is open,
         // with the trip bar (start and end) right above it (owner,
@@ -709,7 +709,10 @@ enum WindowLayout {
         // The instruments: the right wall, under the strip, so their top is
         // where their own icon stood (owner, 2026-11-14). Where the drive bar
         // stops short of the wall they may stand down to the window's foot.
-        let wallTop = stripBottom + m.g
+        // On a phone the notices' band reaches into the instruments' wall, so
+        // the instruments also start under the notices.
+        let upright = phone && bounds.width <= bounds.height
+        let wallTop = upright ? max(stripBottom + m.g, underBand) : stripBottom + m.g
         let barRight = bounds.midX + min(input.barWidth ?? bounds.width, bounds.width) / 2
         let wallFloor =
             barRight + m.g <= bounds.maxX - m.instrument && !input.open.contains(.checkIn)

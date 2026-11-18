@@ -3967,10 +3967,8 @@ fn seeded_visitor_centers_and_campgrounds() {
 }
 
 #[test]
-fn seeded_risk_spread_from_the_records_and_the_readings() {
-    use flows_core::risk_spread::{
-        blended_sigma, bucket, learn, seasonal_sigma, stand_in_family, MAX_READINGS, PRIOR_WEIGHT,
-    };
+fn seeded_risk_spread_from_the_season() {
+    use flows_core::risk_spread::{seasonal_sigma, stand_in_family};
     // A hazard the records do not keep by name borrows a family they do.
     assert_eq!(stand_in_family("Rain chance"), "qpf_flood");
     assert_eq!(stand_in_family("Tornado"), "convective");
@@ -3997,63 +3995,8 @@ fn seeded_risk_spread_from_the_records_and_the_readings() {
         assert_eq!(seasonal_sigma(&far, week), sigma0);
         // The same year a year later reads the same.
         assert_eq!(seasonal_sigma(&weekly, week + 52), sigma0);
-
-        // The bucket: season of the year by part of the day.
-        let hour = seed.pick(24) as i64;
-        let b = bucket(week, hour);
-        assert_eq!(b, (week / 13) * 4 + hour / 6);
-        assert!((0..16).contains(&b));
-
-        // The readings: sums by hand while under the cap.
-        let n = 1 + seed.pick(60);
-        let readings: Vec<f64> = (0..n).map(|_| seed.range(0.0, 1.0)).collect();
-        let mut stat = vec![0.0; 3];
-        for x in &readings {
-            stat = learn(&stat, *x);
-        }
-        let sum: f64 = readings.iter().sum();
-        let sum_sq: f64 = readings.iter().map(|x| x * x).sum();
-        assert_eq!(stat[0], n as f64);
-        assert!((stat[1] - sum).abs() < 1e-9 && (stat[2] - sum_sq).abs() < 1e-9);
-        // A reading that is not a score changes nothing.
-        for bad in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
-            assert_eq!(learn(&stat, bad), stat);
-        }
-        // The blend, by hand: the records count as twelve readings.
-        let scatter = (sum_sq - sum * sum / n as f64).max(0.0);
-        let want = ((PRIOR_WEIGHT * sigma0 * sigma0 + scatter) / (PRIOR_WEIGHT + n as f64))
-            .sqrt()
-            .min(0.5);
-        let got = blended_sigma(sigma0, &stat);
-        assert!((got - want).abs() < 1e-9, "{got} {want}");
-        // It lies between the records' spread and the readings' own.
-        let own = (scatter / n as f64).sqrt();
-        assert!(got >= sigma0.min(own) - 1e-9 && got <= sigma0.max(own) + 1e-9);
-        // No readings: the records alone.
-        assert_eq!(blended_sigma(sigma0, &[0.0, 0.0, 0.0]), sigma0);
-        assert_eq!(blended_sigma(sigma0, &[]), sigma0);
     }
-    // Past the cap the count holds at the cap and the newest still counts.
-    let mut stat = vec![0.0; 3];
-    for _ in 0..500 {
-        stat = learn(&stat, 0.2);
-    }
-    assert!((stat[0] - MAX_READINGS).abs() < 1e-9);
-    assert!(blended_sigma(0.0, &stat) < 1e-6);
-    for _ in 0..2_000 {
-        stat = learn(&stat, 0.8);
-    }
-    assert!((stat[0] - MAX_READINGS).abs() < 1e-9);
-    assert!((stat[1] / stat[0] - 0.8).abs() < 0.001, "old readings fade");
-    // Readings that swing the most a score can: the spread tops out at 0.5.
-    let mut swing = vec![0.0; 3];
-    for i in 0..200 {
-        swing = learn(&swing, if i % 2 == 0 { 0.0 } else { 1.0 });
-    }
-    let top = blended_sigma(0.5, &swing);
-    assert!(top <= 0.5 && top > 0.49);
     // Records that are not numbers count as no spread.
-    assert_eq!(blended_sigma(f64::NAN, &[]), 0.0);
     assert_eq!(seasonal_sigma(&[], 3), 0.0);
     assert_eq!(seasonal_sigma(&[0.4], 3), 0.0);
 }
@@ -4307,4 +4250,1302 @@ fn seeded_lane_reminders_leave_time_to_move_over() {
     assert_eq!(mean_gap(0, mile), 0.0);
     assert_eq!(mean_gap(3, f64::NAN), 0.0);
     assert_eq!(exits_ahead(&route, route.len() / 2, &near, 5, f64::NAN), 0);
+}
+
+use flows_core::bridges::{self, Bridge, Hit, Role, Verdict};
+
+fn room_by_hand(cm: u16, need_cm: u32) -> u8 {
+    if cm == 0 {
+        0
+    } else if cm == bridges::UNKNOWN {
+        1
+    } else if u32::from(cm) <= need_cm {
+        2
+    } else {
+        0
+    }
+}
+
+fn weight_by_hand(flags: u8, inv: u16, opr: u16, dt: u32) -> u8 {
+    let known = |v: u16| v != 0 && v != bridges::UNKNOWN;
+    if flags & bridges::FLAG_CLOSED != 0 {
+        2
+    } else if flags & bridges::FLAG_POSTED == 0 || dt == 0 {
+        0
+    } else if known(opr) && dt > u32::from(opr) {
+        2
+    } else if known(inv) && dt <= u32::from(inv) {
+        0
+    } else {
+        1
+    }
+}
+
+fn bridge_fields(b: &Bridge) -> (i32, i32, u16, u16, u16, u16, u16, u16, u8, u16) {
+    (
+        b.lat_e6,
+        b.lon_e6,
+        b.deck_cm,
+        b.under_cm,
+        b.inv_dt,
+        b.opr_dt,
+        b.on_num,
+        b.under_num,
+        b.flags,
+        b.under_num2,
+    )
+}
+
+#[test]
+fn seeded_bridges_fit_fail_or_stay_unchecked() {
+    let mut seed = Seed(0x0B51_D6E5_2026_1117);
+    let lon0 = -104.8;
+    // A road straight north through Colorado, a point every hundredth of a
+    // degree, and bridges scattered up to 140 m either side of it.
+    let lat: Vec<f64> = (0..=100).map(|i| 38.0 + f64::from(i) * 0.01).collect();
+    let lon = vec![lon0; lat.len()];
+    let pick = |seed: &mut Seed| -> u16 {
+        match seed.next() % 4 {
+            0 => 0,
+            1 => bridges::UNKNOWN,
+            _ => 300 + (seed.next() % 300) as u16,
+        }
+    };
+    let mut all: Vec<Bridge> = Vec::new();
+    let mut near = 0usize;
+    while all.len() < 600 {
+        let at = seed.range(38.02, 38.98);
+        let east_m = seed.range(-140.0, 140.0);
+        // Too near the 50 m line to say by hand.
+        if (east_m.abs() - bridges::MATCH_METERS).abs() < 4.0 {
+            continue;
+        }
+        let east = lon0 + east_m / (111_320.0 * at.to_radians().cos());
+        all.push(Bridge {
+            lat_e6: bridges::scaled(at).unwrap(),
+            lon_e6: bridges::scaled(east).unwrap(),
+            deck_cm: pick(&mut seed),
+            under_cm: pick(&mut seed),
+            inv_dt: 100 + (seed.next() % 300) as u16,
+            opr_dt: 400 + (seed.next() % 300) as u16,
+            on_num: 0,
+            under_num: 0,
+            flags: (seed.next() % 8) as u8,
+            under_num2: (seed.next() % 1000) as u16,
+        });
+        if east_m.abs() < bridges::MATCH_METERS {
+            near += 1;
+        }
+    }
+    let bytes = bridges::pack(&all).unwrap();
+    let table = bridges::Table::open(&bytes).unwrap();
+    assert_eq!(table.len(), all.len());
+    assert!(!table.is_empty());
+    assert!(table.get(all.len()).is_none());
+    // Every bridge that went in comes out, each once.
+    let mut went_in: Vec<_> = all.iter().map(bridge_fields).collect();
+    let mut came_out: Vec<_> = (0..table.len())
+        .map(|i| bridge_fields(&table.get(i).unwrap()))
+        .collect();
+    went_in.sort_unstable();
+    came_out.sort_unstable();
+    assert_eq!(went_in, came_out);
+
+    // The bridges within 50 m of the road, and only those, in road order.
+    let hits = table.along(&lat, &lon, &[]);
+    assert_eq!(hits.len(), near);
+    assert!(near > 100, "the scatter put {near} bridges on the road");
+    for pair in hits.windows(2) {
+        assert!(pair[0].at <= pair[1].at);
+    }
+    for hit in &hits {
+        let beneath = hit.bridge.flags & bridges::FLAG_ROAD_BENEATH != 0;
+        assert_eq!(hit.role, if beneath { Role::Either } else { Role::On });
+        let here = (hit.bridge.lat() - 38.0) / 0.01;
+        assert!((here - hit.at as f64).abs() < 1.01, "{hit:?}");
+    }
+
+    // The same bridges through the two calls the app makes.
+    let rows =
+        bridges::route_rows(&bytes, &lat, &lon, &[lat.len()], "Head north on I-25 N").unwrap();
+    assert_eq!(rows[0], bridges::COVER_ALL);
+    let rows = &rows[1..];
+    assert_eq!(rows.len(), near * bridges::ROW_LEN);
+    for _ in 0..200 {
+        let need_cm = 250 + (seed.next() % 400) as u32;
+        let dt = (seed.next() % 800) as u32;
+        // Half a tenth of a ton under the mark rounds up to the mark.
+        let lbs = if dt == 0 {
+            0.0
+        } else {
+            (f64::from(dt) - 0.5) / 0.004_535_923_7
+        };
+        assert_eq!(bridges::pounds_to_dt(lbs), dt);
+        let got = bridges::verdicts(rows, f64::from(need_cm) / 100.0, lbs);
+        assert_eq!(got.len(), 2 + 3 * near);
+        let (mut worst_h, mut worst_w) = (0u8, 0u8);
+        for (row, each) in rows.chunks(bridges::ROW_LEN).zip(got[2..].chunks(3)) {
+            let (deck, under) = (row[3] as u16, row[4] as u16);
+            let flags = row[7] as u8;
+            let beneath = flags & bridges::FLAG_ROAD_BENEATH != 0;
+            let on_h = room_by_hand(deck, need_cm);
+            let under_h = if beneath {
+                room_by_hand(under, need_cm)
+            } else {
+                0
+            };
+            let on_w = weight_by_hand(flags, row[5] as u16, row[6] as u16, dt);
+            let (h, w) = if row[2] == 0.0 {
+                (on_h, on_w)
+            } else {
+                assert_eq!(row[2], 2.0);
+                (
+                    if on_h == under_h { on_h } else { 1 },
+                    if on_w == 0 { 0 } else { 1 },
+                )
+            };
+            assert_eq!(each[0], f64::from(h), "height {row:?} need {need_cm}");
+            assert_eq!(each[1], f64::from(w), "weight {row:?} tons {dt}");
+            worst_h = worst_h.max(h);
+            worst_w = worst_w.max(w);
+        }
+        assert_eq!(got[0], f64::from(worst_h));
+        assert_eq!(got[1], f64::from(worst_w));
+    }
+
+    // A table that is damaged, cut short or not a table never answers.
+    let mut bad = bytes.clone();
+    let last = bad.len() - 1;
+    bad[last] ^= 1;
+    assert!(bridges::Table::open(&bad).is_none());
+    assert!(bridges::Table::open(&bytes[..bytes.len() - 1]).is_none());
+    let mut bad = bytes.clone();
+    bad[0] = b'X';
+    assert!(bridges::Table::open(&bad).is_none());
+    let mut bad = bytes.clone();
+    bad[4] = 2;
+    assert!(bridges::Table::open(&bad).is_none());
+    assert!(bridges::Table::open(&[]).is_none());
+    assert!(bridges::route_rows(&[0], &lat, &lon, &[lat.len()], "").is_none());
+}
+
+#[test]
+fn bridge_rules_at_their_edges() {
+    let bridge = |on: u16, under: u16, flags: u8| Bridge {
+        lat_e6: 38_500_000,
+        lon_e6: -104_800_000,
+        deck_cm: 0,
+        under_cm: 411,
+        inv_dt: 200,
+        opr_dt: 300,
+        on_num: on,
+        under_num: under,
+        flags,
+        under_num2: 0,
+    };
+    let beneath = bridges::FLAG_ROAD_BENEATH;
+    // The road numbers say which way the route meets the bridge.
+    // The second road beneath counts as much as the first ("I 35 & I 80").
+    let two = Bridge {
+        under_num2: 80,
+        ..bridge(6, 35, beneath)
+    };
+    assert_eq!(bridges::role(&two, 80), Some(Role::Under));
+    assert_eq!(bridges::role(&two, 35), Some(Role::Under));
+    assert_eq!(bridges::role(&two, 6), Some(Role::On));
+    assert_eq!(bridges::role(&two, 70), None);
+    assert_eq!(bridges::role(&bridge(6, 35, beneath), 80), None);
+    // Tied or not: the route's number is known, the bridge is another
+    // road's, and the road beneath it has no number on record.
+    let local = bridges::FLAG_LOCAL_ON;
+    for (b, signed, want) in [
+        (bridge(0, 0, beneath | local), [25, 0, 0, 0], true),
+        (bridge(70, 0, beneath), [25, 0, 0, 0], true),
+        (bridge(70, 0, beneath), [36, 25, 0, 0], true),
+        (bridge(25, 0, beneath), [25, 0, 0, 0], false),
+        (bridge(0, 0, beneath), [25, 0, 0, 0], false),
+        (bridge(0, 0, beneath | local), [0; 4], false),
+        (bridge(0, 0, local), [25, 0, 0, 0], false),
+        (bridge(0, 24, beneath | local), [25, 0, 0, 0], false),
+        (two, [25, 0, 0, 0], false),
+        (
+            Bridge {
+                under_num: 0,
+                ..two
+            },
+            [25, 0, 0, 0],
+            false,
+        ),
+    ] {
+        assert_eq!(bridges::not_tied(&b, &signed), want, "{b:?} {signed:?}");
+    }
+    assert_eq!(bridges::ROW_NOT_TIED, 16);
+    // A row not tied to the route: too little room over the other road is
+    // "not known" here, never a refusal and never a number to show; enough
+    // room under the whole bridge is enough here; weight never counts.
+    let loose = |flags: f64, under: f64| [38.5, -104.8, 2.0, 0.0, under, 200.0, 300.0, flags];
+    assert_eq!(
+        bridges::verdicts(&loose(20.0, 358.0), 4.2, 0.0),
+        [1.0, 0.0, 1.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        bridges::verdicts(&loose(20.0, 358.0), 3.5, 0.0),
+        [0.0, 0.0, 0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        bridges::verdicts(&loose(20.0, f64::from(bridges::UNKNOWN)), 3.5, 0.0),
+        [1.0, 0.0, 1.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        bridges::verdicts(&loose(23.0, 358.0), 3.5, 900_000.0),
+        [0.0, 0.0, 0.0, 0.0, 0.0]
+    );
+    // The same row tied: closed is closed, and the room shows.
+    assert_eq!(
+        bridges::verdicts(&loose(7.0, 358.0), 3.5, 900_000.0),
+        [0.0, 1.0, 0.0, 1.0, 3.58]
+    );
+    let b = bridge(25, 24, beneath);
+    assert_eq!(bridges::role(&b, 25), Some(Role::On));
+    assert_eq!(bridges::role(&b, 24), Some(Role::Under));
+    assert_eq!(bridges::role(&b, 70), None);
+    assert_eq!(bridges::role(&b, 0), Some(Role::Either));
+    assert_eq!(bridges::role(&bridge(25, 0, 0), 70), None);
+    assert_eq!(bridges::role(&bridge(25, 0, 0), 0), Some(Role::On));
+    // A bridge on another numbered road, over a road with no number on
+    // record: the records do not say the route drives under it. (Read as
+    // "under", I-76 over a farm track in Colorado refused every tall truck.)
+    assert_eq!(
+        bridges::role(&bridge(25, 0, beneath), 70),
+        Some(Role::Either)
+    );
+    // A road signed with two numbers at once.
+    assert_eq!(bridges::role_signed(&b, &[35, 25, 0, 0]), Some(Role::On));
+    assert_eq!(bridges::role_signed(&b, &[70, 24, 0, 0]), Some(Role::Under));
+    assert_eq!(
+        bridges::role_signed(&b, &[25, 24, 0, 0]),
+        Some(Role::Either)
+    );
+    assert_eq!(bridges::role_signed(&b, &[70, 36, 0, 0]), None);
+    assert_eq!(bridges::role_signed(&b, &[0; 4]), Some(Role::Either));
+    assert_eq!(
+        bridges::road_numbers("Keep right to stay on I-35 S/I-80 W, follow signs for US-6"),
+        [35, 80, 6, 0]
+    );
+    assert_eq!(
+        bridges::road_numbers("Merge onto I-80 W/I-80 W"),
+        [80, 0, 0, 0]
+    );
+    assert_eq!(bridges::road_numbers("Turn right onto Main St"), [0; 4]);
+    assert_eq!(
+        bridges::role(&bridge(0, 0, beneath), 25),
+        Some(Role::Either)
+    );
+    assert_eq!(
+        bridges::role(&bridge(0, 25, beneath), 25),
+        Some(Role::Under)
+    );
+    assert_eq!(bridges::role(&bridge(0, 0, 0), 25), Some(Role::On));
+    // A county road or city street on the bridge: a numbered highway is
+    // never on it. Over the route's own number the route passes under; over
+    // another number, over a road with no number on record (a street over a
+    // street beside the highway: Yosemite Street over Parkview Avenue by
+    // I-25 read as an 11'9" bridge on I-25), or on a stretch with no
+    // number, the records do not say.
+    let local = bridges::FLAG_LOCAL_ON;
+    assert_eq!(bridges::FLAG_LOCAL_ON, 8);
+    assert_eq!(
+        bridges::role(&bridge(0, 0, beneath | local), 25),
+        Some(Role::Either)
+    );
+    assert_eq!(
+        bridges::role(&bridge(0, 25, beneath | local), 25),
+        Some(Role::Under)
+    );
+    assert_eq!(
+        bridges::role(&bridge(0, 24, beneath | local), 25),
+        Some(Role::Either)
+    );
+    assert_eq!(bridges::role(&bridge(0, 0, local), 25), None);
+    assert_eq!(
+        bridges::role(&bridge(0, 0, beneath | local), 0),
+        Some(Role::Either)
+    );
+    assert_eq!(bridges::role(&bridge(0, 0, local), 0), Some(Role::On));
+
+    // A roof as tall as the need does not fit: "or smaller", as on a sign.
+    let hit = |b: Bridge, role: Role| Hit {
+        bridge: b,
+        at: 0,
+        role,
+    };
+    let under = hit(bridge(25, 24, beneath), Role::Under);
+    assert_eq!(bridges::height_verdict(&under, 411), Verdict::Fail);
+    assert_eq!(bridges::height_verdict(&under, 410), Verdict::Pass);
+    // Driving over it, the roof beneath is somebody else's.
+    let over = hit(bridge(25, 24, beneath), Role::On);
+    assert_eq!(bridges::height_verdict(&over, 900), Verdict::Pass);
+    // Not known which: a low roof beneath is "not checked", never "fits".
+    let which = hit(bridge(0, 0, beneath), Role::Either);
+    assert_eq!(bridges::height_verdict(&which, 411), Verdict::Unknown);
+    assert_eq!(bridges::height_verdict(&which, 410), Verdict::Pass);
+    // A roof with no number is not checked.
+    let mut blank = bridge(25, 24, beneath);
+    blank.under_cm = bridges::UNKNOWN;
+    assert_eq!(
+        bridges::height_verdict(&hit(blank, Role::Under), 100),
+        Verdict::Unknown
+    );
+    // No flag for a road beneath: the under number is not read.
+    assert_eq!(
+        bridges::height_verdict(&hit(bridge(0, 0, 0), Role::Under), 900),
+        Verdict::Pass
+    );
+
+    // Weight: free under the inventory rating, refused over the operating
+    // rating, and between the two only the sign knows.
+    let posted = hit(bridge(25, 0, bridges::FLAG_POSTED), Role::On);
+    assert_eq!(bridges::weight_verdict(&posted, 200), Verdict::Pass);
+    assert_eq!(bridges::weight_verdict(&posted, 201), Verdict::Unknown);
+    assert_eq!(bridges::weight_verdict(&posted, 300), Verdict::Unknown);
+    assert_eq!(bridges::weight_verdict(&posted, 301), Verdict::Fail);
+    assert_eq!(bridges::weight_verdict(&posted, 0), Verdict::Pass);
+    let free = hit(bridge(25, 0, 0), Role::On);
+    assert_eq!(bridges::weight_verdict(&free, 9_000), Verdict::Pass);
+    let closed = bridge(25, 0, bridges::FLAG_CLOSED);
+    assert_eq!(
+        bridges::weight_verdict(&hit(closed, Role::On), 0),
+        Verdict::Fail
+    );
+    assert_eq!(
+        bridges::weight_verdict(&hit(closed, Role::Under), 0),
+        Verdict::Pass
+    );
+    assert_eq!(
+        bridges::weight_verdict(&hit(closed, Role::Either), 0),
+        Verdict::Unknown
+    );
+    let mut no_numbers = bridge(25, 0, bridges::FLAG_POSTED);
+    no_numbers.inv_dt = bridges::UNKNOWN;
+    no_numbers.opr_dt = 0;
+    assert_eq!(
+        bridges::weight_verdict(&hit(no_numbers, Role::On), 1),
+        Verdict::Unknown
+    );
+
+    // What the table keeps.
+    assert!(bridge(25, 24, beneath).matters());
+    assert!(!bridge(25, 24, 0).matters());
+    assert!(bridge(25, 24, bridges::FLAG_POSTED).matters());
+    let mut tall = bridge(25, 24, beneath);
+    tall.under_cm = bridges::TALL_ENOUGH_CM;
+    assert!(!tall.matters());
+    tall.deck_cm = bridges::TALL_ENOUGH_CM - 1;
+    assert!(tall.matters());
+
+    // Road numbers out of the spoken directions.
+    for (words, want) in [
+        ("Merge onto I-25 S toward Colorado Springs", 25),
+        ("Take exit 141 for US-24 W", 24),
+        ("Turn right onto CO-115", 115),
+        ("Continue on Highway 24", 24),
+        ("Keep left for Interstate 70", 70),
+        ("Turn left onto County Road 12", 0),
+        ("Turn left onto CR-12", 0),
+        ("Turn right onto County Highway 5", 0),
+        ("Turn right onto Main St", 0),
+        ("Merge onto I-12345", 0),
+        ("", 0),
+    ] {
+        assert_eq!(bridges::road_number(words), want, "{words}");
+    }
+    for (words, want) in [
+        ("I 25 ML", 25),
+        ("SH115", 115),
+        ("US-24 EB", 24),
+        ("STATE HWY 115", 115),
+        ("CHERRY CREEK", 0),
+        ("", 0),
+    ] {
+        assert_eq!(bridges::feature_road_number(words), want, "{words}");
+    }
+    // The states' own ways of writing a highway, and two roads at once.
+    for (words, want) in [
+        ("IS 70", [70, 0]),
+        ("USH 151 NB", [151, 0]),
+        ("STH 29", [29, 0]),
+        ("USR 30", [30, 0]),
+        ("FAI-57", [57, 0]),
+        ("M-10", [10, 0]),
+        ("NJ 17", [17, 0]),
+        ("NH101", [101, 0]),
+        ("RTE 908M", [908, 0]),
+        ("US HIGHWAY 101", [101, 0]),
+        ("U.S. 69 UNDER", [69, 0]),
+        ("S.H. 74 UNDER", [74, 0]),
+        ("ST  2", [2, 0]),
+        ("I 35 & I 80", [35, 80]),
+        ("USH 18/151 (VERONA ROAD)", [18, 151]),
+        ("USH 18 & 151", [18, 151]),
+        ("USH 61/151-STH 35", [61, 151]),
+        ("US 6 12 MI EAST", [6, 0]),
+        ("I 70 / 32ND AVE", [70, 0]),
+        ("I-80 WB, I-80 EB", [80, 0]),
+        ("I 25, US 85, SH 87", [25, 85]),
+        ("EAST 45TH STREET", [0, 0]),
+        ("ST 1ST AVE", [0, 0]),
+        ("COUNTY ROAD 12", [0, 0]),
+        ("COUNTY HWY 5", [0, 0]),
+        ("CO RD 5", [0, 0]),
+        ("COUNTY STATE AID HIGHWAY 5", [0, 0]),
+        ("BIKE PATH IN 2 PLACES", [0, 0]),
+        ("PEAKVIEW AVENUE", [0, 0]),
+        ("I 12345", [0, 0]),
+    ] {
+        assert_eq!(bridges::feature_road_numbers(words), want, "{words}");
+    }
+    // A step's points lead up to its turn: the road its words name is the
+    // road of the points after it. A step that names no road changes nothing.
+    assert_eq!(
+        bridges::roads_of(
+            &[2, 3, 1, 2, 1],
+            "Merge onto I-25 S\nContinue straight\nTurn right onto Main St\nKeep left"
+        ),
+        [0, 0, 25, 25, 25, 25, 0, 0, 0].map(|n| [n, 0, 0, 0])
+    );
+    // An exit that names no road leaves the next stretch not known; the
+    // long stretch after "Merge onto I-80 W" is I-80, not the exit's.
+    assert_eq!(
+        bridges::roads_of(
+            &[1, 2, 3, 2, 1],
+            "\nMerge onto I\u{2011}80 W\nTake exit 102 toward Lincoln\nTurn left onto US-6 W\nArrive"
+        ),
+        [0, 0, 0, 80, 80, 80, 0, 0, 6].map(|n| [n, 0, 0, 0])
+    );
+    assert_eq!(
+        bridges::roads_of(&[], "Merge onto I-25 S"),
+        Vec::<bridges::Signed>::new()
+    );
+
+    // Pounds to tenths of a ton, rounded up.
+    assert_eq!(bridges::pounds_to_dt(0.0), 0);
+    assert_eq!(bridges::pounds_to_dt(f64::NAN), 0);
+    assert_eq!(bridges::pounds_to_dt(-5.0), 0);
+    assert_eq!(bridges::pounds_to_dt(1.0), 1);
+    assert_eq!(bridges::pounds_to_dt(80_000.0), 363);
+
+    // An empty table still opens; where the road goes says how much of it
+    // the table could check.
+    let empty = bridges::pack(&[]).unwrap();
+    assert!(bridges::Table::open(&empty).unwrap().is_empty());
+    let rows = |lat: &[f64], lon: &[f64]| bridges::route_rows(&empty, lat, lon, &[], "").unwrap();
+    assert_eq!(rows(&[38.0, 38.8], &[-104.8, -104.8]), [bridges::COVER_ALL]);
+    assert_eq!(
+        rows(&[48.9, 51.0], &[-114.0, -114.0]),
+        [bridges::COVER_PART]
+    );
+    assert_eq!(
+        rows(&[31.8, 28.6], &[-106.4, -106.1]),
+        [bridges::COVER_PART]
+    );
+
+    // Rows that do not read are "not checked", never "fits".
+    assert_eq!(bridges::verdicts(&[], 4.1, 80_000.0), [0.0, 0.0]);
+    let row = [
+        38.5,
+        -104.8,
+        1.0,
+        0.0,
+        411.0,
+        200.0,
+        300.0,
+        f64::from(beneath),
+    ];
+    assert_eq!(
+        bridges::verdicts(&row, 4.11, 0.0),
+        [2.0, 0.0, 2.0, 0.0, 4.11]
+    );
+    assert_eq!(
+        bridges::verdicts(&row, 4.10, 0.0),
+        [0.0, 0.0, 0.0, 0.0, 4.11]
+    );
+    assert_eq!(
+        bridges::verdicts(&row[..7], 4.1, 0.0),
+        [1.0, 1.0, 1.0, 1.0, 0.0]
+    );
+    let mut odd = row;
+    odd[2] = f64::NAN;
+    assert_eq!(bridges::verdicts(&odd, 4.1, 0.0), [1.0, 1.0, 1.0, 1.0, 0.0]);
+    odd = row;
+    odd[4] = 70_000.0;
+    assert_eq!(bridges::verdicts(&odd, 4.1, 0.0), [1.0, 1.0, 1.0, 1.0, 0.0]);
+
+    // What cannot be packed.
+    assert!(bridges::scaled(200.0).is_err());
+    assert!(bridges::scaled(f64::NAN).is_err());
+    let mut pole = bridge(0, 0, 0);
+    pole.lat_e6 = 90_000_000;
+    assert!(bridges::pack(&[pole]).is_err());
+}
+
+// ---- The wind detour point (route_variety::wind_via) ----
+
+/// Metres north and east from `a` to `b` on a flat patch, by hand.
+fn north_east_m(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    const M: f64 = 111_195.0;
+    ((b.0 - a.0) * M, (b.1 - a.1) * M * a.0.to_radians().cos())
+}
+
+#[test]
+fn seeded_wind_detours_clear_the_windy_stretch() {
+    use flows_core::route_variety as rv;
+    let mut seed = Seed(0x5717_D0E5_9E37_79B9);
+    for _ in 0..400 {
+        // A trip across the plains and a windy stretch somewhere on it.
+        let from = (seed.range(33.0, 45.0), seed.range(-110.0, -85.0));
+        let to = (
+            from.0 + seed.range(-4.0, 4.0),
+            from.1
+                + seed.range(3.0, 12.0)
+                    * if seed.next().is_multiple_of(2) {
+                        1.0
+                    } else {
+                        -1.0
+                    },
+        );
+        let n = 1 + (seed.next() % 6) as usize;
+        let start = seed.range(0.1, 0.6);
+        let step = seed.range(0.01, 0.06);
+        let mut windy = Vec::new();
+        for i in 0..n {
+            let t = start + step * i as f64;
+            windy.push(from.0 + (to.0 - from.0) * t);
+            windy.push(from.1 + (to.1 - from.1) * t);
+        }
+        let centre = (
+            windy.iter().step_by(2).sum::<f64>() / n as f64,
+            windy.iter().skip(1).step_by(2).sum::<f64>() / n as f64,
+        );
+        let (sn, se) = north_east_m((windy[0], windy[1]), (windy[2 * n - 2], windy[2 * n - 1]));
+        let stretch = sn.hypot(se);
+        let (tn, te) = north_east_m(from, to);
+        let trip = tn.hypot(te);
+        let mut sides = Vec::new();
+        for attempt in 0..rv::WIND_TRIES {
+            let v = rv::wind_via(from.0, from.1, to.0, to.1, &windy, attempt);
+            assert_eq!(v.len(), 2);
+            assert!(v[0].is_finite() && v[1].is_finite(), "try {attempt}");
+            let (pn, pe) = north_east_m(centre, (v[0], v[1]));
+            let push = pn.hypot(pe);
+            let want = if attempt < 2 {
+                stretch / 2.0 + rv::WIND_NEAR_M
+            } else {
+                stretch + rv::WIND_FAR_M
+            }
+            .min(trip * rv::WIND_CAP_FRAC);
+            assert!(
+                (push - want).abs() <= want * 0.04 + 500.0,
+                "try {attempt}: pushed {push}, wanted {want}"
+            );
+            // Past the edge of the wind (when the cap leaves room), and never
+            // further than the cap.
+            assert!(push <= trip * rv::WIND_CAP_FRAC * 1.04 + 500.0);
+            if want < trip * rv::WIND_CAP_FRAC {
+                assert!(push > stretch / 2.0, "try {attempt} stays inside the wind");
+            }
+            // Sideways of the trip: nearly square to its heading.
+            let along = (pn * tn + pe * te) / trip;
+            assert!(
+                along.abs() <= push * 0.12 + 500.0,
+                "try {attempt}: {along} m along the trip of a {push} m push"
+            );
+            sides.push((pn * te - pe * tn).signum());
+        }
+        // Left, right, left, right.
+        assert_eq!(sides[0], -sides[1]);
+        assert_eq!(sides[0], sides[2]);
+        assert_eq!(sides[1], sides[3]);
+        // The later tries go further out than the first two.
+        let far = rv::wind_via(from.0, from.1, to.0, to.1, &windy, 2);
+        let near = rv::wind_via(from.0, from.1, to.0, to.1, &windy, 0);
+        let d = |v: &[f64]| {
+            let (a, b) = north_east_m(centre, (v[0], v[1]));
+            a.hypot(b)
+        };
+        assert!(d(&far) >= d(&near) - 1.0);
+    }
+}
+
+#[test]
+fn wind_detour_gives_no_point_rather_than_a_wild_one() {
+    use flows_core::route_variety as rv;
+    let none = |v: Vec<f64>| v.len() == 2 && v[0].is_nan() && v[1].is_nan();
+    let windy = [41.0, -100.0, 41.0, -101.0];
+    assert!(!none(rv::wind_via(43.0, -89.4, 38.8, -104.8, &windy, 0)));
+    // No windy point, half a point, a try past the last or before the first.
+    assert!(none(rv::wind_via(43.0, -89.4, 38.8, -104.8, &[], 0)));
+    assert!(none(rv::wind_via(43.0, -89.4, 38.8, -104.8, &[41.0], 0)));
+    assert!(none(rv::wind_via(
+        43.0,
+        -89.4,
+        38.8,
+        -104.8,
+        &windy[..3],
+        0
+    )));
+    assert!(none(rv::wind_via(
+        43.0,
+        -89.4,
+        38.8,
+        -104.8,
+        &windy,
+        rv::WIND_TRIES
+    )));
+    assert!(none(rv::wind_via(43.0, -89.4, 38.8, -104.8, &windy, -1)));
+    // A number that is not a number, or a trip of no length.
+    assert!(none(rv::wind_via(f64::NAN, -89.4, 38.8, -104.8, &windy, 0)));
+    assert!(none(rv::wind_via(
+        43.0,
+        -89.4,
+        38.8,
+        f64::INFINITY,
+        &windy,
+        0
+    )));
+    assert!(none(rv::wind_via(
+        43.0,
+        -89.4,
+        38.8,
+        -104.8,
+        &[41.0, f64::NAN],
+        0
+    )));
+    assert!(none(rv::wind_via(43.0, -89.4, 43.0, -89.4, &windy, 0)));
+    // The numbers the rule is built on.
+    assert_eq!(rv::WIND_TRIES, 4);
+    assert_eq!(rv::WIND_NEAR_M, 40_000.0);
+    assert_eq!(rv::WIND_FAR_M, 80_000.0);
+    assert_eq!(rv::WIND_CAP_FRAC, 0.6);
+}
+
+// ---- "Either" settled by the mapped bridge (bridges::settle_roles) ----
+
+/// A point `along` metres down a heading and `side` metres to its right,
+/// from `origin`, on a flat patch, by hand.
+fn offset_point(origin: (f64, f64), heading_deg: f64, along: f64, side: f64) -> (f64, f64) {
+    const M: f64 = 111_320.0;
+    let h = heading_deg.to_radians();
+    let north = along * h.cos() - side * h.sin();
+    let east = along * h.sin() + side * h.cos();
+    (
+        origin.0 + north / M,
+        origin.1 + east / (M * origin.0.to_radians().cos()),
+    )
+}
+
+#[test]
+fn seeded_mapped_bridges_settle_over_or_under() {
+    use flows_core::bridges as br;
+    let mut seed = Seed(0xB21D_6E5E_771E_0001);
+    for _ in 0..300 {
+        let origin = (seed.range(30.0, 47.0), seed.range(-120.0, -75.0));
+        let heading = seed.range(0.0, 360.0);
+        // A straight road, a point every 100 m for 2 km; the bridge at 1 km.
+        let (mut lat, mut lon) = (Vec::new(), Vec::new());
+        for i in 0..=20 {
+            let p = offset_point(origin, heading, f64::from(i) * 100.0, 0.0);
+            lat.push(p.0);
+            lon.push(p.1);
+        }
+        let mid = offset_point(origin, heading, 1_000.0, seed.range(-8.0, 8.0));
+        let row = |role: f64| vec![mid.0, mid.1, role, 0.0, 411.0, 200.0, 300.0, 4.0];
+        // A mapped bridge as a flat way: from..to metres along, at a turn to
+        // the road, shifted sideways.
+        let way = |turn: f64, half: f64, side: f64| -> Vec<f64> {
+            let centre = offset_point(origin, heading, 1_000.0, side);
+            let a = offset_point(centre, heading + turn, -half, 0.0);
+            let b = offset_point(centre, heading + turn, half, 0.0);
+            vec![3.0, a.0, a.1, centre.0, centre.1, b.0, b.1]
+        };
+        let role = |ways: &[f64]| br::settle_roles(&row(2.0), &lat, &lon, ways)[2];
+        let own = way(
+            seed.range(-3.0, 3.0),
+            seed.range(10.0, 80.0),
+            seed.range(-4.0, 4.0),
+        );
+        let across = way(
+            seed.range(55.0, 125.0),
+            seed.range(15.0, 40.0),
+            seed.range(-5.0, 5.0),
+        );
+        let twin = way(
+            seed.range(-3.0, 3.0),
+            seed.range(10.0, 80.0),
+            seed.range(14.0, 40.0),
+        );
+        let shallow = way(seed.range(30.0, 45.0), 40.0, 0.0);
+        // Along the road: driven over. Across it: driven under.
+        assert_eq!(role(&own), 0.0);
+        assert_eq!(role(&across), 1.0);
+        // The twin beside the road says nothing, alone or with another.
+        assert_eq!(role(&twin), 2.0);
+        assert_eq!(role(&[own.clone(), twin.clone()].concat()), 0.0);
+        assert_eq!(role(&[twin.clone(), across.clone()].concat()), 1.0);
+        // Both at once: not known.
+        assert_eq!(role(&[own.clone(), across.clone()].concat()), 2.0);
+        // A bridge whose line crosses the road's line at a slant passes
+        // over it (owner 2026-11-18: fill the bridge gap; real overpasses
+        // cross at 30 to 45 degrees): driven under.
+        assert_eq!(role(&shallow), 1.0);
+        assert_eq!(role(&[across.clone(), shallow.clone()].concat()), 1.0);
+        assert_eq!(role(&[own.clone(), shallow.clone()].concat()), 2.0);
+        // An overpass drawn with only its two ends, both well clear of the
+        // road line, still crosses it: driven under, never left out.
+        let ends_only = {
+            let centre = offset_point(origin, heading, 1_000.0, seed.range(-5.0, 5.0));
+            let turn = heading + seed.range(30.0, 150.0);
+            let half = seed.range(30.0, 45.0);
+            let a = offset_point(centre, turn, -half, 0.0);
+            let b = offset_point(centre, turn, half, 0.0);
+            vec![2.0, a.0, a.1, b.0, b.1]
+        };
+        assert_eq!(role(&ends_only), 1.0);
+        // A long bridge that runs with the road, touches it and leaves it
+        // (a flyover): not known.
+        let flyover = way(seed.range(12.0, 24.0), 300.0, 0.0);
+        assert_eq!(role(&flyover), 2.0);
+        // A mapped bridge too far from the federal point is another bridge.
+        let far = {
+            let centre = offset_point(origin, heading, 1_000.0 + seed.range(150.0, 600.0), 0.0);
+            let a = offset_point(centre, heading + 90.0, -20.0, 0.0);
+            let b = offset_point(centre, heading + 90.0, 20.0, 0.0);
+            vec![2.0, a.0, a.1, b.0, b.1]
+        };
+        assert_eq!(role(&far), 2.0);
+        // A short bridge by the federal point that never reaches the road
+        // is some other road's bridge: the row is left out. With the twin
+        // beside the road it stays; with a real answer the answer wins.
+        let other = way(
+            seed.range(55.0, 125.0),
+            seed.range(8.0, 10.0),
+            seed.range(30.0, 38.0),
+        );
+        let slanted = way(seed.range(30.0, 45.0), 8.0, seed.range(30.0, 38.0));
+        assert!(br::settle_roles(&row(2.0), &lat, &lon, &other).is_empty());
+        assert!(br::settle_roles(&row(2.0), &lat, &lon, &slanted).is_empty());
+        assert_eq!(role(&[other.clone(), twin.clone()].concat()), 2.0);
+        assert_eq!(role(&[other.clone(), across.clone()].concat()), 1.0);
+        assert_eq!(role(&[own.clone(), other.clone()].concat()), 0.0);
+        assert_eq!(role(&[other.clone(), shallow.clone()].concat()), 1.0);
+        assert_eq!(role(&[other.clone(), flyover.clone()].concat()), 2.0);
+        // A long bridge that only comes near says nothing: part of it is
+        // out of sight.
+        let long_apart = way(seed.range(85.0, 95.0), 100.0, 130.0);
+        assert_eq!(role(&long_apart), 2.0);
+        // A settled row is never left out, and only the open row goes.
+        for settled in [0.0, 1.0] {
+            let two = [row(settled), row(2.0)].concat();
+            assert_eq!(br::settle_roles(&two, &lat, &lon, &other), row(settled));
+        }
+        // A row the records do not tie to the route (its low point is over
+        // another road): where the map shows the bridge crossing the route,
+        // or is not clear, it stays "not known"; where every mapped bridge
+        // by the point keeps clear of the route it is left out; with no
+        // mapped bridge it stays.
+        let loose = {
+            let mut r = row(2.0);
+            r[7] = f64::from(br::ROW_NOT_TIED | 4);
+            r
+        };
+        let settle = |ways: &[f64]| br::settle_roles(&loose, &lat, &lon, ways);
+        assert_eq!(settle(&across), loose);
+        assert_eq!(settle(&shallow), loose);
+        assert_eq!(settle(&[own.clone(), across.clone()].concat()), loose);
+        assert_eq!(settle(&[other.clone(), across.clone()].concat()), loose);
+        assert_eq!(settle(&far), loose);
+        assert_eq!(settle(&[]), loose);
+        assert!(settle(&own).is_empty());
+        assert!(settle(&twin).is_empty());
+        assert!(settle(&other).is_empty());
+        assert!(settle(&long_apart).is_empty());
+        // A row already settled is never changed.
+        for settled in [0.0, 1.0] {
+            let ways = if settled == 0.0 { &across } else { &own };
+            assert_eq!(
+                br::settle_roles(&row(settled), &lat, &lon, ways)[2],
+                settled
+            );
+        }
+        // Everything but the role stays as it was.
+        let out = br::settle_roles(&row(2.0), &lat, &lon, &across);
+        let was = row(2.0);
+        assert_eq!(out.len(), was.len());
+        for i in (0..was.len()).filter(|i| *i != 2) {
+            assert_eq!(out[i].to_bits(), was[i].to_bits());
+        }
+        // Ways that do not read change nothing.
+        let mut cut = across.clone();
+        cut.pop();
+        assert_eq!(role(&cut), 2.0);
+        let mut wild = across.clone();
+        wild[1] = f64::NAN;
+        assert_eq!(role(&wild), 2.0);
+        let mut miscount = across.clone();
+        miscount[0] = 1.0;
+        assert_eq!(role(&miscount), 2.0);
+        assert_eq!(role(&[]), 2.0);
+    }
+    // Rows of the wrong length come back untouched.
+    assert_eq!(
+        br::settle_roles(&[1.0, 2.0, 2.0], &[], &[], &[]),
+        vec![1.0, 2.0, 2.0]
+    );
+    assert_eq!(br::WAY_METERS, 60.0);
+    assert_eq!(br::WITH_DEG, 25.0);
+    assert_eq!(br::ACROSS_DEG, 50.0);
+    assert_eq!(br::OWN_METERS, 12.0);
+    assert_eq!(br::BESIDE_METERS, 6.0);
+}
+
+/// The five-year spread table (owner, 2026-11-17: the starting spread comes
+/// from the last five years, and only the spread is kept): every stored
+/// value reads back for its ZIP, family and season, and a table that does
+/// not read answers nothing rather than a number.
+#[test]
+fn seeded_five_year_spread_table_reads_back() {
+    use flows_core::risk_spread::year_sigma;
+    let mut seed = Seed(0x51C4_2026_1118_0005);
+    for _ in 0..300 {
+        let families: Vec<String> = (0..1 + seed.pick(8)).map(|i| format!("fam{i}")).collect();
+        let seasons = 4usize;
+        let mut zips: Vec<String> = (0..1 + seed.pick(40))
+            .map(|_| format!("{:05}", seed.pick(99_999)))
+            .collect();
+        zips.sort();
+        zips.dedup();
+        let body: Vec<u8> = (0..zips.len() * seasons * families.len())
+            .map(|_| seed.pick(256) as u8)
+            .collect();
+        let mut table = b"FLHS".to_vec();
+        for word in [1, zips.len(), seasons, families.len(), 5] {
+            table.extend_from_slice(&(word as u32).to_le_bytes());
+        }
+        for f in &families {
+            table.push(f.len() as u8);
+            table.extend_from_slice(f.as_bytes());
+        }
+        for z in &zips {
+            table.extend_from_slice(z.as_bytes());
+        }
+        table.extend_from_slice(&body);
+        // Every cell, by hand: the byte over 500, never over a half.
+        for (zi, z) in zips.iter().enumerate() {
+            for (fi, f) in families.iter().enumerate() {
+                let week = seed.pick(52) as i64;
+                let season = (week / 13) as usize;
+                let byte = body[zi * seasons * families.len() + season * families.len() + fi];
+                let by_hand = (f64::from(byte) / 500.0).min(0.5);
+                assert_eq!(year_sigma(&table, z, f, week), Some(by_hand));
+                // A year later, and a year before, is the same season.
+                assert_eq!(year_sigma(&table, z, f, week + 52), Some(by_hand));
+                assert_eq!(year_sigma(&table, z, f, week - 52), Some(by_hand));
+            }
+            assert_eq!(year_sigma(&table, z, "no such family", 0), None);
+        }
+        // A ZIP the table does not keep, and a ZIP that is not five bytes.
+        let absent = format!("{:05}", seed.pick(99_999));
+        if !zips.contains(&absent) {
+            assert_eq!(year_sigma(&table, &absent, &families[0], 0), None);
+        }
+        assert_eq!(year_sigma(&table, "", &families[0], 0), None);
+        assert_eq!(year_sigma(&table, "5370", &families[0], 0), None);
+        // Cut short anywhere, or with the wrong lead or version: no answer.
+        let cut = seed.pick(table.len());
+        assert_eq!(year_sigma(&table[..cut], &zips[0], &families[0], 0), None);
+        let mut wrong = table.clone();
+        wrong[seed.pick(8)] ^= 0x40;
+        assert_eq!(year_sigma(&wrong, &zips[0], &families[0], 0), None);
+    }
+    assert_eq!(year_sigma(&[], "53703", "winter", 0), None);
+    assert_eq!(year_sigma(&[0], "53703", "winter", 0), None);
+}
+
+/// The shipped five-year table opens and answers for a known ZIP in every
+/// family and season; no stored spread is over a half.
+#[test]
+fn the_shipped_five_year_spread_table_reads() {
+    use flows_core::risk_spread::year_sigma;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apple/FLOWS/Resources/history_spread.bin"
+    );
+    let table = std::fs::read(path).expect("the shipped spread table");
+    let families = [
+        "convective",
+        "qpf_flood",
+        "winter",
+        "wind",
+        "heat",
+        "cold",
+        "fire",
+        "air",
+    ];
+    let mut moved = 0;
+    for family in families {
+        for season in 0..4 {
+            let s = year_sigma(&table, "53703", family, season * 13 + 6)
+                .expect("Madison is in the table, in every family");
+            assert!((0.0..=0.5).contains(&s), "{family} {season} {s}");
+            moved += usize::from(s > 0.0);
+        }
+    }
+    // Storms there came in some years and not in others.
+    assert!(moved >= 4, "{moved}");
+    assert_eq!(year_sigma(&table, "00000", "winter", 0), None);
+}
+
+/// The records file's two tables (owner, 2026-11-17). Table two keeps a ZIP's
+/// last thirty days and hands every older day on exactly once; table one
+/// folds those days into the five years' spread, which one day cannot swing.
+/// The file's size is fixed by its lead and every cell sits where the row
+/// arithmetic says.
+#[test]
+fn seeded_records_tables_keep_thirty_days_and_fold_the_rest() {
+    use flows_core::records::{
+        day_of_year, fold, head, layout, note, recent, same_head, season_of_day, sigma, slot_byte,
+        slot_score, Cell, CELL, DAYS, HEADER, MAX_FILE, READINGS_AT,
+    };
+    use std::collections::BTreeMap;
+
+    // The calendar, by hand from 1970-01-01, through 2038.
+    let (mut year, mut doy) = (1970i64, 1i64);
+    for day in 0..25_000i64 {
+        assert_eq!(day_of_year(day), doy, "day {day}");
+        let week = ((doy - 1) / 7).min(51);
+        assert_eq!(season_of_day(day), (week / 13) as usize);
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        doy += 1;
+        if doy > 365 + i64::from(leap) {
+            doy = 1;
+            year += 1;
+        }
+    }
+    // The day before 1970 is the last of 1969.
+    assert_eq!(day_of_year(-1), 365);
+
+    // A day's reading in one byte: never the empty byte, back within a step.
+    assert_eq!(slot_score(0), None);
+    assert_eq!(slot_score(slot_byte(0.0)), Some(0.0));
+    assert_eq!(slot_score(slot_byte(1.0)), Some(1.0));
+
+    let mut seed = Seed(0x51C4_2026_1118_0022);
+    for _ in 0..200 {
+        // A small five-year table.
+        let families = 1 + seed.pick(6);
+        let names: Vec<String> = (0..families).map(|i| format!("f{i}")).collect();
+        let mut zips: Vec<String> = (0..1 + seed.pick(30))
+            .map(|_| format!("{:05}", seed.pick(99_999)))
+            .collect();
+        zips.sort();
+        zips.dedup();
+        let years = 1 + seed.pick(9);
+        let mut table = b"FLHS".to_vec();
+        for word in [1, zips.len(), 4, families, years] {
+            table.extend_from_slice(&(word as u32).to_le_bytes());
+        }
+        let names_at = table.len();
+        for f in &names {
+            table.push(f.len() as u8);
+            table.extend_from_slice(f.as_bytes());
+        }
+        let names_len = table.len() - names_at;
+        for z in &zips {
+            table.extend_from_slice(z.as_bytes());
+        }
+        table.extend((0..zips.len() * 4 * families).map(|_| seed.pick(256) as u8));
+
+        // The file's lead and its size, by hand.
+        let lead = head(&table).expect("a lead from a good table");
+        let lay = layout(&lead).expect("a layout from its own lead");
+        assert_eq!(lead.len(), HEADER + names_len + zips.len() * 5);
+        assert_eq!(&lead[..4], b"FLRC");
+        assert_eq!(
+            &lead[HEADER + names_len..],
+            &table[names_at + names_len..][..zips.len() * 5]
+        );
+        assert_eq!(
+            (lay.zips, lay.seasons, lay.families, lay.names_len),
+            (zips.len(), 4, families, names_len)
+        );
+        assert_eq!(lay.seed_days as usize, years * 91);
+        let cells_at = lead.len();
+        let rings_at = cells_at + zips.len() * 4 * families * CELL;
+        let ring_len = 4 + DAYS * families;
+        assert_eq!(lay.ring_len(), ring_len);
+        assert_eq!(lay.file_len() as usize, rings_at + zips.len() * ring_len);
+        assert!(lay.file_len() <= MAX_FILE);
+        let (row, season, column) = (seed.pick(zips.len()), seed.pick(4), seed.pick(families));
+        assert_eq!(
+            lay.cell_at(row, season, column),
+            Some((cells_at + ((row * 4 + season) * families + column) * CELL) as u64)
+        );
+        assert_eq!(lay.ring_at(row), Some((rings_at + row * ring_len) as u64));
+        assert_eq!(lay.cell_at(zips.len(), season, column), None);
+        assert_eq!(lay.cell_at(row, 4, column), None);
+        assert_eq!(lay.cell_at(row, season, families), None);
+        assert_eq!(lay.ring_at(zips.len()), None);
+        // The count of readings may differ; nothing else in the lead may.
+        let mut counted = lead.clone();
+        counted[READINGS_AT as usize + seed.pick(8)] ^= 0x5A;
+        assert!(same_head(&counted, &lead));
+        let mut other = lead.clone();
+        let at = seed.pick(lead.len() - 8);
+        other[if at >= READINGS_AT as usize {
+            at + 8
+        } else {
+            at
+        }] ^= 0x01;
+        assert!(!same_head(&other, &lead));
+        assert!(!same_head(&lead[..lead.len() - 1], &lead));
+        // A lead that is not one, or a table cut short: nothing.
+        let mut wrong = lead.clone();
+        wrong[seed.pick(8)] ^= 0x40;
+        assert_eq!(layout(&wrong), None);
+        assert_eq!(layout(&lead[..seed.pick(32)]), None);
+        assert_eq!(head(&table[..seed.pick(table.len())]), None);
+
+        // Table two against a plain model: what is kept, by (day, family).
+        let mut ring = vec![0u8; ring_len];
+        let mut kept: BTreeMap<(i64, usize), f64> = BTreeMap::new();
+        let (mut fresh_count, mut dropped_count) = (0usize, 0usize);
+        let mut day = 20_000 + seed.pick(2_000) as i64;
+        assert!(recent(&ring, families, day, 0).is_empty());
+        for _ in 0..120 {
+            // Mostly the same day or the next; now and then weeks later.
+            day += match seed.pick(10) {
+                0..=3 => 0,
+                4..=7 => 1,
+                8 => seed.pick(12) as i64,
+                _ => seed.pick(70) as i64,
+            };
+            let column = seed.pick(families);
+            let x = seed.range(0.0, 1.0);
+            let stepped = (x * 254.0).round() / 254.0;
+            let noted = note(&mut ring, families, day, column, x).expect("a good reading is kept");
+            // Every reading thirty days old or more leaves, once, as it was.
+            let old: Vec<((i64, usize), f64)> = kept
+                .iter()
+                .filter(|((d, _), _)| d + DAYS as i64 <= day)
+                .map(|(k, v)| (*k, *v))
+                .collect();
+            let mut gone: Vec<((i64, usize), f64)> = noted
+                .dropped
+                .iter()
+                .map(|d| ((d.day, d.column), d.x))
+                .collect();
+            gone.sort_by(|a, b| a.0.cmp(&b.0));
+            assert_eq!(gone, old);
+            for (k, _) in &old {
+                kept.remove(k);
+            }
+            dropped_count += old.len();
+            assert_eq!(noted.fresh, !kept.contains_key(&(day, column)));
+            fresh_count += usize::from(noted.fresh);
+            // The day keeps its highest reading.
+            let slot = kept.entry((day, column)).or_insert(0.0);
+            *slot = slot.max(stepped);
+            assert!((stepped - x).abs() <= 0.5 / 254.0 + 1e-12);
+            // What reads back is the model, today, later and earlier.
+            for (at, col) in [
+                (day, column),
+                (day, seed.pick(families)),
+                (day + seed.pick(40) as i64, column),
+                (day - seed.pick(40) as i64, column),
+            ] {
+                let mut got = recent(&ring, families, at, col);
+                got.sort_by(f64::total_cmp);
+                let mut want: Vec<f64> = kept
+                    .iter()
+                    .filter(|((d, c), _)| *c == col && *d <= at && d + DAYS as i64 > at)
+                    .map(|(_, v)| *v)
+                    .collect();
+                want.sort_by(f64::total_cmp);
+                assert_eq!(got, want);
+            }
+            // Refused, and nothing changed: a clock set back, a score that is
+            // not one, a family or a row that is not there.
+            let before = ring.clone();
+            assert_eq!(
+                note(
+                    &mut ring,
+                    families,
+                    day - 1 - seed.pick(50) as i64,
+                    column,
+                    x
+                ),
+                None
+            );
+            for bad in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+                assert_eq!(note(&mut ring, families, day, column, bad), None);
+            }
+            assert_eq!(note(&mut ring, families, day, families, x), None);
+            assert_eq!(note(&mut ring, families + 1, day, column, x), None);
+            assert_eq!(ring, before);
+        }
+        // Nothing was lost and nothing was counted twice.
+        assert_eq!(fresh_count, dropped_count + kept.len());
+        let mut blank = vec![0u8; ring_len];
+        assert_eq!(note(&mut blank, families, 0, 0, 0.5), None);
+        assert_eq!(note(&mut blank, families, -3, 0, 0.5), None);
+        assert_eq!(note(&mut blank, families, i64::MAX, 0, 0.5), None);
+
+        // Table one: the five years, then readings, against two passes by hand.
+        let seed_sigma = seed.range(0.0, 0.5);
+        let seed_days = lay.seed_days;
+        let history = seed_sigma * seed_sigma * f64::from(seed_days);
+        assert_eq!(
+            sigma(Cell::default(), seed_sigma, seed_days, &[]),
+            seed_sigma
+        );
+        let xs: Vec<f64> = (0..1 + seed.pick(80))
+            .map(|_| seed.range(0.0, 1.0))
+            .collect();
+        let mut cell = Cell::default();
+        for (i, x) in xs.iter().enumerate() {
+            let was = sigma(cell, seed_sigma, seed_days, &[]);
+            let next = fold(cell, *x, seed_sigma, seed_days);
+            assert_eq!((next.seed_days, next.readings as usize), (seed_days, i + 1));
+            // The five years hold it steady: one day moves the spread's
+            // square by less than one part in the days of history.
+            let now = sigma(next, seed_sigma, seed_days, &[]);
+            assert!(
+                (now * now - was * was).abs() <= 1.0 / f64::from(seed_days) + 1e-6,
+                "{was} {now}"
+            );
+            // The bytes carry the whole cell.
+            assert_eq!(Cell::read(&next.bytes()), next);
+            // A reading that is not a score changes nothing.
+            for bad in [-0.01, 1.01, f64::NAN, f64::NEG_INFINITY] {
+                assert_eq!(fold(next, bad, seed_sigma, seed_days), next);
+            }
+            cell = next;
+        }
+        let n = xs.len() as f64;
+        let mean = xs.iter().sum::<f64>() / n;
+        let scatter = history + xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>();
+        assert!(
+            (f64::from(cell.mean) - mean).abs() < 1e-4,
+            "{} {mean}",
+            cell.mean
+        );
+        assert!(
+            (f64::from(cell.scatter) - scatter).abs() < 1e-3 * (1.0 + scatter),
+            "{} {scatter}",
+            cell.scatter
+        );
+        let by_hand = (scatter / (f64::from(seed_days) + n)).sqrt().min(0.5);
+        let got = sigma(cell, seed_sigma, seed_days, &[]);
+        assert!((got - by_hand).abs() < 1e-3, "{got} {by_hand}");
+        // Readings still in the thirty days count as if already folded in.
+        let split = seed.pick(xs.len() + 1);
+        let part = xs[..split]
+            .iter()
+            .fold(Cell::default(), |c, x| fold(c, *x, seed_sigma, seed_days));
+        assert_eq!(sigma(part, seed_sigma, seed_days, &xs[split..]), got);
+        // A spread that is not a number counts as none.
+        assert_eq!(sigma(Cell::default(), f64::NAN, seed_days, &[]), 0.0);
+    }
+    // Bytes that cannot be a cell read as an empty one.
+    let mut bad = Cell {
+        seed_days: 455,
+        readings: 3,
+        mean: 0.4,
+        scatter: 1.5,
+    }
+    .bytes();
+    assert_eq!(Cell::read(&bad).readings, 3);
+    bad[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(Cell::read(&bad), Cell::default());
+    bad[8..12].copy_from_slice(&1.5f32.to_le_bytes());
+    assert_eq!(Cell::read(&bad), Cell::default());
+    bad[8..12].copy_from_slice(&0.4f32.to_le_bytes());
+    bad[12..].copy_from_slice(&(-1.0f32).to_le_bytes());
+    assert_eq!(Cell::read(&bad), Cell::default());
+    assert_eq!(Cell::read(&bad[..15]), Cell::default());
+    // Readings that swing the most a score can: the spread tops out at 0.5.
+    let mut swing = Cell::default();
+    for i in 0..20_000 {
+        swing = fold(swing, f64::from(i % 2), 0.5, 455);
+    }
+    let top = sigma(swing, 0.5, 455, &[]);
+    assert!(top <= 0.5 && top > 0.49, "{top}");
+}
+
+/// The shipped five-year table gives a records file of a real, fixed size.
+#[test]
+fn the_shipped_table_gives_a_records_file() {
+    use flows_core::records::{head, layout, DAYS, MAX_FILE};
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apple/FLOWS/Resources/history_spread.bin"
+    );
+    let table = std::fs::read(path).expect("the shipped spread table");
+    let lay = layout(&head(&table).expect("a lead")).expect("a layout");
+    assert_eq!((lay.seasons, lay.families, lay.seed_days), (4, 8, 5 * 91));
+    assert!(lay.zips > 30_000);
+    assert_eq!(lay.ring_len(), 4 + DAYS * 8);
+    assert!(
+        lay.file_len() > 1 << 20 && lay.file_len() <= MAX_FILE,
+        "{}",
+        lay.file_len()
+    );
+}
+
+/// A ZIP's old summary line names one hazard family; the map's card shows
+/// the line only on that hazard's card (owner, 2026-11-17). The family is
+/// read from the line whatever its case or lead space, and a line already
+/// in plain words names none.
+#[test]
+fn seeded_summary_lines_name_their_family() {
+    use flows_core::risk_summary::{family, historical, plain, seasonal};
+    let names = [
+        "air",
+        "cold",
+        "convective",
+        "fire",
+        "flood",
+        "heat",
+        "qpf_flood",
+        "wind",
+        "winter",
+        "a family of two words",
+    ];
+    let mut seed = Seed(0x51C4_2026_1118_0023);
+    for _ in 0..2_000 {
+        let name = names[seed.pick(names.len())];
+        let (lead, tail) = if seed.flip() {
+            ("Seasonal baseline:", " risk (climatology)")
+        } else {
+            ("Historical baseline:", " risk (20-yr storm climatology)")
+        };
+        let gap = " ".repeat(seed.pick(3));
+        let pad = " ".repeat(seed.pick(3));
+        let mut line = format!("{pad}{lead}{gap}elevated {name}{tail}");
+        if seed.flip() {
+            line = line.to_uppercase();
+        }
+        assert_eq!(family(&line).as_deref(), Some(name), "{line}");
+        // The plain line it becomes names no family: it shows as it is.
+        assert_eq!(family(&plain(&line)), None);
+        assert_eq!(family(&seasonal(name)), None);
+        assert_eq!(family(&historical(name)), None);
+        // An old line that does not say what is elevated names none.
+        assert_eq!(family(&format!("{lead} elevated {tail}")), None);
+        assert_eq!(family(&format!("{lead} {name}{tail}")), None);
+        assert_eq!(family(&format!("{lead} elevated {name}")), None);
+        // The lead must come first.
+        assert_eq!(family(&format!("Note. {line}")), None);
+    }
+    assert_eq!(family(""), None);
+    assert_eq!(family("Storms are common here in some seasons."), None);
 }

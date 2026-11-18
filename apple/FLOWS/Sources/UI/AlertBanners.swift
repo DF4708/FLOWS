@@ -502,6 +502,28 @@ struct TowingCard: View {
     }
 }
 
+/// A small bridge: a flat deck on an arch, with the road running off both
+/// ends. Drawn, because the system symbols have no bridge.
+struct BridgeGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let deck = rect.minY + rect.height * 0.38
+        p.move(to: CGPoint(x: rect.minX, y: deck))
+        p.addLine(to: CGPoint(x: rect.maxX, y: deck))
+        let foot = rect.maxY - rect.height * 0.1
+        let inset = rect.width * 0.14
+        p.move(to: CGPoint(x: rect.minX + inset, y: foot))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX - inset, y: foot),
+            control: CGPoint(x: rect.midX, y: deck - rect.height * 0.28))
+        p.move(to: CGPoint(x: rect.minX + inset, y: deck))
+        p.addLine(to: CGPoint(x: rect.minX + inset, y: foot))
+        p.move(to: CGPoint(x: rect.maxX - inset, y: deck))
+        p.addLine(to: CGPoint(x: rect.maxX - inset, y: foot))
+        return p
+    }
+}
+
 /// A slider with an upright red line where the value passes a rating: the
 /// most this scale may read, given the other scale. The line moves as the
 /// other scale moves.
@@ -935,8 +957,63 @@ struct UTurnArrow: Shape {
 struct LaneArrowGlyph: View {
     let arrow: LaneBox.Arrow
     let size: CGFloat
+    /// The "start moving over" phase: the lit arrow's green rises and falls
+    /// in a slow wave (owner, 2026-11-17). When the phase ends the wave runs
+    /// on until it equals the solid green, then holds there.
+    var moving = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The wave is running: set when the phase starts, cleared only once the
+    /// wave has run on to the solid green.
+    @State private var waving = false
+    @State private var settleAt: Double?
 
     var body: some View {
+        Group {
+            if arrow.lit, !reduceMotion, moving || waving {
+                TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
+                    let now = context.date.timeIntervalSinceReferenceDate
+                    glyph(
+                        lit: Self.green(
+                            level: LanePulse.drawnLevel(
+                                at: now, moving: moving || settleAt == nil, settleAt: settleAt)))
+                }
+            } else {
+                glyph(lit: Theme.riskGreen)
+            }
+        }
+        .onAppear { if moving { waving = true } }
+        .onChange(of: moving) { _, isMoving in
+            guard !isMoving else {
+                waving = true
+                settleAt = nil
+                return
+            }
+            let now = Date().timeIntervalSinceReferenceDate
+            let end = LanePulse.settleTime(after: now)
+            settleAt = end
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(max(end - now, 0) + 0.05))
+                if settleAt == end {
+                    settleAt = nil
+                    waving = false
+                }
+            }
+        }
+    }
+
+    /// The wave's green: the solid green at 0, toward white above it and
+    /// toward black below it.
+    private static func green(level: Double) -> Color {
+        let t = min(max(level, -1), 1)
+        let (r, g, b) = (0x2e / 255.0, 0xcc / 255.0, 0x71 / 255.0)
+        let toward = t >= 0 ? 1.0 : 0.0
+        let share = abs(t) * (t >= 0 ? 0.55 : 0.5)
+        return Color(
+            red: r + (toward - r) * share, green: g + (toward - g) * share, blue: b + (toward - b) * share)
+    }
+
+    private func glyph(lit: Color) -> some View {
         Group {
             if arrow.turn == .reverse {
                 UTurnArrow(left: arrow.uTurnLeft)
@@ -951,6 +1028,6 @@ struct LaneArrowGlyph: View {
                     .font(.system(size: size, weight: .bold))
             }
         }
-        .foregroundStyle(arrow.lit ? Theme.riskGreen : Color.white.opacity(0.32))
+        .foregroundStyle(arrow.lit ? lit : Color.white.opacity(0.32))
     }
 }

@@ -568,9 +568,10 @@ final class PlanningBurstTests: XCTestCase {
     }
 
     /// The risk card shows the percent and how much it moves ("47% | σ2%",
-    /// owner, 2026-11-17). The spread starts from the records and takes one
-    /// reading an hour from this device; erase forgets the readings.
-    func testRiskSpreadIsLearnedOneReadingAnHourAndErased() throws {
+    /// owner, 2026-11-17). The spread starts from the last five years; the
+    /// records file keeps the last thirty days a ZIP was read and folds
+    /// older days into the history, at a size that never changes.
+    func testRiskSpreadComesFromTheRecordsFileOfTwoTables() throws {
         XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: 0.02), "47% | σ2%")
         XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: nil), "47%")
         // A spread under one point is small, not zero.
@@ -594,45 +595,82 @@ final class PlanningBurstTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(RiskSpread.seasonal(weekly: swing, week: 10)), 0.1, accuracy: 0.005)
         XCTAssertNil(RiskSpread.seasonal(weekly: [], week: 10))
 
+        // A small five-year table: two ZIPs, two families, a spread of 0.05
+        // (25 over 500) everywhere.
+        func word(_ n: Int) -> [UInt8] { (0..<4).map { UInt8((n >> ($0 * 8)) & 0xFF) } }
+        func table(zips: [String]) -> Data {
+            var bytes = Array("FLHS".utf8)
+            for n in [1, zips.count, 4, 2, 5] { bytes += word(n) }
+            for name in ["wind", "fire"] { bytes += [UInt8(name.utf8.count)] + Array(name.utf8) }
+            for zip in zips { bytes += Array(zip.utf8) }
+            bytes += [UInt8](repeating: 25, count: zips.count * 4 * 2)
+            return Data(bytes)
+        }
+        let seed = table(zips: ["53703", "80903"])
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("flows-risk-spread-\(UUID().uuidString)")
+            .appendingPathComponent("flows-records-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let memory = RiskSpreadMemory(directory: dir)
-        let bucket = RiskSpread.bucket(week: 46, hour: 15)
-        XCTAssertEqual(bucket, 3 * 4 + 2)
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        // Same hour twice: one reading. Then one more an hour for a day.
-        memory.record(zip: "53703", family: "Rain", bucket: bucket, score: 0.2, now: start)
-        memory.record(zip: "53703", family: "Rain", bucket: bucket, score: 0.9, now: start.addingTimeInterval(60))
-        XCTAssertEqual(memory.sums(zip: "53703", family: "Rain", bucket: bucket), [1, 0.2, 0.2 * 0.2])
-        for h in 1..<24 {
-            memory.record(
-                zip: "53703", family: "Rain", bucket: bucket, score: h % 2 == 0 ? 0.2 : 0.6,
-                now: start.addingTimeInterval(Double(h) * 3_600))
+        let file = dir.appendingPathComponent("flows_records.bin")
+        func size() throws -> Int {
+            try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int)
         }
-        let sums = memory.sums(zip: "53703", family: "Rain", bucket: bucket)
-        XCTAssertEqual(sums[0], 24)
-        // Readings that swing 0.2 either side pull a flat record's spread up,
-        // in proportion: the records count as twelve readings.
-        let blended = RiskSpread.blended(sigma0: 0, stat: sums)
-        XCTAssertEqual(blended, (24.0 * 0.04 / 36).squareRoot(), accuracy: 1e-9)
-        XCTAssertEqual(RiskSpread.blended(sigma0: 0.07, stat: [0, 0, 0]), 0.07)
-        // Refused: a score out of range, a place with no ZIP.
-        memory.record(zip: "53703", family: "Wind", bucket: bucket, score: 1.4, now: start)
-        memory.record(zip: "", family: "Wind", bucket: bucket, score: 0.4, now: start)
-        XCTAssertEqual(memory.bucketCount, 1)
-
-        // Kept across launches, sealed; gone on erase.
-        let saved = expectation(description: "saved")
-        SecureBehaviorStore.persistQueue.async { saved.fulfill() }
-        wait(for: [saved], timeout: 5)
-        XCTAssertEqual(RiskSpreadMemory(directory: dir).bucketCount, 1)
-        let raw = try Data(contentsOf: dir.appendingPathComponent("flows_risk_spread.json"))
-        XCTAssertNil(String(data: raw, encoding: .utf8).flatMap { $0.range(of: "53703") })
-        memory.erase()
-        XCTAssertEqual(memory.bucketCount, 0)
-        XCTAssertEqual(RiskSpreadMemory(directory: dir).bucketCount, 0)
+        let records = RiskRecords(directory: dir, seed: seed)
+        let made = try size()
+        // The lead (40), the names (10), two ZIPs, their cells and thirty days.
+        XCTAssertEqual(made, 40 + 10 + 2 * 5 + 2 * 4 * 2 * 16 + 2 * (4 + 30 * 2))
+        XCTAssertEqual(records.readings, 0)
+        // Mid-January 2027: every day below is in the year's first season.
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func day(_ n: Int) -> Date { start.addingTimeInterval(Double(n) * 86_400) }
+        // Nothing read yet: the five years as they are.
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: start)), 0.05, accuracy: 1e-9)
+        // The same day twice is one reading, and the day keeps the higher.
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.1, now: start))
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.2, now: start.addingTimeInterval(60)))
+        XCTAssertEqual(records.readings, 1)
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.6, now: day(1)))
+        XCTAssertEqual(records.readings, 2)
+        // By hand: 455 days of history at 0.05, then 0.2 and 0.6.
+        let two = ((0.05 * 0.05 * 455 + 0.4 * 0.4 / 2) / 457).squareRoot()
+        XCTAssertEqual(
+            try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: day(1))), two, accuracy: 1e-3)
+        // The other family and the other ZIP are untouched.
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "53703", family: "fire", now: day(1))), 0.05, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "80903", family: "wind", now: day(1))), 0.05, accuracy: 1e-9)
+        // Refused: a score out of range, a place or family not kept, a clock
+        // set back.
+        XCTAssertFalse(records.note(zip: "53703", family: "wind", score: 1.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "99999", family: "wind", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "", family: "wind", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "53703", family: "Rain", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "53703", family: "wind", score: 0.4, now: day(0)))
+        XCTAssertNil(records.sigma(zip: "99999", family: "wind", now: day(1)))
+        XCTAssertNil(records.sigma(zip: "53703", family: "Rain", now: day(1)))
+        XCTAssertEqual(records.readings, 2)
+        // Forty more days: the first days age out of the thirty and into the
+        // history, the spread stays the same answer, and the file's size
+        // does not change.
+        for n in 2..<42 {
+            XCTAssertTrue(records.note(zip: "53703", family: "wind", score: n % 2 == 0 ? 0.2 : 0.6, now: day(n)))
+        }
+        XCTAssertEqual(records.readings, 42)
+        let swung = try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: day(41)))
+        XCTAssertEqual(swung, ((0.05 * 0.05 * 455 + 42 * 0.2 * 0.2) / 497).squareRoot(), accuracy: 2e-3)
+        XCTAssertEqual(try size(), made)
+        // Kept across launches.
+        let again = RiskRecords(directory: dir, seed: seed)
+        XCTAssertEqual(again.readings, 42)
+        XCTAssertEqual(try XCTUnwrap(again.sigma(zip: "53703", family: "wind", now: day(41))), swung, accuracy: 1e-12)
+        // Another ZIP list (a new table in an app update) starts the file over.
+        let wider = RiskRecords(directory: dir, seed: table(zips: ["53703", "80903", "94103"]))
+        XCTAssertEqual(wider.readings, 0)
+        XCTAssertGreaterThan(try size(), made)
+        // No table at all: nothing is kept and nothing is answered.
+        let none = RiskRecords(directory: dir.appendingPathComponent("none"), seed: Data())
+        XCTAssertFalse(none.note(zip: "53703", family: "wind", score: 0.4, now: start))
+        XCTAssertNil(none.sigma(zip: "53703", family: "wind", now: start))
+        XCTAssertEqual(none.readings, 0)
     }
 
     /// With no end given, an alert runs as long as its kind usually does,

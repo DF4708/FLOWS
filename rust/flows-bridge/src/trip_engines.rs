@@ -50,6 +50,14 @@ mod ffi {
             attempt: i64,
             seed: i64,
         ) -> Vec<f64>;
+        fn flows_rv_wind_via(
+            from_lat: f64,
+            from_lon: f64,
+            to_lat: f64,
+            to_lon: f64,
+            windy: &[f64],
+            attempt: i64,
+        ) -> Vec<f64>;
         fn flows_rv_draw_order(count: i64, selected: i64) -> Vec<f64>;
         fn flows_rv_point_at_mile(route: &[f64], n: i64, mile: f64) -> Vec<f64>;
 
@@ -121,10 +129,8 @@ mod ffi {
         ) -> f64;
 
         fn flows_risk_seasonal_sigma(weekly: &[f64], week: i64) -> f64;
-        fn flows_risk_spread_bucket(week: i64, hour: i64) -> i64;
+        fn flows_risk_year_sigma(table: &[u8], zip: &str, family: &str, week: i64) -> f64;
         fn flows_risk_stand_in_family(kind_name: &str) -> String;
-        fn flows_risk_spread_learn(stat: &[f64], x: f64) -> Vec<f64>;
-        fn flows_risk_blended_sigma(sigma0: f64, stat: &[f64]) -> f64;
 
         fn flows_lane_kind_side(instruction: &str, speed_mps: f64) -> i64;
         fn flows_lane_side_from_lanes(recommended: &[i64], total: i64) -> i64;
@@ -259,6 +265,21 @@ pub fn flows_rv_next(
 ) -> i64 {
     contain(100, || {
         route_variety::next(legal_count, extra_used, flavours_left, dry_streak)
+    })
+}
+
+/// A point beside the windy stretch to push a road through; NaNs when the
+/// rule gives none.
+pub fn flows_rv_wind_via(
+    from_lat: f64,
+    from_lon: f64,
+    to_lat: f64,
+    to_lon: f64,
+    windy: &[f64],
+    attempt: i64,
+) -> Vec<f64> {
+    contain(vec![f64::NAN, f64::NAN], || {
+        route_variety::wind_via(from_lat, from_lon, to_lat, to_lon, windy, attempt)
     })
 }
 
@@ -725,8 +746,11 @@ pub fn flows_risk_seasonal_sigma(weekly: &[f64], week: i64) -> f64 {
     contain(0.0, || risk_spread::seasonal_sigma(weekly, week))
 }
 
-pub fn flows_risk_spread_bucket(week: i64, hour: i64) -> i64 {
-    contain(0, || risk_spread::bucket(week, hour))
+/// `risk_spread::year_sigma`; -1 when the table has no answer.
+pub fn flows_risk_year_sigma(table: &[u8], zip: &str, family: &str, week: i64) -> f64 {
+    contain(-1.0, || {
+        risk_spread::year_sigma(table, zip, family, week).unwrap_or(-1.0)
+    })
 }
 
 /// `risk_spread::stand_in_family`; "-" for none.
@@ -739,16 +763,6 @@ pub fn flows_risk_stand_in_family(kind_name: &str) -> String {
             family.to_string()
         }
     })
-}
-
-/// `risk_spread::learn`. A panic answers the sums as they were.
-pub fn flows_risk_spread_learn(stat: &[f64], x: f64) -> Vec<f64> {
-    contain(stat.to_vec(), || risk_spread::learn(stat, x))
-}
-
-/// `risk_spread::blended_sigma`. A panic answers the records' own spread.
-pub fn flows_risk_blended_sigma(sigma0: f64, stat: &[f64]) -> f64 {
-    contain(sigma0, || risk_spread::blended_sigma(sigma0, stat))
 }
 
 /// `lane_timing::kind_and_side` as `kind * 4 + side`. A panic answers no

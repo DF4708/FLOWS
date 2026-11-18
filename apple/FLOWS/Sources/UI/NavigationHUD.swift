@@ -748,10 +748,11 @@ struct NavigationHUD: View {
                 verticalSpeedBar
             }
         }
-        // The same edge all round: the X sits in the empty corner above the
-        // "F", so it adds no height (owner, 2026-11-14).
+        // The X sits in the empty corner above the "F", level with the top
+        // of the dial, so no row is spent on it (owner, 2026-11-14 and
+        // 2026-11-17: the dial stood a row below the X).
         .goldenPadding(.horizontal, 8)
-        .goldenPadding(.top, 8)
+        .goldenPadding(.top, 1)
         .goldenPadding(.bottom, 10)
         .frame(width: instrumentWidth)
         .onGeometryChange(for: CGFloat.self) {
@@ -1822,9 +1823,9 @@ struct NavigationHUD: View {
     @State private var shareErrorText: String?
 
     private var shareBannerBody: some View {
-        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
             Label(
-                "Long trip — share your route with someone?",
+                "Long trip. Share your route?",
                 systemImage: "paperplane.fill"
             )
             .scaledFont(size: 15, weight: .bold)
@@ -1833,27 +1834,32 @@ struct NavigationHUD: View {
                     .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(.red)
             }
-            Text("Send a text with where you're going, when you'll get there, and a map.")
-                .scaledFont(size: 15)
             if showShareChooser {
                 shareChooserRows
             } else {
+                // The words and the buttons share one row, so the box is no
+                // taller than it has to be (owner, 2026-11-17).
                 HStack(spacing: GoldenLive.gap(8)) {
-                    Spacer()
+                    Text("Sends your route, arrival time and a map.")
+                        .scaledFont(size: 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Not now") {
                         model.tripSharePrompt = false
                         shareErrorText = nil
                     }
                     .scaledFont(size: 15, weight: .bold)
                     .buttonStyle(.plain)
-                    .goldenPadding(.horizontal, 16)
+                    .fixedSize()
+                    .goldenPadding(.horizontal, 12)
                     .goldenFrame(minHeight: Theme.tapMinimum)  // HIG driving target
                     .background(Color.white.opacity(0.25))
                     .clipShape(Capsule())
                     Button("Share") { startShare() }
                         .scaledFont(size: 15, weight: .heavy)
                         .buttonStyle(.plain)
-                        .goldenPadding(.horizontal, 18)
+                        .fixedSize()
+                        .goldenPadding(.horizontal, 14)
                         .goldenFrame(minHeight: Theme.tapMinimum)
                         .background(Color.white)
                         .foregroundStyle(Theme.onLight)
@@ -1861,7 +1867,8 @@ struct NavigationHUD: View {
                 }
             }
         }
-        .goldenPadding(12)
+        .goldenPadding(.horizontal, 12)
+        .goldenPadding(.vertical, 8)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
         .background(Theme.cta.opacity(0.95))
         .foregroundStyle(Theme.onCTA)
@@ -2073,7 +2080,7 @@ struct NavigationHUD: View {
         } label: {
             HStack(spacing: GoldenLive.gap(6)) {
                 Image(systemName: event.need.symbol)
-                Text("\(event.need.label) in \(Int(max(event.mile - currentMile, 0).rounded())) mi")
+                Text("\(event.need.chipLabel) in \(Int(max(event.mile - currentMile, 0).rounded())) mi")
             }
             .scaledFont(size: 15, weight: .semibold)
             .goldenPadding(.horizontal, 12)
@@ -2216,7 +2223,11 @@ struct NavigationHUD: View {
         distance: String, instruction: String,
         rerouting: Bool, live: Bool, lost: Bool = false
     ) -> some View {
-        HStack(spacing: GoldenLive.gap(14)) {
+        // A phone held upright: the compass and the exit sign ride the
+        // distance's own line, so the words run the whole way to the edge
+        // and the window is a line shorter (owner, 2026-11-17).
+        let stretched = isCompact
+        return HStack(spacing: GoldenLive.gap(stretched ? 10 : 14)) {
             // The lane box IS the arrow beside the directions (owner,
             // 2026-10-01): one arrow per lane, each the movement its lane
             // serves, the lanes to be in green — one green arrow when the
@@ -2238,15 +2249,22 @@ struct NavigationHUD: View {
                 laneBox(instruction: instruction, live: live)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(distance)
-                    .font(
-                        live
-                            ? .system(size: 30, weight: .heavy, design: .rounded)
-                            : .system(size: 15, weight: .semibold)
-                    )
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .opacity(live ? 1 : 0.75)
+                HStack(spacing: GoldenLive.gap(8)) {
+                    Text(distance)
+                        .font(
+                            live
+                                ? .system(size: 30, weight: .heavy, design: .rounded)
+                                : .system(size: 15, weight: .semibold)
+                        )
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(stretched ? 1 : nil)
+                        .opacity(live ? 1 : 0.75)
+                    if stretched {
+                        Spacer(minLength: 4)
+                        bannerTrailing(instruction: instruction, rerouting: rerouting, inline: true)
+                    }
+                }
                 Text(instruction)
                     .scaledFont(size: live ? 16 : 19, weight: live ? .semibold : .bold)
                     .opacity(live ? 0.9 : 1)
@@ -2270,18 +2288,9 @@ struct NavigationHUD: View {
             // Take the room between the icon and the compass instead of
             // leaving it empty.
             .frame(maxWidth: .infinity, alignment: .leading)
-            if rerouting {
-                ProgressView()
+            if !stretched {
+                bannerTrailing(instruction: instruction, rerouting: rerouting, inline: false)
             }
-            if model.shelterSession != nil {
-                shelterCountdown
-            }
-            // On the highway, the exit to take in big numbers, left of the
-            // compass (owner, 2026-10-01) — as the green sign shows it.
-            if let exit = ManeuverSymbol.exitNumber(in: instruction) {
-                exitSign(exit)
-            }
-            bannerCompass
         }
         .goldenPadding(14)
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
@@ -2289,6 +2298,25 @@ struct NavigationHUD: View {
         .foregroundStyle(.white)
         .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .shadow(color: Theme.cardShadow, radius: 14, y: 5)
+    }
+
+    /// What stands at the directions' right: the rerouting spinner, the wait
+    /// countdown, the exit sign and the compass. `inline` is the phone's
+    /// form, small enough for the distance's own line.
+    @ViewBuilder
+    private func bannerTrailing(instruction: String, rerouting: Bool, inline: Bool) -> some View {
+        if rerouting {
+            ProgressView()
+        }
+        if model.shelterSession != nil {
+            shelterCountdown
+        }
+        // On the highway, the exit to take in big numbers, left of the
+        // compass (owner, 2026-10-01) — as the green sign shows it.
+        if let exit = ManeuverSymbol.exitNumber(in: instruction) {
+            exitSign(exit, inline: inline)
+        }
+        bannerCompass(inline: inline)
     }
 
     /// The lane box: one arrow per lane (LaneBox), lit green where to be.
@@ -2313,7 +2341,7 @@ struct NavigationHUD: View {
                     .foregroundStyle(Theme.riskGreen)
             } else {
                 ForEach(Array(arrows.enumerated()), id: \.offset) { _, arrow in
-                    LaneArrowGlyph(arrow: arrow, size: size)
+                    LaneArrowGlyph(arrow: arrow, size: size, moving: model.laneMoving)
                 }
             }
         }
@@ -2339,18 +2367,20 @@ struct NavigationHUD: View {
     }
 
     /// The exit's number as the green highway sign gives it.
-    private func exitSign(_ number: String) -> some View {
-        VStack(spacing: 0) {
+    private func exitSign(_ number: String, inline: Bool = false) -> some View {
+        // On the distance's line the sign lies flat: "EXIT 12".
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
             Text("EXIT")
                 .goldenFont(size: 9, weight: .heavy)
             Text(number)
-                .goldenFont(size: 26, weight: .heavy, design: .rounded)
+                .goldenFont(size: inline ? 20 : 26, weight: .heavy, design: .rounded)
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
         }
         .goldenPadding(.horizontal, 8)
-        .goldenPadding(.vertical, 4)
+        .goldenPadding(.vertical, inline ? 2 : 4)
         .foregroundStyle(.white)
         .background(
             Color(red: 0, green: 0.42, blue: 0.25),
@@ -2367,27 +2397,30 @@ struct NavigationHUD: View {
     /// A compass rose on the banner's right: the needle points north while
     /// the map turns with the road, so a glance answers "which way am I
     /// actually headed?" without hunting for a floating control.
-    private var bannerCompass: some View {
+    private func bannerCompass(inline: Bool = false) -> some View {
         let heading = CompassReading.normalized(compassTurn)
         // The needle turns with the same reading the words give.
         let needle = compassKnown ? compassTurn : (roadAheadBearing ?? 0)
-        return VStack(spacing: 2) {
+        // On the distance's line the reading stands beside a smaller dial.
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 2))
+        let face = golden.iconCircle * (inline ? 0.66 : 0.82)
+        return layout {
             ZStack {
                 // A lighter face with a rim: on the near-black banner an
                 // unrimmed circle simply disappeared.
                 Circle().fill(Color.white.opacity(0.16))
                 Circle().stroke(Color.white.opacity(0.45), lineWidth: 1)
                 Image(systemName: "location.north.fill")
-                    .scaledFont(size: 13, weight: .bold)
+                    .scaledFont(size: inline ? 11 : 13, weight: .bold)
                     .foregroundStyle(Theme.riskRed)
                     .rotationEffect(.degrees(-needle))
                 Text("N")
-                    .scaledFont(size: 8, weight: .heavy)
+                    .scaledFont(size: inline ? 7 : 8, weight: .heavy)
                     .foregroundStyle(.white)
-                    .offset(y: -13)
+                    .offset(y: inline ? -10.5 : -13)
                     .rotationEffect(.degrees(-needle))
             }
-            .frame(width: golden.iconCircle * 0.82, height: golden.iconCircle * 0.82)
+            .frame(width: face, height: face)
             // The reading in words and degrees — the part a driver can use
             // without interpreting a needle.
             // No course yet (parked, or a Mac with no movement): the way
@@ -2472,6 +2505,21 @@ struct NavigationHUD: View {
             VStack(spacing: GoldenLive.gap(8)) {
                 HStack(spacing: 0) {
                     tripStats
+                    Spacer(minLength: GoldenLive.gap(6))
+                    if MusicController.isAvailable {
+                        musicControls
+                        Spacer(minLength: GoldenLive.gap(6))
+                    }
+                    endButton
+                }
+                buttonGrid
+            }
+            // A small phone: the time over the miles, so the total still
+            // shares the music keys' row and the bar is three rows of
+            // buttons tall, no more (owner, 2026-11-17).
+            VStack(spacing: GoldenLive.gap(8)) {
+                HStack(spacing: 0) {
+                    tripStatsStacked
                     Spacer(minLength: GoldenLive.gap(6))
                     if MusicController.isAvailable {
                         musicControls
@@ -2590,6 +2638,26 @@ struct NavigationHUD: View {
                 .monospacedDigit()
             }
             .fixedSize()
+        }
+    }
+
+    /// The same reading in a button's height: the time over the miles, the
+    /// miles saying what they run to.
+    @ViewBuilder
+    private var tripStatsStacked: some View {
+        if let remaining = model.tripRemaining {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(etaText(remaining.seconds))
+                    .scaledFont(size: 16, weight: .bold)
+                Text(distanceText(remaining.meters) + (remaining.toStop ? " to stop" : " to go"))
+                    .scaledFont(size: 12, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+            .frame(maxHeight: barButtonHeight)
+            .accessibilityElement(children: .combine)
         }
     }
 

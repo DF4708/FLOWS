@@ -840,6 +840,13 @@ final class AppModel: ObservableObject {
         guard vehicleShape == .box, boxTruckLengthFeet > 0 else { return nil }
         return TowingLimits.boxTruckSize(lengthFeet: boxTruckLengthFeet)
     }
+    /// How tall the vehicle itself stands, where FLOWS has a figure: a box
+    /// truck's size, else the maker's height for a table vehicle. The static
+    /// red line on the Vehicle limits height slider.
+    var vehicleStandsFeet: Double? {
+        if let box = boxTruckSize { return box.clearanceFeet }
+        return vehicle.profile.flatMap { VehicleSpecs.spec(make: $0.make, model: $0.model) }?.heightFeet
+    }
     /// The height the low-bridge check uses: the vehicle, or a taller trailer
     /// while towing.
     var rigHeightFeet: Double {
@@ -1951,7 +1958,8 @@ final class AppModel: ObservableObject {
         func candidate(_ r: PlannedRoute) -> TruckerDesignation.Candidate {
             TruckerDesignation.Candidate(
                 id: r.id,
-                clearsBridges: semi.passesClearances(r.clearancesMeters),
+                clearsBridges: semi.passesClearances(r.clearancesMeters)
+                    && semi.bridgeVerdicts(r.bridgeRows).height != 2,
                 hasHighways: r.hasHighways,
                 avoidsHighways: r.planKind == .avoidHighways,
                 gradeOK: semi.passesGrade(r.maxGradePercent),
@@ -2437,7 +2445,7 @@ final class AppModel: ObservableObject {
             if let cached = scannerCorridorCache, cached.routeID == route.id {
                 corridor = cached.points
             } else {
-                corridor = RouteService.samplePoints(of: route.route.polyline, everyMeters: 15_000)
+                corridor = RouteService.samplePoints(of: route.fullPolyline, everyMeters: 15_000)
                 scannerCorridorCache = (route.id, corridor)
             }
         } else {
@@ -2731,9 +2739,10 @@ final class AppModel: ObservableObject {
     func requestTripNeed(_ event: TripNeeds.Event) async {
         collapsedPanels.remove("stops")  // a fresh search reopens the list
         switch event.need {
-        case .food(let category):
-            poi.activeKind = .food
-            await poi.chooseFood(category, aheadOf: effectivePosition)
+        case .food:
+            // The food picker, not the kind the schedule drew: the driver
+            // never picked that one (owner, 2026-11-17).
+            await poi.request(.food, aheadOf: effectivePosition)
         case .fuel(let type):
             poi.activeKind = .gas
             await poi.chooseFuel(type, aheadOf: effectivePosition)
@@ -2759,7 +2768,13 @@ final class AppModel: ObservableObject {
     /// driver can switch off (owner, 2026-10-01: "No flood risk" is gone;
     /// a route through an actually flooded road is not a route).
     var passableChoices: [PlannedRoute] {
-        routeChoices.filter { !$0.throughClosedRoad }
+        // The local-roads-through-the-wind road is an answer to No high
+        // winds only: with the filter off it is just a slow road.
+        let windOn = routeFilters.contains(.noHighWinds)
+        return routeChoices.filter {
+            !$0.throughClosedRoad && (windOn || !$0.windLocal)
+                && !($0.aroundWind && $0.weatherScored && $0.windIsHard)
+        }
     }
 
     /// Every route found runs through a closed or flooded road: the screen
@@ -2809,6 +2824,7 @@ final class AppModel: ObservableObject {
             {
                 Task { await fillToLegalRoutes(ep) }
             }
+            if filter == .noHighWinds { Task { await searchPastWind() } }
         }
         ensureHighlightValid()
     }
@@ -3031,6 +3047,70 @@ final class AppModel: ObservableObject {
         // Through the tracked task, cancelling the previous loop: an
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
+        restartRiskHydration()
+    }
+
+    /// How far the wind search has gone for the plan on screen: 1 after the
+    /// roads around the wind were asked for, 2 after the local-roads road.
+    private var windSearch: (key: String, stage: Int)?
+
+    /// Whether the wind search has run out for this plan with every road
+    /// still windy: the card then says so plainly.
+    var windCoversEveryRoad: Bool {
+        guard routeFilters.contains(.noHighWinds), routeSearchesInFlight == 0,
+            let ep = lastPlanEndpoints, let done = windSearch,
+            done.key == Self.routerAskKey(ep.from, ep.to, tollFree: false), done.stage >= 2
+        else { return false }
+        return !passableChoices.isEmpty && passableChoices.allSatisfy { $0.weatherScored && $0.windIsHard }
+    }
+
+    /// No high winds is on and every scored road is windy (owner,
+    /// 2026-11-17). First: ask for roads that go around the windy stretch.
+    /// Then, when those are windy too: one road that takes local roads only
+    /// through the windy part. Each step runs once per plan; the new roads
+    /// are scored like any other and the calm ones pass the filter.
+    private func searchPastWind() async {
+        guard !walkingMode, mode == .choosing, routeFilters.contains(.noHighWinds),
+            let ep = lastPlanEndpoints
+        else { return }
+        let roads = passableChoices
+        guard !roads.isEmpty, roads.allSatisfy({ $0.weatherScored && $0.windIsHard }),
+            let lead = roads.first(where: { !$0.windySamples.isEmpty && !$0.windLocal })
+        else { return }
+        let key = Self.routerAskKey(ep.from, ep.to, tollFree: false)
+        let stage = windSearch.flatMap { $0.key == key ? $0.stage : nil } ?? 0
+        guard stage < 2 else { return }
+        windSearch = (key, stage + 1)
+        routeSearchesInFlight += 1
+        defer { routeSearchesInFlight -= 1 }
+        let walking = walkingMode
+        var found: [PlannedRoute] = []
+        if stage == 0 {
+            found = await router.windDetours(
+                pool: routeChoices, windy: lead.windySamples,
+                from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+        }
+        if found.isEmpty, let stretch = lead.windyStretch {
+            // Nothing new went around the wind: straight to the local road.
+            windSearch = (key, 2)
+            if let local = await router.localThroughWind(
+                stretch: stretch, from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+            {
+                found = [local]
+            }
+        }
+        let fresh = RouteService.applyPersonalPace(
+            found, multiplier: DrivingProfileStore.shared.etaMultiplier
+        ).filter { candidate in
+            !routeChoices.contains {
+                abs($0.eta - candidate.eta) < 45
+                    && abs($0.distanceMeters - candidate.distanceMeters) < 400
+            }
+        }
+        guard !fresh.isEmpty, mode == .choosing, stillThePlan(ep, walking: walking),
+            routeFilters.contains(.noHighWinds)
+        else { return }
+        routeChoices.append(contentsOf: fresh)
         restartRiskHydration()
     }
 
@@ -4091,7 +4171,9 @@ final class AppModel: ObservableObject {
         vehicle.eraseRefuelLearning()
         BufferMemory.shared.erase()
         AlertLengthMemory.shared.erase()  // which alerts were seen, and how long they ran
-        RiskSpreadMemory.shared.erase()  // which ZIPs were read, and their scores
+        // The weather readings per ZIP stay (owner, 2026-11-17): the erase is
+        // for what FLOWS knows about the person, and those are weather
+        // numbers, not habits. They live in the records file (RiskRecords).
         RadioHabits.shared.erase()  // which radio types, kinds and playlists were played
         StopHabits.shared.erase()  // which stops were added from the lists, and their cost
         drivingInWindowSeconds = 0
@@ -4499,6 +4581,8 @@ final class AppModel: ObservableObject {
     /// each. Only ever the side of the next exit or turn; FLOWS does not send
     /// a driver to a fast lane.
     @Published private(set) var laneReminder: String?
+    /// True through the "start moving over" phase: the lit lane arrow pulses.
+    @Published private(set) var laneMoving = false
     private var laneTracker = LaneReminderTracker()
     private var laneExitsTask: Task<Void, Never>?
     private var laneExitsStepInFlight = -1
@@ -4506,6 +4590,7 @@ final class AppModel: ObservableObject {
 
     private func clearLaneReminder() {
         if laneReminder != nil { laneReminder = nil }
+        if laneMoving { laneMoving = false }
         laneTracker.reset()
         laneExitsTask?.cancel()
         laneExitsStepInFlight = -1
@@ -4523,6 +4608,8 @@ final class AppModel: ObservableObject {
             step: g.stepIndex, instruction: g.instruction, distance: g.distanceToManeuver,
             speedMps: fix.speed >= 0 ? fix.speed : .nan, lanes: upcomingLanes)
         if laneReminder != reminder?.text { laneReminder = reminder?.text }
+        let moving = reminder?.phase == .move
+        if laneMoving != moving { laneMoving = moving }
         // Said once per phase, and not on top of the turn itself: inside
         // 200 m the direction is being spoken.
         if let reminder, speakTurns, (reminder.step, reminder.phase) != laneSpoken,
@@ -4761,7 +4848,7 @@ final class AppModel: ObservableObject {
         let routeAhead: [CLLocationCoordinate2D] =
             navigation.route.map { planned in
                 let parts = RouteService.corridorPartition(
-                    of: planned.route.polyline,
+                    of: planned.fullPolyline,
                     everyMeters: 4_000)
                 var sampleAlong = 0.0
                 var ahead: [CLLocationCoordinate2D] = []
@@ -4909,6 +4996,7 @@ final class AppModel: ObservableObject {
         // estimates already carry their own override and are left alone.
         routeChoices = RouteService.applyPersonalPace(
             routes, multiplier: DrivingProfileStore.shared.etaMultiplier)
+        windSearch = nil
         heldChoiceFeeds = [:]
         // A trip planned while another is being driven (Siri's Start a trip,
         // CarPlay's Where to) must not take the drive screen down. Choosing
@@ -5153,6 +5241,9 @@ final class AppModel: ObservableObject {
 
     private func hydrateRouteRisk() async {
         await scoreRouteWeather(onlyUnscored: false, ladder: false)
+        // Its own task: a new road it finds restarts this pass, which would
+        // cancel the search from inside itself.
+        if !Task.isCancelled { Task { await self.searchPastWind() } }
         // The retry ladder runs BESIDE phase 2, not before it: one route
         // with a missing weather cell held every route's bridge, grade and
         // flood-zone checks back for up to two and a half minutes.
@@ -5589,6 +5680,9 @@ final class AppModel: ObservableObject {
         r.headwindMph = RouteWind.meanHeadwindMph(
             samples: part.samples, forecasts: onDevice.mapValues { $0.0 })
         r.peakGustMph = RouteWind.peakGustMph(forecasts: onDevice.mapValues { $0.0 })
+        let windy = RouteWind.windy(samples: part.samples, forecasts: onDevice.mapValues { $0.0 })
+        r.windySamples = windy.points
+        r.windyStretch = windy.stretch
         r.alertCoverage = score.coverage
         r.alertHeadlines = score.headlines
         r.alertEvents = score.events
@@ -5700,7 +5794,7 @@ final class AppModel: ObservableObject {
         let femaSamples = corridorSamples.enumerated()
             .filter { $0.offset % 2 == 0 }.map(\.element)  // every ~80 km
             .prefix(25)
-        let boxes = Self.corridorBoxes(corridorSamples)
+        let boxes = RouteAttributes.corridorBoxes(line: FasterRoutePolicy.coordinates(of: r.fullPolyline))
 
         // One batched request for the whole coarse profile (was one EPQS
         // request per sample).
@@ -5713,7 +5807,7 @@ final class AppModel: ObservableObject {
             for await v in group { out.append(v) }
             return out
         }
-        async let restrictionList = RouteAttributeFetcher.shared.postedRestrictions(inBoxes: boxes)
+        async let restrictionList = RouteAttributeFetcher.shared.postedRestrictions(alongBoxes: boxes)
 
         // COARSE grade first (10 km spacing) — that alone smooths mountain
         // switchbacks into near-zero ("Appalachian routes showed null
@@ -5743,6 +5837,15 @@ final class AppModel: ObservableObject {
             fema.isEmpty
             ? nil
             : Double(fema.filter { $0 }.count) / Double(fema.count)
+        // BRIDGES: the federal table on the device answers first and needs no
+        // network; the posted signs below add to it.
+        let bridges = BridgeTable.rows(steps: r.directionSteps)
+        // Where the records do not say whether the road goes over or under a
+        // bridge, the map's shape of that bridge does (owner, 2026-11-18:
+        // "fill the huge bridge information gap").
+        r.bridgeRows = await BridgeTable.settled(
+            rows: bridges.rows, line: FasterRoutePolicy.coordinates(of: r.fullPolyline))
+        r.bridgeCover = bridges.cover
         if let found = await restrictionList {
             // ON-ROUTE only: a posted limit restricts the route when it sits
             // on a public road the route drives along. Garages, driveways and
@@ -5877,29 +5980,6 @@ final class AppModel: ObservableObject {
         }
         guard best > 0 || !fineSegments.isEmpty else { return nil }
         return (best, fineSegments)
-    }
-
-    /// Corridor bounding boxes (~5 chunks, ±0.03° padding) for the Overpass
-    /// low-clearance sweep.
-    private static func corridorBoxes(
-        _ samples: [CLLocationCoordinate2D]
-    ) -> [(s: Double, w: Double, n: Double, e: Double)] {
-        guard !samples.isEmpty else { return [] }
-        let chunkSize = max(samples.count / 5, 1)
-        var boxes: [(s: Double, w: Double, n: Double, e: Double)] = []
-        var i = 0
-        while i < samples.count {
-            let chunk = samples[i..<min(i + chunkSize + 1, samples.count)]
-            let lats = chunk.map(\.latitude)
-            let lons = chunk.map(\.longitude)
-            boxes.append(
-                (
-                    s: lats.min()! - 0.03, w: lons.min()! - 0.03,
-                    n: lats.max()! + 0.03, e: lons.max()! + 0.03
-                ))
-            i += chunkSize
-        }
-        return boxes
     }
 
     private static func pathLength(_ coords: [CLLocationCoordinate2D]) -> Double {
@@ -6064,7 +6144,7 @@ final class AppModel: ObservableObject {
     /// real between-towns run (CorridorRetention decides). A corridor to the
     /// same destination replaces the previous one rather than stacking.
     private func recordOfflineCorridor(for route: PlannedRoute) {
-        let poly = route.route.polyline
+        let poly = route.fullPolyline
         let n = poly.pointCount
         guard n > 1 else { return }
         let coords = poly.coordinateList
@@ -6944,13 +7024,16 @@ final class AppModel: ObservableObject {
                 leg.eta > 0
                 ? (leg.distanceMeters / 1609.344) / (leg.eta / 3600) : 55
         }
-        lastRouteRect = leg.route.polyline.boundingMapRect
+        lastRouteRect = leg.fullPolyline.boundingMapRect
         legStartedAt = Date()
         legStoppedBefore = stoppedSoFar
         // The learner corrects the router's time; it must be trained on the
         // router's time, not on its own last correction — otherwise every
         // arrival compounds the multiplier that produced the prediction.
-        legPredictedSeconds = leg.isWalkingEstimate ? leg.eta : leg.route.expectedTravelTime
+        legPredictedSeconds =
+            leg.isWalkingEstimate
+            ? leg.eta
+            : leg.route.expectedTravelTime + leg.tails.reduce(0) { $0 + $1.route.expectedTravelTime }
         // A fresh leg has no spoken turns yet.
         lastSpokenTurnStep = -1
         turnNearSpoken = false
@@ -7031,7 +7114,7 @@ final class AppModel: ObservableObject {
                 let horizon = min(remaining, 160_934.0)
                 let target =
                     TrafficCadence.pointAlong(
-                        polyline: leg.route.polyline,
+                        polyline: leg.fullPolyline,
                         from: self.navigation.guidance?.alongMeters ?? 0,
                         meters: horizon) ?? Self.lastCoordinate(of: leg) ?? fix
                 let scaledBaseline = remaining > 0 ? baseline * horizon / remaining : baseline
@@ -7136,7 +7219,7 @@ final class AppModel: ObservableObject {
         for meters in marks {
             guard
                 let point = TrafficCadence.pointAlong(
-                    polyline: leg.route.polyline, from: along, meters: meters)
+                    polyline: leg.fullPolyline, from: along, meters: meters)
             else { return nil }
             let request = MKDirections.Request()
             request.source = MKMapItem(placemark: MKPlacemark(coordinate: fix))
@@ -7291,7 +7374,10 @@ final class AppModel: ObservableObject {
     /// over, and no safety prompt on screen (a warning, a rising-risk prompt
     /// or a crash check-in comes first).
     private func fasterRouteEligible(_ leg: PlannedRoute) -> Bool {
-        leg.route.transportType == .automobile && !leg.isWalkingEstimate
+        // Not on a road joined from parts (through planned stops, around or
+        // through wind): a faster road to its end would drop what the parts
+        // were joined for.
+        leg.route.transportType == .automobile && !leg.isWalkingEstimate && leg.tails.isEmpty
             && !walkingMode && !isPassengerTransit
             && navigation.guidance?.isOffRoute != true && !navigation.isRerouting
             && !addingStop && arrivedAt == nil && driverReroutesInFlight == 0
@@ -7352,7 +7438,7 @@ final class AppModel: ObservableObject {
             raw, multiplier: DrivingProfileStore.shared.etaMultiplier)
         // The current road is the plan that never leaves the leg's line; the
         // rest are where each one leaves it and comes back.
-        let legLine = FasterRoutePolicy.coordinates(of: leg.route.polyline)
+        let legLine = FasterRoutePolicy.coordinates(of: leg.fullPolyline)
         let lines = planned.map { FasterRoutePolicy.coordinates(of: $0.route.polyline) }
         let spans = lines.map { FasterRoutePolicy.offLineSpans(candidate: $0, road: legLine) }
         let sameRoad = planned.indices.first { spans[$0].isEmpty }.map { planned[$0] }
@@ -8330,7 +8416,7 @@ final class AppModel: ObservableObject {
             let dest = finalDestination?.coordinate ?? Self.lastCoordinate(of: route)
         {
             let hubs = RouteService.corridorPartition(
-                of: route.route.polyline, everyMeters: 3000
+                of: route.fullPolyline, everyMeters: 3000
             ).samples
             SeasonalRiskModel.shared.recordTrip(
                 origin: origin, dest: dest,

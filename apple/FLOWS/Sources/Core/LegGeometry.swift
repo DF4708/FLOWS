@@ -29,6 +29,22 @@ struct LegGeometry: Sendable {
     let stepEnd: [Int]
     private let shared: RustShared<FlowsLegGeometry>
 
+    /// The words of every step of a road joined from several requests, part
+    /// after part. Each request ends with "arrive" words; at a joint that is
+    /// not a stop the driver asked for (a road around or through wind, a
+    /// via road) nothing is arrived at, so the step says "Continue". A step
+    /// with no words says "Continue" too.
+    static func joinedWords(parts: [[String]], stopsAtJoints: Bool) -> [String] {
+        var out: [String] = []
+        for (n, part) in parts.enumerated() {
+            for (i, words) in part.enumerated() {
+                let joint = n < parts.count - 1 && i == part.count - 1
+                out.append(words.isEmpty || (joint && !stopsAtJoints) ? "Continue" : words)
+            }
+        }
+        return out
+    }
+
     /// The leg from its steps' points. A step with no points is left out
     /// (the caller leaves its words out too).
     init(steps: [[CLLocationCoordinate2D]]) {

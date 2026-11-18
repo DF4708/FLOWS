@@ -3084,6 +3084,109 @@ extension __swift_bridge__$Option$FlowsPlacesTextOptional {
 }
 
 
+public func flows_records_open<GenericToRustStr: ToRustStr>(_ path: GenericToRustStr, _ seed: UnsafeBufferPointer<UInt8>) -> Optional<FlowsRecords> {
+    return path.toRustStr({ pathAsRustStr in
+        { let val = __swift_bridge__$flows_records_open(pathAsRustStr, seed.toFfiSlice()); if val != nil { return FlowsRecords(ptr: val!) } else { return nil } }()
+    })
+}
+
+public class FlowsRecords: FlowsRecordsRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FlowsRecords$_free(ptr)
+        }
+    }
+}
+public class FlowsRecordsRefMut: FlowsRecordsRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FlowsRecordsRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FlowsRecordsRef {
+    public func note<GenericToRustStr: ToRustStr>(_ seed: UnsafeBufferPointer<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ day: Int64, _ score: Double) -> Bool {
+        return family.toRustStr({ familyAsRustStr in
+            return zip.toRustStr({ zipAsRustStr in
+            __swift_bridge__$FlowsRecords$note(ptr, seed.toFfiSlice(), zipAsRustStr, familyAsRustStr, day, score)
+        })
+        })
+    }
+
+    public func sigma<GenericToRustStr: ToRustStr>(_ seed: UnsafeBufferPointer<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ day: Int64) -> Double {
+        return family.toRustStr({ familyAsRustStr in
+            return zip.toRustStr({ zipAsRustStr in
+            __swift_bridge__$FlowsRecords$sigma(ptr, seed.toFfiSlice(), zipAsRustStr, familyAsRustStr, day)
+        })
+        })
+    }
+
+    public func readings() -> Int64 {
+        __swift_bridge__$FlowsRecords$readings(ptr)
+    }
+}
+extension FlowsRecords: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FlowsRecords$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FlowsRecords$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FlowsRecords) {
+        __swift_bridge__$Vec_FlowsRecords$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FlowsRecords$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FlowsRecords(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FlowsRecordsRef> {
+        let pointer = __swift_bridge__$Vec_FlowsRecords$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FlowsRecordsRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FlowsRecordsRefMut> {
+        let pointer = __swift_bridge__$Vec_FlowsRecords$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FlowsRecordsRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FlowsRecordsRef> {
+        UnsafePointer<FlowsRecordsRef>(OpaquePointer(__swift_bridge__$Vec_FlowsRecords$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FlowsRecords$len(vecPtr)
+    }
+}
+
+
+
 public func flows_rides_parse_coordinate<GenericToRustStr: ToRustStr>(_ text: GenericToRustStr) -> FlowsRidesPoint {
     return text.toRustStr({ textAsRustStr in
         __swift_bridge__$flows_rides_parse_coordinate(textAsRustStr).intoSwiftRepr()
@@ -3463,6 +3566,11 @@ public func flows_risk_summary_plain<GenericToRustStr: ToRustStr>(_ text: Generi
         RustString(ptr: __swift_bridge__$flows_risk_summary_plain(textAsRustStr))
     })
 }
+public func flows_risk_summary_family<GenericToRustStr: ToRustStr>(_ text: GenericToRustStr) -> RustString {
+    return text.toRustStr({ textAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_risk_summary_family(textAsRustStr))
+    })
+}
 
 
 
@@ -3634,6 +3742,9 @@ public func flows_rv_next(_ legal_count: Int64, _ extra_used: Int64, _ flavours_
 public func flows_rv_via(_ from_lat: Double, _ from_lon: Double, _ to_lat: Double, _ to_lon: Double, _ attempt: Int64, _ seed: Int64) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_rv_via(from_lat, from_lon, to_lat, to_lon, attempt, seed))
 }
+public func flows_rv_wind_via(_ from_lat: Double, _ from_lon: Double, _ to_lat: Double, _ to_lon: Double, _ windy: UnsafeBufferPointer<Double>, _ attempt: Int64) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_rv_wind_via(from_lat, from_lon, to_lat, to_lon, windy.toFfiSlice(), attempt))
+}
 public func flows_rv_draw_order(_ count: Int64, _ selected: Int64) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_rv_draw_order(count, selected))
 }
@@ -3708,19 +3819,17 @@ public func flows_rest_miles_shown(_ secs_to_due: Double, _ miles_to_due: Double
 public func flows_risk_seasonal_sigma(_ weekly: UnsafeBufferPointer<Double>, _ week: Int64) -> Double {
     __swift_bridge__$flows_risk_seasonal_sigma(weekly.toFfiSlice(), week)
 }
-public func flows_risk_spread_bucket(_ week: Int64, _ hour: Int64) -> Int64 {
-    __swift_bridge__$flows_risk_spread_bucket(week, hour)
+public func flows_risk_year_sigma<GenericToRustStr: ToRustStr>(_ table: UnsafeBufferPointer<UInt8>, _ zip: GenericToRustStr, _ family: GenericToRustStr, _ week: Int64) -> Double {
+    return family.toRustStr({ familyAsRustStr in
+        return zip.toRustStr({ zipAsRustStr in
+        __swift_bridge__$flows_risk_year_sigma(table.toFfiSlice(), zipAsRustStr, familyAsRustStr, week)
+    })
+    })
 }
 public func flows_risk_stand_in_family<GenericToRustStr: ToRustStr>(_ kind_name: GenericToRustStr) -> RustString {
     return kind_name.toRustStr({ kind_nameAsRustStr in
         RustString(ptr: __swift_bridge__$flows_risk_stand_in_family(kind_nameAsRustStr))
     })
-}
-public func flows_risk_spread_learn(_ stat: UnsafeBufferPointer<Double>, _ x: Double) -> RustVec<Double> {
-    RustVec(ptr: __swift_bridge__$flows_risk_spread_learn(stat.toFfiSlice(), x))
-}
-public func flows_risk_blended_sigma(_ sigma0: Double, _ stat: UnsafeBufferPointer<Double>) -> Double {
-    __swift_bridge__$flows_risk_blended_sigma(sigma0, stat.toFfiSlice())
 }
 public func flows_lane_kind_side<GenericToRustStr: ToRustStr>(_ instruction: GenericToRustStr, _ speed_mps: Double) -> Int64 {
     return instruction.toRustStr({ instructionAsRustStr in
@@ -5163,6 +5272,17 @@ public func flows_vehicle_policy_passes_grade(_ max_grade_percent: Double, _ rou
 }
 public func flows_vehicle_policy_passes_weight_limits(_ rig_weight_lbs: Double, _ has_rig_weight_lbs: Bool, _ limits_lbs: UnsafeBufferPointer<Double>) -> Bool {
     __swift_bridge__$flows_vehicle_policy_passes_weight_limits(rig_weight_lbs, has_rig_weight_lbs, limits_lbs.toFfiSlice())
+}
+public func flows_bridges_route_rows<GenericToRustStr: ToRustStr>(_ table: UnsafeBufferPointer<UInt8>, _ lat: UnsafeBufferPointer<Double>, _ lon: UnsafeBufferPointer<Double>, _ step_points: UnsafeBufferPointer<Int64>, _ instructions: GenericToRustStr) -> RustVec<Double> {
+    return instructions.toRustStr({ instructionsAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_bridges_route_rows(table.toFfiSlice(), lat.toFfiSlice(), lon.toFfiSlice(), step_points.toFfiSlice(), instructionsAsRustStr))
+    })
+}
+public func flows_bridges_verdicts(_ rows: UnsafeBufferPointer<Double>, _ need_m: Double, _ weight_lbs: Double) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_bridges_verdicts(rows.toFfiSlice(), need_m, weight_lbs))
+}
+public func flows_bridges_settle_roles(_ rows: UnsafeBufferPointer<Double>, _ lat: UnsafeBufferPointer<Double>, _ lon: UnsafeBufferPointer<Double>, _ ways: UnsafeBufferPointer<Double>) -> RustVec<Double> {
+    RustVec(ptr: __swift_bridge__$flows_bridges_settle_roles(rows.toFfiSlice(), lat.toFfiSlice(), lon.toFfiSlice(), ways.toFfiSlice()))
 }
 public func flows_vehicle_policy_default_max_grade_degrees(_ published_max_grade_percent: Double, _ has_published_max_grade_percent: Bool, _ gvwr_lbs: Double, _ has_gvwr_lbs: Bool, _ tow_capacity_lbs: Double, _ has_tow_capacity_lbs: Bool, _ height_feet: Double, _ towing: Bool, _ trailer_weight_lbs: Double) -> Double {
     __swift_bridge__$flows_vehicle_policy_default_max_grade_degrees(published_max_grade_percent, has_published_max_grade_percent, gvwr_lbs, has_gvwr_lbs, tow_capacity_lbs, has_tow_capacity_lbs, height_feet, towing, trailer_weight_lbs)

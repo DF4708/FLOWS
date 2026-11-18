@@ -129,6 +129,67 @@ pub fn via(
     vec![mid_lat + dlat, mid_lon + dlon]
 }
 
+/// The most detours the wind search asks for.
+pub const WIND_TRIES: i64 = 4;
+/// How far past the edge of the windy stretch the first two tries go.
+pub const WIND_NEAR_M: f64 = 40_000.0;
+/// How far past it the last two go.
+pub const WIND_FAR_M: f64 = 80_000.0;
+/// The most of the trip's length a wind detour point may sit to the side.
+pub const WIND_CAP_FRAC: f64 = 0.6;
+
+/// One via point `(lat, lon)` beside the windy stretch of a road: the
+/// centre of the windy check points (`windy`, flat lat, lon pairs in driving
+/// order) pushed sideways of the trip's heading, left then right. Tries 0
+/// and 1 clear the stretch by half its length plus 40 km; tries 2 and 3 by
+/// its whole length plus 80 km; never more than 0.6 of the trip. NaNs when
+/// there is no windy point, the try is past the last, or a number is not
+/// finite: no point is better than a wild one.
+#[must_use]
+pub fn wind_via(
+    from_lat: f64,
+    from_lon: f64,
+    to_lat: f64,
+    to_lon: f64,
+    windy: &[f64],
+    attempt: i64,
+) -> Vec<f64> {
+    let none = vec![f64::NAN, f64::NAN];
+    let n = windy.len() / 2;
+    let finite = [from_lat, from_lon, to_lat, to_lon]
+        .iter()
+        .chain(windy)
+        .all(|v| v.is_finite());
+    if n == 0 || !windy.len().is_multiple_of(2) || !finite || !(0..WIND_TRIES).contains(&attempt) {
+        return none;
+    }
+    let len = geo::meters(from_lat, from_lon, to_lat, to_lon);
+    if len <= 0.0 {
+        return none;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let count = n as f64;
+    let mid_lat = windy.iter().step_by(2).sum::<f64>() / count;
+    let mid_lon = windy.iter().skip(1).step_by(2).sum::<f64>() / count;
+    let stretch = geo::meters(windy[0], windy[1], windy[2 * n - 2], windy[2 * n - 1]);
+    let push = if attempt < 2 {
+        stretch / 2.0 + WIND_NEAR_M
+    } else {
+        stretch + WIND_FAR_M
+    }
+    .min(len * WIND_CAP_FRAC);
+    let b = geo::bearing_degrees(from_lat, from_lon, to_lat, to_lon);
+    let theta = (b + if attempt % 2 == 0 { 90.0 } else { -90.0 }).to_radians();
+    let dlat = push * theta.cos() / geo::METERS_PER_DEGREE;
+    let dlon = push * theta.sin() / (geo::METERS_PER_DEGREE * mid_lat.to_radians().cos().max(1e-6));
+    let (lat, lon) = (mid_lat + dlat, mid_lon + dlon);
+    if (-89.0..=89.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        vec![lat, lon]
+    } else {
+        none
+    }
+}
+
 /// Indices `0..count` with `selected` moved last (drawn on top), others in
 /// order. An out-of-range selection leaves the order as it is.
 #[must_use]

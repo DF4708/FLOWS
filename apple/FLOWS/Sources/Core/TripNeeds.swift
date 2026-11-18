@@ -53,6 +53,15 @@ enum TripNeeds {
         /// The stop's label, as the schedule orders it.
         var label: String { flows_trip_vehicle_need_label(rustCode).text }  // .text: never traps on ""
 
+        /// The words on the drive screen's next-stop chip. A food stop says
+        /// "Food" alone: the schedule draws a kind of food for each stop,
+        /// and the chip named one the driver never picked ("Food · Greek
+        /// in 203 mi"; owner, 2026-11-17).
+        var chipLabel: String {
+            if case .food = self { return "Food" }
+            return label
+        }
+
         var symbol: String {
             switch self {
             case .fuel(let type): return type.symbol

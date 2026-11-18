@@ -89,6 +89,28 @@ enum RouteVariety {
         return CLLocationCoordinate2D(latitude: v[0], longitude: v[1])
     }
 
+    /// A point beside the windy stretch to push a road through, so it goes
+    /// around the wind; nil when the rule gives none (no windy point, or the
+    /// tries are used up). The rule is Rust's (`route_variety::wind_via`).
+    static func windVia(
+        from: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+        windy: [CLLocationCoordinate2D], attempt: Int
+    ) -> CLLocationCoordinate2D? {
+        // Nothing windy: nothing to send across.
+        guard !windy.isEmpty else { return nil }
+        let flat = windy.flatMap { [$0.latitude, $0.longitude] }
+        let v = Array(
+            flat.lent {
+                flows_rv_wind_via(
+                    from.latitude, from.longitude, to.latitude, to.longitude, $0, Int64(attempt))
+            })
+        guard v.count >= 2, v[0].isFinite, v[1].isFinite else { return nil }
+        return CLLocationCoordinate2D(latitude: v[0], longitude: v[1])
+    }
+
+    /// The tries the wind search makes (`route_variety::WIND_TRIES`).
+    static let windTries = 4
+
     /// One sentence on why fewer than three drive routes are shown; nil when
     /// there are enough.
     static func reason(shown: Int, step: Step) -> String? {
@@ -119,6 +141,15 @@ extension PlannedRoute {
         var lines = [route.polyline]
         lines.append(contentsOf: tails.map { $0.route.polyline })
         return lines
+    }
+
+    /// The steps of the directions, head then tail: each step's points and
+    /// its words. The words name the road a step is on, which is how the
+    /// bridge table tells a bridge the road crosses from one it runs under.
+    var directionSteps: [(points: [CLLocationCoordinate2D], words: String)] {
+        ([route] + tails.map(\.route)).flatMap(\.steps).map {
+            (points: $0.polyline.coordinateList, words: $0.instructions)
+        }
     }
 
     /// Every point of the road, lat then lon, head then tail.
@@ -227,6 +258,93 @@ extension RouteService {
         return (all.sorted { $0.eta < $1.eta }, notice)
     }
 
+    /// No high winds is on and every road found is windy: ask for roads that
+    /// go around the windy stretch, each through a point beside it (left,
+    /// right, then further out). Only new roads of a sane length come back
+    /// (at most twice the fastest); the caller scores them, and the calm
+    /// ones pass the filter.
+    func windDetours(
+        pool: [PlannedRoute], windy: [CLLocationCoordinate2D],
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String
+    ) async -> [PlannedRoute] {
+        guard let fastest = pool.map(\.eta).min() else { return [] }
+        var found: [PlannedRoute] = []
+        let began = Date()
+        for attempt in 0..<RouteVariety.windTries {
+            guard Date().timeIntervalSince(began) < Self.detourBudgetSeconds * 2,
+                let via = RouteVariety.windVia(from: from, to: to, windy: windy, attempt: attempt)
+            else { break }
+            guard
+                var joined = await detour(
+                    from: from, via: via, to: to, fromName: fromName, toName: toName),
+                joined.eta <= fastest * 2,
+                !(pool + found).contains(where: {
+                    Self.sameRoad(
+                        meters: joined.distanceMeters, seconds: joined.eta,
+                        asMeters: $0.distanceMeters, seconds: $0.eta)
+                })
+            else { continue }
+            joined.aroundWind = true
+            found.append(joined)
+        }
+        FlowsDiag.log(.info, "plan", "wind detours: \(found.count) found")
+        return found
+    }
+
+    /// No road is calm: one road that takes local roads only through the
+    /// windy stretch and the fast road before and after it (owner,
+    /// 2026-11-17). Up to three requests joined in driving order; a stretch
+    /// that starts at the trip's start, or ends at its end, has no fast part
+    /// on that side. nil when a part does not answer.
+    func localThroughWind(
+        stretch: (start: CLLocationCoordinate2D, end: CLLocationCoordinate2D),
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String
+    ) async -> PlannedRoute? {
+        func near(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
+            CLLocation(latitude: a.latitude, longitude: a.longitude)
+                .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) < 2_000
+        }
+        guard !near(stretch.start, stretch.end) else { return nil }
+        @Sendable func request(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, local: Bool)
+            -> MKDirections.Request
+        {
+            let r = MKDirections.Request()
+            r.source = MKMapItem(placemark: MKPlacemark(coordinate: a))
+            r.destination = MKMapItem(placemark: MKPlacemark(coordinate: b))
+            r.transportType = .automobile
+            r.departureDate = Date()
+            if local { r.highwayPreference = .avoid }
+            return r
+        }
+        var hops: [(a: CLLocationCoordinate2D, b: CLLocationCoordinate2D, local: Bool)] = []
+        let headStart = near(from, stretch.start) ? from : stretch.start
+        let tailEnd = near(stretch.end, to) ? to : stretch.end
+        if !near(from, headStart) { hops.append((from, headStart, false)) }
+        hops.append((headStart, tailEnd, true))
+        if !near(tailEnd, to) { hops.append((tailEnd, to, false)) }
+        var answers: [SharedMapRoute?] = Array(repeating: nil, count: hops.count)
+        await withTaskGroup(of: (Int, SharedMapRoute?).self) { group in
+            for (i, hop) in hops.enumerated() {
+                group.addTask {
+                    let got = await Self.calculate(
+                        { request(hop.a, hop.b, local: hop.local) },
+                        seconds: Deadline.otherDirectionsSeconds)
+                    return (i, got?.first)
+                }
+            }
+            for await (i, answer) in group { answers[i] = answer }
+        }
+        let parts = answers.compactMap { $0 }
+        guard parts.count == hops.count, let head = parts.first else { return nil }
+        var joined = PlannedRoute(
+            route: head.route, sourceName: fromName, destinationName: toName, planKind: .standard)
+        joined.tails = Array(parts.dropFirst())
+        joined.windLocal = true
+        return joined
+    }
+
     /// Two roads as long as each other (within a quarter mile) and as slow
     /// (within two minutes) are one road to the driver: the cards for them
     /// read the same.
@@ -324,6 +442,7 @@ extension RouteService {
                 route: answered[0][i].route, sourceName: fromName, destinationName: toName,
                 planKind: .standard)
             joined.tails = answered.dropFirst().map { $0[i] }
+            joined.stopsAtJoints = true
             return joined
         }
     }

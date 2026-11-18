@@ -23,7 +23,193 @@ import Foundation
 ///     filter with the live QPF/flood field and active flood alerts.
 /// All fetches are best-effort with timeouts; nil = unknown → a filter never
 /// excludes a route on missing data.
+/// The federal bridge table (FHWA National Bridge Inventory, packed into
+/// `bridges.fbr`): the low and posted bridges of the United States, on the
+/// device, so a long road no longer waits on a map server to learn its
+/// bridges (owner, 2026-11-17: "no bridge data" on a drive to Colorado
+/// Springs). The matching rule is Rust's (flows-core, bridges.rs).
+enum BridgeTable {
+    /// Mapped from the bundle. Missing or damaged, Rust finds it does not
+    /// open and the road counts as not checked; one byte crosses because an
+    /// empty buffer must never.
+    private static let table: Data = {
+        if let url = Bundle.main.url(forResource: "bridges", withExtension: "fbr"),
+            let data = try? Data(contentsOf: url, options: .alwaysMapped), !data.isEmpty
+        {
+            return data
+        }
+        FlowsDiag.log(.warn, "bridges", "bridge table unavailable; bridges count as not checked")
+        return Data([0])
+    }()
+
+    /// The table's bridges along a road given as the steps of its directions
+    /// (each step's points and its words, which name the road it is on).
+    /// `cover` is 1 when the table covers the whole road, 2 when part of it
+    /// lies outside the United States, 0 when the table did not open.
+    static func rows(steps: [(points: [CLLocationCoordinate2D], words: String)]) -> (cover: Int, rows: [Double]) {
+        let used = steps.filter { !$0.points.isEmpty }
+        guard !used.isEmpty else { return (1, []) }
+        let lats = used.flatMap { $0.points.map(\.latitude) }
+        let lons = used.flatMap { $0.points.map(\.longitude) }
+        let counts = used.map { Int64($0.points.count) }
+        // One line a step; the last newline keeps the text from being empty.
+        let words =
+            used.map { $0.words.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n") + "\n"
+        #if DEBUG
+            // Development copies keep the first direction lines, to see how
+            // the road numbers are worded.
+            let head = used.prefix(16).map { "\($0.points.count):\($0.words)" }.joined(separator: " | ")
+            FlowsDiag.log(.info, "bridges", "steps: " + head)
+        #endif
+        let reply = Array(
+            table.lentBytes { t in
+                lats.lent { la in
+                    lons.lent { lo in
+                        counts.lent { c in flows_bridges_route_rows(t, la, lo, c, words) }
+                    }
+                }
+            })
+        guard let cover = reply.first, cover == 1 || cover == 2, (reply.count - 1) % 8 == 0 else {
+            return (0, [])
+        }
+        return (Int(cover), Array(reply.dropFirst()))
+    }
+
+    /// The most bridges one road asks the map about, and how many ride in
+    /// one request.
+    static let mostAsked = 400
+    static let askedAtOnce = 80
+
+    /// The mapped bridge shapes already fetched, kept so the roads of one
+    /// plan (which share most of their bridges) ask for each bridge once.
+    private actor Shapes {
+        static let shared = Shapes()
+        /// The most shapes kept; past it the store starts over.
+        static let most = 6_000
+        private var asked = Set<String>()
+        private var ways: [Int: [Double]] = [:]
+
+        func notAsked(_ keys: [String]) -> Set<String> { Set(keys).subtracting(asked) }
+
+        func keep(asked keys: [String], ways found: [Int: [Double]]) {
+            if ways.count + found.count > Self.most {
+                ways = [:]
+                asked = []
+            }
+            asked.formUnion(keys)
+            ways.merge(found) { old, _ in old }
+        }
+
+        func all() -> [Double] { ways.values.flatMap { $0 } }
+    }
+
+    /// The rows with each "over or under, not known" bridge settled where
+    /// the map (OpenStreetMap) shows the bridge's shape: a bridge that runs
+    /// along the road is driven over, one that crosses it is driven under.
+    /// The rule is Rust's (`bridges::settle_roles`); this only fetches the
+    /// shapes. A bridge the map does not answer for stays not known.
+    static func settled(rows: [Double], line: [CLLocationCoordinate2D]) async -> [Double] {
+        guard !rows.isEmpty, rows.count % 8 == 0, line.count > 1 else { return rows }
+        let open = stride(from: 0, to: rows.count, by: 8)
+            .filter { rows[$0 + 2] == 2 }
+            .map { "\(rows[$0].fixed(6)),\(rows[$0 + 1].fixed(6))" }
+        guard !open.isEmpty else { return rows }
+        let fresh = await Shapes.shared.notAsked(open)
+        let ask = Array(open.filter { fresh.contains($0) }.prefix(mostAsked))
+        var start = 0
+        while start < ask.count {
+            let batch = Array(ask[start..<min(start + askedAtOnce, ask.count)])
+            start += batch.count
+            let around = batch.map { "way(around:60,\($0))[\"bridge\"][\"highway\"];" }.joined()
+            let query = "[out:json][timeout:25];(\(around));out geom;"
+            guard let elements = await LiveHazardFeedFetcher.overpassElements(post: query) else { continue }
+            var found: [Int: [Double]] = [:]
+            for element in elements {
+                guard let id = element["id"] as? Int,
+                    let shape = element["geometry"] as? [[String: Any]]
+                else { continue }
+                let points = shape.compactMap { p -> (Double, Double)? in
+                    guard let la = p["lat"] as? Double, let lo = p["lon"] as? Double,
+                        la.isFinite, lo.isFinite
+                    else { return nil }
+                    return (la, lo)
+                }
+                guard points.count >= 2, points.count == shape.count else { continue }
+                found[id] = [Double(points.count)] + points.flatMap { [$0.0, $0.1] }
+            }
+            await Shapes.shared.keep(asked: batch, ways: found)
+        }
+        let ways = await Shapes.shared.all()
+        // No shape came back: nothing to settle, and nothing empty crosses.
+        guard !ways.isEmpty else {
+            FlowsDiag.log(.info, "bridges", "over or under not known: \(open.count), the map gave no shapes")
+            return rows
+        }
+        let lats = line.map(\.latitude)
+        let lons = line.map(\.longitude)
+        let out = Array(
+            rows.lent { r in
+                lats.lent { la in
+                    lons.lent { lo in ways.lent { w in flows_bridges_settle_roles(r, la, lo, w) } }
+                }
+            })
+        // A row may be left out: the map showed some other road's bridge.
+        guard out.count % 8 == 0, out.count <= rows.count else { return rows }
+        let left = stride(from: 0, to: out.count, by: 8).filter { out[$0 + 2] == 2 }.count
+        FlowsDiag.log(
+            .info, "bridges",
+            "\(rows.count / 8) bridges on the road; over or under not known: \(open.count) before the map, \(left) after (\(ask.count) asked now)"
+        )
+        #if DEBUG
+            // Development copies name the bridges still open, so each can be
+            // looked up in the federal file and on the map.
+            let stillOpen = stride(from: 0, to: out.count, by: 8).filter { out[$0 + 2] == 2 }.prefix(60)
+            let named = stillOpen.map {
+                "\(out[$0].fixed(5)),\(out[$0 + 1].fixed(5)) f\(Int(out[$0 + 7])) d\(Int(out[$0 + 3])) u\(Int(out[$0 + 4]))"
+            }
+            FlowsDiag.log(.info, "bridges", "still open: " + named.joined(separator: "; "))
+        #endif
+        return out
+    }
+}
+
 enum RouteAttributes {
+
+    /// Tight boxes along a road for the posted-sign look-up: one box for each
+    /// `everyMeters` of the line, holding every point of that stretch plus a
+    /// margin in degrees. Five boxes for a whole road were each hundreds of
+    /// miles on a side, mostly land the road never touches.
+    static func corridorBoxes(
+        line: [CLLocationCoordinate2D], everyMeters: Double = 40_000, marginDegrees: Double = 0.03
+    ) -> [(s: Double, w: Double, n: Double, e: Double)] {
+        guard let first = line.first else { return [] }
+        var boxes: [(s: Double, w: Double, n: Double, e: Double)] = []
+        var box = (s: first.latitude, w: first.longitude, n: first.latitude, e: first.longitude)
+        var run = 0.0
+        var last = first
+        let close = {
+            boxes.append(
+                (
+                    s: box.s - marginDegrees, w: box.w - marginDegrees,
+                    n: box.n + marginDegrees, e: box.e + marginDegrees
+                ))
+        }
+        for point in line.dropFirst() {
+            box = (
+                s: min(box.s, point.latitude), w: min(box.w, point.longitude),
+                n: max(box.n, point.latitude), e: max(box.e, point.longitude)
+            )
+            run += POIRanking.meters(last, point)
+            last = point
+            if run >= everyMeters {
+                close()
+                box = (s: point.latitude, w: point.longitude, n: point.latitude, e: point.longitude)
+                run = 0
+            }
+        }
+        if run > 0 || boxes.isEmpty { close() }
+        return boxes
+    }
 
     /// Max sustained grade (%) between consecutive elevation samples.
     /// Pure — unit-tested in FLOWSTests.
@@ -382,6 +568,35 @@ actor RouteAttributeFetcher {
     /// So do the corridor's INSPECTION POSTS (`barrier=border_control`
     /// points: country borders and other posts where drivers stop to be
     /// checked), each a one-point line (`RouteAttributes.inspectionStops`).
+    /// The same look-up for a whole road: its boxes are asked a few at a
+    /// time, each group once more if it fails. One question for a thousand
+    /// miles timed out and left the card at "no bridge data" (owner,
+    /// 2026-11-17). Groups that answered are held, so a second try only asks
+    /// for the rest. nil when any group still fails: part of the road would
+    /// be unread, and that must not look like "no signs".
+    func postedRestrictions(alongBoxes boxes: [(s: Double, w: Double, n: Double, e: Double)], groupsOf size: Int = 8)
+        async -> (
+            clearances: [PostedLimit], weights: [PostedLimit], tolls: [PostedLimit],
+            posts: [PostedLimit]
+        )?
+    {
+        var clearances: [[PostedLimit]] = []
+        var weights: [[PostedLimit]] = []
+        var tolls: [[PostedLimit]] = []
+        var posts: [[PostedLimit]] = []
+        for start in stride(from: 0, to: boxes.count, by: max(1, size)) {
+            let group = Array(boxes[start..<min(start + max(1, size), boxes.count)])
+            var answer = await postedRestrictions(inBoxes: group)
+            if answer == nil { answer = await postedRestrictions(inBoxes: group) }
+            guard let answer else { return nil }
+            clearances.append(answer.clearances)
+            weights.append(answer.weights)
+            tolls.append(answer.tolls)
+            posts.append(answer.posts)
+        }
+        return (Self.merged(clearances), Self.merged(weights), Self.merged(tolls), Self.merged(posts))
+    }
+
     func postedRestrictions(inBoxes boxes: [(s: Double, w: Double, n: Double, e: Double)])
         async -> (
             clearances: [PostedLimit], weights: [PostedLimit], tolls: [PostedLimit],
@@ -423,7 +638,7 @@ actor RouteAttributeFetcher {
                 + "way[\"toll\"=\"yes\"][\"highway\"](\(bbox));"
                 + "node[\"barrier\"=\"border_control\"](\(bbox));"
         }.joined()
-        let query = "[out:json][timeout:10];(\(clauses));out geom tags;"
+        let query = "[out:json][timeout:20];(\(clauses));out geom tags;"
         // Through the shared mirror ladder — the main instance rate-limits
         // under load, which used to leave the route card in "Bridges:
         // checking…" forever. This query POSTs route corridor coordinates,

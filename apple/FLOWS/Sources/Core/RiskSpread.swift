@@ -37,28 +37,42 @@ final class ClimateYear: Sendable {
     }
 }
 
+/// How much each ZIP's season score moved from year to year over the last
+/// five years of records (owner, 2026-11-17). Only the spread is shipped,
+/// not the years. The file is mapped, never copied; the reading is Rust's.
+enum YearSpread {
+    /// One byte stands in for a missing table: an empty buffer must never
+    /// cross, and Rust finds that one byte does not read.
+    static let table: Data = {
+        if let url = Bundle.main.url(forResource: "history_spread", withExtension: "bin"),
+            let data = try? Data(contentsOf: url, options: .alwaysMapped), !data.isEmpty
+        {
+            return data
+        }
+        FlowsDiag.log(.warn, "risk", "five-year spread table unavailable; the season's own spread is used")
+        return Data([0])
+    }()
+
+    /// The year-to-year spread, 0...0.5; nil when the table keeps no such
+    /// ZIP or family.
+    static func sigma(zip: String, family: String, week: Int) -> Double? {
+        guard !zip.isEmpty, !family.isEmpty else { return nil }
+        let s = table.lentBytes { flows_risk_year_sigma($0, zip, family, Int64(week)) }
+        return s >= 0 ? s : nil
+    }
+}
+
 /// How much a place's risk score moves around, as the card shows it.
 ///
-/// The default is the records: the standard deviation of the ZIP's weekly
-/// climatology scores over the weeks around now. Each reading this device
-/// takes of the place (`RiskSpreadMemory`) is one more example for its
-/// season and time of day. The math is Rust's (flows-core, risk_spread.rs).
+/// It starts from the last five years of records (`YearSpread`); each day's
+/// reading this device takes of the place (`RiskRecords`) is one more
+/// example for its season. The math is Rust's (flows-core, risk_spread.rs
+/// and records.rs).
 enum RiskSpread {
     /// The records' spread for this season, 0...0.5; nil without the ZIP.
     static func seasonal(weekly: [Double], week: Int) -> Double? {
         guard !weekly.isEmpty else { return nil }
         return weekly.lent { flows_risk_seasonal_sigma($0, Int64(week)) }
-    }
-
-    /// The records' spread blended with the readings in a bucket's sums.
-    static func blended(sigma0: Double, stat: [Double]) -> Double {
-        guard !stat.isEmpty else { return sigma0 }
-        return stat.lent { flows_risk_blended_sigma(sigma0, $0) }
-    }
-
-    /// The bucket a reading at this week and hour is filed under (0...15).
-    static func bucket(week: Int, hour: Int) -> Int {
-        Int(flows_risk_spread_bucket(Int64(week), Int64(hour)))
     }
 
     /// The records' family that stands in for a hazard they do not keep by
@@ -88,86 +102,78 @@ enum RiskSpread {
     }
 }
 
-/// The readings this device has taken of each ZIP's risk, by hazard family,
-/// season and part of the day: a count, a sum and a sum of squares each.
+/// The records file on this device: two lookup tables per ZIP (owner,
+/// 2026-11-17).
 ///
-/// Which ZIPs a device read says where it has been and looked, so this is a
-/// behaviour store: sealed by `SecureBehaviorStore`, and erased by "Erase
-/// everything FLOWS has learned" (AppModel.eraseEverythingLearned).
-final class RiskSpreadMemory: Sendable {
-    static let shared = RiskSpreadMemory()
+/// Table one is the history, summed: a count, a mean and a scatter for each
+/// ZIP, season and hazard family, started from the last five years so one
+/// new day cannot swing it. Table two is the last thirty days, a slot a day;
+/// the day that turns thirty-one drops off into table one. The file is made
+/// once at its full size and never grows: only numbers change.
+///
+/// Rust owns the file and the math (flows-core, records.rs); each read or
+/// write touches a few bytes at an offset worked out from the ZIP's row.
+/// The numbers are weather by ZIP, not the person: "Erase everything FLOWS
+/// has learned" leaves them (owner, 2026-11-17).
+final class RiskRecords: Sendable {
+    static let shared = RiskRecords()
 
-    private struct Stat: Codable, Equatable, Sendable {
-        var sums: [Double]
-        /// The hour (since 1970) of the last reading: one an hour counts.
-        var hour: Int
-    }
-    private struct Stored: Codable, Equatable, Sendable {
-        var stats: [String: Stat] = [:]
-    }
+    /// Nil when the file could not be made: the five years alone answer.
+    private let file: RustShared<FlowsRecords>?
+    private let seed: Data
 
-    /// The most buckets kept; the ones read longest ago go first.
-    static let maxBuckets = 4_000
-
-    private let stored: OSAllocatedUnfairLock<Stored>
-    private let url: URL
-
-    init(directory: URL? = nil) {
+    /// `seed` is the five-year table the file starts from; tests pass a
+    /// small one.
+    init(directory: URL? = nil, seed: Data = YearSpread.table) {
         let dir =
             directory
             ?? (try? FileManager.default.url(
                 for: .applicationSupportDirectory, in: .userDomainMask,
                 appropriateFor: nil, create: true))
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        url = dir.appendingPathComponent("flows_risk_spread.json")
-        stored = OSAllocatedUnfairLock(
-            initialState: SecureBehaviorStore.load(Stored.self, from: url) ?? Stored())
-    }
-
-    private static func key(zip: String, family: String, bucket: Int) -> String {
-        "\(zip)|\(family)|\(bucket)"
-    }
-
-    /// The sums for a ZIP, family and bucket: `[count, sum, sum of squares]`.
-    func sums(zip: String, family: String, bucket: Int) -> [Double] {
-        stored.withLock { $0.stats[Self.key(zip: zip, family: family, bucket: bucket)]?.sums }
-            ?? [0, 0, 0]
-    }
-
-    /// How many buckets hold readings.
-    var bucketCount: Int { stored.withLock { $0.stats.count } }
-
-    /// One reading of a ZIP's score (0...1). At most one an hour counts for
-    /// a bucket, so a map left open does not count the same weather again
-    /// and again.
-    func record(zip: String, family: String, bucket: Int, score: Double, now: Date = Date()) {
-        guard !zip.isEmpty, !family.isEmpty, score.isFinite, (0...1).contains(score) else { return }
-        let hour = Int(now.timeIntervalSince1970 / 3_600)
-        let key = Self.key(zip: zip, family: family, bucket: bucket)
-        let changed: Stored? = stored.withLock { stored in
-            let old = stored.stats[key]
-            if let old, old.hour == hour { return nil }
-            let before = old?.sums ?? [0, 0, 0]
-            let sums = Array(before.lent { flows_risk_spread_learn($0, score) })
-            stored.stats[key] = Stat(sums: sums, hour: hour)
-            if stored.stats.count > Self.maxBuckets {
-                let keep = stored.stats.sorted { $0.value.hour > $1.value.hour }
-                    .prefix(Self.maxBuckets * 3 / 4)
-                stored.stats = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
-            }
-            return stored
+        self.seed = seed.isEmpty ? Data([0]) : seed
+        let path = dir.appendingPathComponent("flows_records.bin").path
+        let opened = self.seed.lentBytes { flows_records_open(path, $0) }
+        file = opened.map { RustShared($0) }
+        if opened == nil {
+            FlowsDiag.log(.warn, "risk", "records file unavailable; the five-year spread is used as it is")
         }
-        guard let snapshot = changed else { return }
-        let url = self.url
-        SecureBehaviorStore.persistQueue.async { SecureBehaviorStore.save(snapshot, to: url) }
+        // The store this file replaced kept readings by the hour in a sealed
+        // list. It is not read any more; take it off the device.
+        let old = dir.appendingPathComponent("flows_risk_spread.json")
+        if FileManager.default.fileExists(atPath: old.path) {
+            SecureBehaviorStore.persistQueue.async { SecureBehaviorStore.shred(old) }
+        }
     }
 
-    /// "Erase everything FLOWS has learned".
-    func erase() {
-        stored.withLock { $0 = Stored() }
-        // On the save queue, so a save already waiting cannot put the file
-        // back after the erase.
-        let url = self.url
-        SecureBehaviorStore.persistQueue.sync { SecureBehaviorStore.shred(url) }
+    /// Whole days since 1970 on the world clock, so the count never steps
+    /// back when the driver crosses a time zone.
+    static func day(_ now: Date) -> Int {
+        Int((now.timeIntervalSince1970 / 86_400).rounded(.down))
+    }
+
+    /// Files one reading of a family's score (0...1) for a ZIP under today.
+    /// The day keeps its highest reading. False when it was not kept: a ZIP
+    /// or family the records do not hold, a score that is not one, a clock
+    /// set back.
+    @discardableResult
+    func note(zip: String, family: String, score: Double, now: Date = Date()) -> Bool {
+        guard let file, !zip.isEmpty, !family.isEmpty, score.isFinite else { return false }
+        return seed.lentBytes { file.handle.note($0, zip, family, Int64(Self.day(now)), score) }
+    }
+
+    /// The spread of a family's score for a ZIP in this season, 0...0.5:
+    /// the five years, the days folded in since, and the last thirty days.
+    /// Nil when the records hold no such ZIP or family.
+    func sigma(zip: String, family: String, now: Date = Date()) -> Double? {
+        guard let file, !zip.isEmpty, !family.isEmpty else { return nil }
+        let s = seed.lentBytes { file.handle.sigma($0, zip, family, Int64(Self.day(now))) }
+        return s >= 0 ? s : nil
+    }
+
+    /// How many day readings the file has taken.
+    var readings: Int {
+        guard let file else { return 0 }
+        return max(0, Int(file.handle.readings()))
     }
 }

@@ -164,3 +164,31 @@ struct LaneReminderTracker {
         return Reminder(step: step, phase: phase, text: text)
     }
 }
+
+/// The lit lane arrow's slow green wave while the driver should be moving
+/// over (owner, 2026-11-17): light green to dark green and back, passing
+/// through the solid green in between. When the wave has to stop it runs on
+/// to the next moment it equals the solid green, so the change is not seen.
+enum LanePulse {
+    /// One full wave, light to dark and back.
+    static let period = 2.4
+
+    /// -1 (darkest) ... 0 (the solid green) ... 1 (lightest) at `time`.
+    static func level(at time: Double) -> Double {
+        sin(2 * Double.pi * time / period)
+    }
+
+    /// The first moment at or after `time` the wave equals the solid green.
+    static func settleTime(after time: Double) -> Double {
+        let half = period / 2
+        return (time / half).rounded(.up) * half
+    }
+
+    /// The level to draw: the wave while `moving`, the wave until `settleAt`
+    /// after it stopped, then the solid green.
+    static func drawnLevel(at time: Double, moving: Bool, settleAt: Double?) -> Double {
+        if moving { return level(at: time) }
+        if let settleAt, time < settleAt { return level(at: time) }
+        return 0
+    }
+}

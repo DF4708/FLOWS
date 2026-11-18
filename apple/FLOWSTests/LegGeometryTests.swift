@@ -194,4 +194,32 @@ final class LegGeometryTests: XCTestCase {
         XCTAssertEqual(LegGeometry.checkPointIndices([road[0]], everyMeters: 10), [])
         XCTAssertEqual(LegGeometry.checkPointIndices([], everyMeters: 10), [])
     }
+
+    /// A road joined from several requests is guided to its real end: the
+    /// "arrive" words where two parts meet are kept only when the joint is a
+    /// stop the driver asked for.
+    func testJoinedRoadsOnlyArriveAtStopsAndTheEnd() {
+        let parts = [
+            ["", "Turn left", "Arrive at the destination"], ["Start on Main St", "Arrive"],
+            ["", "Arrive at home"],
+        ]
+        XCTAssertEqual(
+            LegGeometry.joinedWords(parts: parts, stopsAtJoints: false),
+            [
+                "Continue", "Turn left", "Continue", "Start on Main St", "Continue", "Continue",
+                "Arrive at home",
+            ])
+        XCTAssertEqual(
+            LegGeometry.joinedWords(parts: parts, stopsAtJoints: true),
+            [
+                "Continue", "Turn left", "Arrive at the destination", "Start on Main St", "Arrive",
+                "Continue",
+                "Arrive at home",
+            ])
+        // One request alone keeps its words whatever the flag.
+        XCTAssertEqual(
+            LegGeometry.joinedWords(parts: [["Go", "Arrive"]], stopsAtJoints: false), ["Go", "Arrive"])
+        XCTAssertEqual(LegGeometry.joinedWords(parts: [[], ["Arrive"]], stopsAtJoints: false), ["Arrive"])
+        XCTAssertEqual(LegGeometry.joinedWords(parts: [], stopsAtJoints: true), [])
+    }
 }

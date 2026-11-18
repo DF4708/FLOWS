@@ -68,8 +68,17 @@
 //!       score(w) ~= clamp(mean + a1 cos t + b1 sin t + a2 cos 2t + b2 sin 2t,
 //!                         0, 0.6),  t = 2*pi*w/52
 //!     (DFT coefficients: a_k = (2/52) sum s_w cos(k t_w), b_k likewise sin)
+//!   history_spread.bin (the `spread` mode; shipped in the app):
+//!     magic  "FLHS" | u32 version=1 | u32 n_zips | u32 seasons=4
+//!     u32 n_families | u32 years=5 | per family: u8 name_len + name bytes
+//!     zip index: n_zips * 5 ASCII bytes (sorted ascending)
+//!     data: n_zips * 4 * n_families u8 = round(sigma * 500), where sigma is
+//!       the standard deviation, across the newest five years, of the season
+//!       score each year alone would give. Only the spread is kept, not the
+//!       years; ZIPs with no spread at all are left out.
 //!
 //! Usage: history-baseline <storm-events-dir> <current-week 0-51>
+//!        history-baseline spread <storm-events-dir> <out.bin>
 //! (no system clock inside the tool — scripts/build_history_baseline.sh
 //! computes the week and passes it in, same convention as national-bundle)
 
@@ -1601,8 +1610,186 @@ fn run(storm_dir: &Path, week: u32) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- year spread
+
+/// The years the year-to-year spread is taken over: the newest ones on file.
+const SPREAD_YEARS: usize = 5;
+/// Seasons of thirteen weeks from the year's start, as the app files its
+/// readings (`flows_core::records::season_of_day`).
+const SPREAD_SEASONS: usize = 4;
+const SEASON_WEEKS: usize = N_WEEKS / SPREAD_SEASONS;
+
+/// The year in a Storm Events file name ("..._d2024_c20260421.csv").
+fn file_year(path: &Path) -> Option<u32> {
+    let name = path.file_name()?.to_str()?;
+    // "_details" comes first: the year is the "_d" followed by four digits.
+    name.match_indices("_d").find_map(|(at, _)| {
+        let digits = name.get(at + 2..at + 6)?;
+        let year: u32 = digits.parse().ok()?;
+        (1950..=2100).contains(&year).then_some(year)
+    })
+}
+
+/// The standard deviation, across years, of one season's score. Each year's
+/// season sum is put on the scale of the all-years weekly cell the scores
+/// are made from (a week's worth, times the years on file), so a year's
+/// score reads on the same 0..0.6 scale as the climatology.
+fn year_spread(season_sums: &[f64], years_on_file: f64, p95: f64) -> f64 {
+    if season_sums.is_empty() {
+        return 0.0;
+    }
+    let n = season_sums.len() as f64;
+    let scores: Vec<f64> = season_sums
+        .iter()
+        .map(|s| score_from_count(s * years_on_file / SEASON_WEEKS as f64, p95))
+        .collect();
+    let mean = scores.iter().sum::<f64>() / n;
+    (scores.iter().map(|s| (s - mean) * (s - mean)).sum::<f64>() / n)
+        .max(0.0)
+        .sqrt()
+}
+
+/// One spread as a byte: `round(sigma * 500)`, so 0.002 a step up to 0.51.
+fn spread_byte(sigma: f64) -> u8 {
+    (sigma * 500.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// Writes the year-to-year spread table (owner, 2026-11-17: the baseline
+/// standard deviation from about five years of history per ZIP; only the
+/// spreads are kept, not the years).
+///
+/// ```text
+/// magic "FLHS" | u32 version=1 | u32 n_zips | u32 seasons=4 | u32 n_families
+/// u32 years | per family: u8 name_len + name bytes
+/// zip index: n_zips * 5 ASCII bytes (sorted ascending)
+/// data: n_zips * seasons * n_families u8 = round(sigma * 500)
+/// ```
+fn run_spread(storm_dir: &Path, out: &Path) -> Result<(), String> {
+    let root = find_repo_root()?;
+    let zctas = read_gazetteer(&root.join(GAZ_REL))?;
+    let zip_idx: HashMap<String, u32> = zctas
+        .iter()
+        .enumerate()
+        .map(|(i, z)| (z.zip.clone(), i as u32))
+        .collect();
+    let grid = ZipGrid::build(&zctas);
+    let counties = read_county_rel(&root.join(REL_REL), &zip_idx)?;
+    let zone_map = read_zone_county(&root.join(ZONE_REL), &counties.zips);
+    let mut files: Vec<(u32, PathBuf)> = fs::read_dir(storm_dir)
+        .map_err(|e| format!("cannot list {}: {e}", storm_dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "csv"))
+        .filter_map(|p| file_year(&p).map(|y| (y, p)))
+        .collect();
+    files.sort();
+    if files.len() < SPREAD_YEARS {
+        return Err(format!(
+            "need {SPREAD_YEARS} yearly files in {}, found {}",
+            storm_dir.display(),
+            files.len()
+        ));
+    }
+    let first_spread = files.len() - SPREAD_YEARS;
+    let n = zctas.len();
+    let cells = SPREAD_SEASONS * NF;
+    let mut all = History::new(n);
+    let mut stats = ParseStats::default();
+    let mut memo: HashMap<(String, String), Vec<u32>> = HashMap::new();
+    // One year's season sums at a time: [year][(zip * seasons + season) * NF + fam].
+    let mut by_year: Vec<Vec<f32>> = Vec::new();
+    for (i, (year, f)) in files.iter().enumerate() {
+        let text = fs::read_to_string(f).map_err(|e| format!("read {}: {e}", f.display()))?;
+        let mut one = History::new(n);
+        ingest_file(
+            &text, &zctas, &grid, &counties, &zone_map, &mut memo, &mut one, &mut stats,
+        )?;
+        for (sum, v) in all.counts.iter_mut().zip(&one.counts) {
+            *sum += *v;
+        }
+        if i >= first_spread {
+            let mut seasons = vec![0.0f32; n * cells];
+            for zi in 0..n {
+                for wk in 0..N_WEEKS {
+                    let season = (wk / SEASON_WEEKS).min(SPREAD_SEASONS - 1);
+                    for fam in 0..NF {
+                        seasons[(zi * SPREAD_SEASONS + season) * NF + fam] +=
+                            one.count(zi, wk, fam) as f32;
+                    }
+                }
+            }
+            by_year.push(seasons);
+            println!("spread year {year}");
+        }
+    }
+    let p95 = all.p95_per_family();
+    let years_on_file = files.len() as f64;
+    let mut zips: Vec<&str> = Vec::new();
+    let mut body: Vec<u8> = Vec::new();
+    let mut top = [0u8; NF];
+    for (zi, z) in zctas.iter().enumerate() {
+        let mut row = [0u8; SPREAD_SEASONS * NF];
+        for (cell, slot) in row.iter_mut().enumerate() {
+            let sums: Vec<f64> = by_year
+                .iter()
+                .map(|y| f64::from(y[zi * cells + cell]))
+                .collect();
+            *slot = spread_byte(year_spread(&sums, years_on_file, p95[cell % NF]));
+            top[cell % NF] = top[cell % NF].max(*slot);
+        }
+        if row.iter().any(|b| *b != 0) {
+            zips.push(z.zip.as_str());
+            body.extend_from_slice(&row);
+        }
+    }
+    if zips.windows(2).any(|w| w[0] >= w[1]) {
+        return Err("the ZIP list is not in ascending order".into());
+    }
+    let mut bin = Vec::new();
+    bin.extend_from_slice(b"FLHS");
+    push_u32(&mut bin, 1);
+    push_u32(&mut bin, zips.len() as u32);
+    push_u32(&mut bin, SPREAD_SEASONS as u32);
+    push_u32(&mut bin, NF as u32);
+    push_u32(&mut bin, SPREAD_YEARS as u32);
+    for f in FAMS {
+        bin.push(f.len() as u8);
+        bin.extend_from_slice(f.as_bytes());
+    }
+    for z in &zips {
+        if z.len() != 5 {
+            return Err(format!("a ZIP of {} bytes", z.len()));
+        }
+        bin.extend_from_slice(z.as_bytes());
+    }
+    bin.extend_from_slice(&body);
+    write_atomic(out, &bin, "spread")?;
+    for (f, name) in FAMS.iter().enumerate() {
+        println!("largest spread[{name}] = {:.3}", f64::from(top[f]) / 500.0);
+    }
+    println!(
+        "spread: {} zips, years {}..{}, {} bytes -> {}",
+        zips.len(),
+        files[first_spread].0,
+        files[files.len() - 1].0,
+        bin.len(),
+        out.display()
+    );
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("spread") {
+        let (Some(dir), Some(out)) = (args.get(2), args.get(3)) else {
+            eprintln!("usage: history-baseline spread <storm-events-dir> <out.bin>");
+            std::process::exit(2);
+        };
+        if let Err(e) = run_spread(Path::new(dir), Path::new(out)) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let (dir, week) = match (args.get(1), args.get(2).and_then(|s| s.parse::<u32>().ok())) {
         (Some(d), Some(w)) if w <= 51 => (PathBuf::from(d), w),
         _ => {
