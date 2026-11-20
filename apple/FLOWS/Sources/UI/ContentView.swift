@@ -1659,10 +1659,12 @@ struct ContentView: View {
         // every other screen keeps the round marker as it was (owner,
         // 2026-11-16).
         let camPitchNow = chaseAngle?.pitch ?? cameraPitch
+        // Route picking and trip planning show the plain round icon of the
+        // vehicle type, the same from every camera angle; the drawn views
+        // belong to the live drive only (owner, 2026-11-19).
         guard model.mode == .navigating else {
-            let aspect = VehicleAspect.forCamera(pitchDegrees: camPitchNow, relativeBearing: 0)
             return VehicleMapIcon(
-                symbol: model.vehicleShape.artName(aspect),
+                symbol: model.vehicleShape.symbol(.side),
                 color: Self.markerColor(model.vehicleColorName))
         }
         //

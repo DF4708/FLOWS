@@ -82,14 +82,11 @@ enum VehicleArt {
 // MARK: - The view
 
 /// Draws one named drawing at the marker's size, with the white edge the
-/// symbol glyph has (`outline`) or as a plain white shape for the disc
-/// marker (`mono`).
+/// symbol glyph has. Only the live drive draws these; every other screen
+/// shows the plain round vehicle-type icon.
 struct VehicleArtCanvas: View {
     let name: String
     let tint: Color
-    var outline = true
-    /// White shape with dim details, for the round marker.
-    var mono = false
     /// Degrees the back or front view leans into a turn: it also narrows and
     /// slants, so the vehicle reads as turning, not just tilted.
     var lean: Double = 0
@@ -107,13 +104,11 @@ struct VehicleArtCanvas: View {
             c.translateBy(x: -50, y: -50)
             let layers = VehicleArt.layers(for: name)
             let edge = 3.2 / unit
-            if outline {
-                for l in layers where l.width == 0 && Self.hasEdge(l.role) {
-                    c.stroke(
-                        l.path, with: .color(.white),
-                        style: StrokeStyle(lineWidth: edge, lineCap: .round, lineJoin: .round))
-                    c.fill(l.path, with: .color(.white))
-                }
+            for l in layers where l.width == 0 && Self.hasEdge(l.role) {
+                c.stroke(
+                    l.path, with: .color(.white),
+                    style: StrokeStyle(lineWidth: edge, lineCap: .round, lineJoin: .round))
+                c.fill(l.path, with: .color(.white))
             }
             for l in layers {
                 let shading = GraphicsContext.Shading.color(color(for: l.role))
@@ -134,16 +129,16 @@ struct VehicleArtCanvas: View {
 
     private func color(for role: VehicleArt.Role) -> Color {
         switch role {
-        case .body: return mono ? .white : tint
-        case .tire: return mono ? .white : Color(white: 0.12)
-        case .glass: return mono ? .black.opacity(0.45) : Color(red: 0.10, green: 0.17, blue: 0.27)
-        case .shade: return .black.opacity(mono ? 0.3 : 0.26)
-        case .shine: return .white.opacity(mono ? 0 : 0.34)
-        case .seam: return .black.opacity(mono ? 0.35 : 0.42)
-        case .trim: return mono ? .white : Color(white: 0.84)
-        case .tail: return mono ? .black.opacity(0.4) : Color(red: 0.92, green: 0.10, blue: 0.10)
-        case .head: return mono ? .black.opacity(0.25) : Color(red: 1.0, green: 0.96, blue: 0.72)
-        case .amber: return mono ? .black.opacity(0.3) : Color(red: 1.0, green: 0.62, blue: 0.05)
+        case .body: return tint
+        case .tire: return Color(white: 0.12)
+        case .glass: return Color(red: 0.10, green: 0.17, blue: 0.27)
+        case .shade: return .black.opacity(0.26)
+        case .shine: return .white.opacity(0.34)
+        case .seam: return .black.opacity(0.42)
+        case .trim: return Color(white: 0.84)
+        case .tail: return Color(red: 0.92, green: 0.10, blue: 0.10)
+        case .head: return Color(red: 1.0, green: 0.96, blue: 0.72)
+        case .amber: return Color(red: 1.0, green: 0.62, blue: 0.05)
         }
     }
 }

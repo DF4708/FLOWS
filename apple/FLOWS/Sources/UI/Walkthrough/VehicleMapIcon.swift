@@ -72,16 +72,11 @@ struct VehicleMapIcon: View {
     /// The glyph inside the round marker: a fixed size, since a glyph that
     /// grew with the text-size setting was cut off by the circle at large
     /// sizes.
-    @ViewBuilder private var discMarker: some View {
-        if VehicleArt.isCustom(symbol) {
-            VehicleArtCanvas(name: symbol, tint: .white, outline: false, mono: true)
-                .goldenFrame(width: 32, height: 32)
-        } else {
-            Image(systemName: symbol)
-                .goldenFont(size: 15, weight: .bold)
-                .foregroundStyle(.white)
-                .goldenFrame(width: 32, height: 32)
-        }
+    private var discMarker: some View {
+        Image(systemName: symbol)
+            .goldenFont(size: 15, weight: .bold)
+            .foregroundStyle(.white)
+            .goldenFrame(width: 32, height: 32)
     }
 
     private var glyph: some View {
@@ -102,7 +97,7 @@ struct ChosenVehicleMapIcon: View {
 
     var body: some View {
         VehicleMapIcon(
-            symbol: (shape ?? model.vehicleShape).artName(.side),
+            symbol: (shape ?? model.vehicleShape).symbol(.side),
             color: ContentView.markerColor(colorName ?? model.vehicleColorName)
         )
         .accessibilityLabel("Your vehicle on the map")
