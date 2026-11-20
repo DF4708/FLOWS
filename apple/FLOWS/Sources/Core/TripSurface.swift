@@ -106,8 +106,10 @@ extension AppModel {
                 guard let mile = PlacesAlongRoute.milesAlong(of: at, route: route) else { return nil }
                 return FuelStop(mile: mile, coordinate: at)
             }
+            let tripMiles = route.distanceMeters / 1609.344
             let plan = FuelPoints.compute(
-                route: route, vehicle: vehicle, stops: stops, milesPastEnd: milesPastEnd(route))
+                route: route, vehicle: vehicle, stops: stops, milesPastEnd: milesPastEnd(route)
+            ).latestStretch(stopCount: stops.filter { $0.mile > 0 && $0.mile < tripMiles }.count)
             if plan != fuelPlan { fuelPlan = plan }
             return
         }

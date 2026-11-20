@@ -1847,17 +1847,13 @@ struct ContentView: View {
 
     @Namespace private var mapScope
 
-    /// The fuel lines of the road picked in Trip Options: up from the moment
-    /// Fuel stations is opened until the options close, redrawn as stations
-    /// are added. Leaving the list with too few stations says so (P9).
+    /// The fuel lines of the road picked in Trip Options: up only while Fuel
+    /// stations is open (owner, 2026-11-20), redrawn as stations are added.
+    /// Leaving the list with too few stations says so (P9).
     private func syncFuelPlan(leftFuel: Bool = false) {
         guard model.mode == .choosing else { return }
         if leftFuel { model.warnShortFuelPlan() }
-        if stageModel.stage != .tripOptions {
-            fuelLinesOn = false
-        } else if stageModel.option == .fuel {
-            fuelLinesOn = true
-        }
+        fuelLinesOn = stageModel.stage == .tripOptions && stageModel.option == .fuel
         model.fuelPlanRouteID = fuelLinesOn ? stageModel.routeID : nil
         model.recomputeFuelPlan()
     }

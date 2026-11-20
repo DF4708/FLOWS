@@ -52,6 +52,17 @@ struct FuelPlan: Equatable, Sendable {
     let shortfallMiles: Double
 
     static let unknown = FuelPlan(points: [], status: .unknown, shortfallMiles: 0)
+
+    /// Trip planning shows one yellow and one red line at a time (owner,
+    /// 2026-11-20): those of the stretch after the last fuel stop the tank
+    /// reaches. `stopCount` is the fuel stops on the road; when they cover
+    /// the trip that stretch is the one after the last of them, which may
+    /// have no lines at all.
+    func latestStretch(stopCount: Int) -> FuelPlan {
+        let last = status == .covered ? stopCount : (points.map(\.leg).max() ?? 0)
+        return FuelPlan(
+            points: points.filter { $0.leg == last }, status: status, shortfallMiles: shortfallMiles)
+    }
 }
 
 enum FuelPoints {
