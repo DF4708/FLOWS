@@ -2071,7 +2071,7 @@ final class AppModel: ObservableObject {
     /// Newest re-plan wins.
     private var stopReplanToken = 0
     /// Stops still to drive after the one being driven to (set at GO).
-    private var stopQueue: [(coordinate: CLLocationCoordinate2D, name: String)] = []
+    private var stopQueue: [(coordinate: CLLocationCoordinate2D, name: String, isFuel: Bool)] = []
 
     struct PlannedStop: Identifiable, Equatable {
         let id = UUID()
@@ -6134,13 +6134,18 @@ final class AppModel: ObservableObject {
         stopBaseRoute = nil
         drivePins = stops
         if let first = stops.first {
-            stopQueue = stops.dropFirst().map { ($0.item.placemark.coordinate, $0.name) }
+            stopQueue = stops.dropFirst().map { ($0.item.placemark.coordinate, $0.name, $0.isFuel) }
             Task { [weak self] in
                 guard let self else { return }
                 if await self.addStop(first.item) == false {
                     // The stops are not driven, so their pins go too.
                     self.stopQueue = []
                     self.drivePins = []
+                } else if first.isFuel, self.pendingStopName == first.name {
+                    // A station picked in Fuel stations is a fill-up even when
+                    // its map item carries no gas category: arriving asks the
+                    // fuel question.
+                    self.pendingStopKind = .gas
                 }
             }
         }
@@ -8369,7 +8374,7 @@ final class AppModel: ObservableObject {
     ) {
         guard let dest = finalDestination else { return }
         let gen = tripGeneration
-        let target = stopQueue.first ?? (dest.coordinate, dest.name)
+        let target = stopQueue.first.map { ($0.coordinate, $0.name) } ?? (dest.coordinate, dest.name)
         Task { [weak self] in
             guard let self else { return }
             let onward = await self.withAttributesIfFiltered(
@@ -8399,7 +8404,8 @@ final class AppModel: ObservableObject {
         guard let next = stopQueue.first else { return }
         stopQueue.removeFirst()
         pendingStopName = next.name
-        pendingStopKind = nil
+        // A station picked in Fuel stations asks the fuel question on arrival.
+        pendingStopKind = next.isFuel ? .gas : nil
         planContinuation(from: next.coordinate, name: next.name, like: leg)
     }
 
