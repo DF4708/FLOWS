@@ -142,7 +142,8 @@ final class VehicleTrackTests: XCTestCase {
 
     /// The whole drawing over every camera angle and turn (owner,
     /// 2026-11-16): the roof when flat, the back leaning into a turn while
-    /// the camera follows, then the side pointing the way of the turn.
+    /// the camera follows, then the side pointing the way the vehicle really
+    /// heads on the screen (owner, 2026-11-20: the cab faced backwards).
     func testTheDrawingEasesFromTheBackIntoATurn() {
         for tenth in -1800...1800 {
             let delta = Double(tenth) / 10
@@ -155,12 +156,14 @@ final class VehicleTrackTests: XCTestCase {
                 pitchDegrees: 60, relativeBearing: delta, following: true)
             if abs(delta) >= VehicleAspect.turnViewDegrees {
                 XCTAssertEqual(chase.aspect, .side)
-                XCTAssertEqual(chase.pointsRight, delta > 0, "a right turn points right")
+                XCTAssertEqual(
+                    chase.pointsRight, delta < 0,
+                    "the vehicle turned right of the camera points right")
                 XCTAssertEqual(chase.turnDegrees, 0)
             } else {
                 XCTAssertEqual(chase.aspect, .rear)
                 XCTAssertLessThanOrEqual(abs(chase.turnDegrees), VehicleAspect.maxLeanDegrees)
-                XCTAssertEqual(chase.turnDegrees.sign, delta.sign, "it leans into the turn")
+                XCTAssertEqual(chase.turnDegrees.sign, (-delta).sign, "it leans into the turn")
             }
 
             let free = VehicleAspect.drawing(
@@ -195,21 +198,24 @@ final class VehicleTrackTests: XCTestCase {
         XCTAssertFalse(VehicleShape.car.art(left).mirrored)
         XCTAssertFalse(VehicleShape.semi.art(right).mirrored)
         XCTAssertTrue(VehicleShape.semi.art(left).mirrored)
-        // A car's back view leans; a truck stays on its wheels and does not
-        // flip on a small wobble either way.
+        // A back view leans into the turn and never flips on a small wobble
+        // either way: the car's symbol and the hand-drawn truck and bus views
+        // (owner's video notes, 9d32061) alike.
         for lean in [-10.0, 10.0] {
             let back = VehicleDrawing(aspect: .rear, pointsRight: lean > 0, turnDegrees: lean)
             XCTAssertEqual(VehicleShape.car.art(back).turnDegrees, lean)
-            XCTAssertEqual(VehicleShape.semi.art(back).turnDegrees, 0)
+            XCTAssertEqual(VehicleShape.semi.art(back).turnDegrees, lean)
             XCTAssertFalse(VehicleShape.semi.art(back).mirrored)
-            XCTAssertEqual(VehicleShape.bus.art(back).turnDegrees, 0)
+            XCTAssertEqual(VehicleShape.bus.art(back).turnDegrees, lean)
+            XCTAssertFalse(VehicleShape.bus.art(back).mirrored)
         }
-        // Flat on the map a car's roof turns to its heading; a truck heading
-        // left is flipped, and is never stood on its tail.
+        // Flat on the map the roof turns to the heading, never flipped: the
+        // drawn truck has a real top view, so it points its nose the way it
+        // goes.
         let west = VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: -90)
         XCTAssertEqual(VehicleShape.car.art(west).turnDegrees, -90)
-        XCTAssertTrue(VehicleShape.semi.art(west).mirrored)
-        XCTAssertEqual(VehicleShape.semi.art(west).turnDegrees, 0)
+        XCTAssertFalse(VehicleShape.semi.art(west).mirrored)
+        XCTAssertEqual(VehicleShape.semi.art(west).turnDegrees, -90)
     }
 
     // MARK: what shape it is
