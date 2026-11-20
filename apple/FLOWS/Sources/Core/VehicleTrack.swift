@@ -230,6 +230,18 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
     /// to point left when it clearly heads left on a flat map, and it never
     /// turns onto its tail.
     func art(_ drawing: VehicleDrawing) -> (symbol: String, mirrored: Bool, turnDegrees: Double) {
+        // Hand-drawn art has a real view for every angle: it is never flipped
+        // onto its tail. The back and top views turn with the drawing (the top
+        // one so its nose points the way of travel); the side view is flipped
+        // to point the way of the turn; the front view stays square.
+        if hasCustomArt {
+            let name = artName(drawing.aspect)
+            switch drawing.aspect {
+            case .side: return (name, !drawing.pointsRight, 0)
+            case .front: return (name, false, 0)
+            case .rear, .top: return (name, false, drawing.turnDegrees)
+            }
+        }
         let name = symbol(drawing.aspect)
         guard let artRight = sideArtPointsRight(drawing.aspect) else {
             // The bus is the same from every angle; the rest have real views.
@@ -244,6 +256,22 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
         case .rear, .front: wantRight = artRight
         }
         return (name, wantRight != artRight, 0)
+    }
+
+    /// Shapes with no real views in the symbol set, drawn by hand instead
+    /// (UI/Walkthrough/VehicleArt.swift): every one but the car and the SUV.
+    var hasCustomArt: Bool {
+        switch self {
+        case .car, .suv: return false
+        default: return true
+        }
+    }
+
+    /// The name the map marker draws: a hand-drawn view's name, or the SF
+    /// Symbol for the car family. `symbol(_:)` stays the SF name for places
+    /// that can only show a symbol.
+    func artName(_ aspect: VehicleAspect) -> String {
+        hasCustomArt ? "flows.\(rawValue).\(aspect.rawValue)" : symbol(aspect)
     }
 
     func symbol(_ aspect: VehicleAspect) -> String {

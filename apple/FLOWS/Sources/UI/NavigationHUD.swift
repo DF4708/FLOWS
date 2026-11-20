@@ -155,6 +155,10 @@ struct NavigationHUD: View {
             // a crash check-in takes the pop-up band under it (its buttons
             // never scroll away).
             WindowBox(slot: .banners, probe: true) { bannerContent }
+                .onChange(of: bannersFlushLeft, initial: true) { _, flush in
+                    registry.setBannersFlushLeft(flush)
+                }
+                .onDisappear { registry.setBannersFlushLeft(false) }
             PopupHost()
             // Typing a station search in a short window leaves only the
             // strip above the keyboard: the directions window and the drive
@@ -360,6 +364,17 @@ struct NavigationHUD: View {
     /// aside so the check-in, the alerts and the drive bar all fit.
     private var checkInInShortWindow: Bool {
         isShort && model.crash.state != .idle
+    }
+
+    /// A red shelter alert on a phone with no call up and the gauge tucked
+    /// away: the banner is wider and shorter, its left edge on the
+    /// directions card's, so it never covers the vehicle icon.
+    private var bannersFlushLeft: Bool {
+        guard registry.windowClass == .phone, model.activeCall == nil, !instrumentsFit,
+            let warning = model.imminentWarning, !model.imminentWarningTucked,
+            warning.action == .shelter
+        else { return false }
+        return true
     }
 
     /// Everything that arrives at the top — the offline pill, alerts,
@@ -2023,35 +2038,61 @@ struct NavigationHUD: View {
     // MARK: imminent hazard — shared banner (also shown while planning)
 
     private func imminentBanner(_ warning: AppModel.ImminentWarning) -> some View {
-        ImminentBannerView(
+        let kind = ShelterPolicy.kind(
+            forEvent: warning.event, severityScore: warning.severityScore)
+        let live = model.mode == .navigating
+        return ImminentBannerView(
             warning: warning, isCompact: isCompact,
             // Its X tucks it into the tray with the other icons; the warning
             // is still in force and a tap brings it back.
             onDismiss: { model.tuckImminentWarning() },
             onShelterDelay: warning.action == .shelter
-                ? {
-                    model.beginShelter(for: warning)
-                    // Only look for a place when a place is the answer — for a
-                    // visibility or hydroplaning hazard the vehicle IS shelter.
-                    if ShelterPolicy.kind(
-                        forEvent: warning.event,
-                        severityScore: warning.severityScore)
-                        != .inVehicle
-                    {
-                        // A fresh search brings a tucked stop list back out.
-                        model.collapsedPanels.remove("stops")
-                        Task {
-                            await model.poi.request(
-                                .shelter,
-                                aheadOf: model.effectivePosition)
-                        }
-                    }
-                } : nil,
+                ? { findShelter(for: warning, kind: kind) } : nil,
             onFindRest: warning.action == .restArea
                 ? {
                     model.collapsedPanels.remove("stops")
                     Task { await model.poi.request(.rest, aheadOf: model.effectivePosition) }
-                } : nil)
+                } : nil,
+            liveLine: live && warning.action == .shelter ? liveWarningLine(warning, kind: kind) : nil,
+            vehicle: model.vehicleShape)
+    }
+
+    /// "Tornado warning 6 miles ahead, moving northeast at 35mph, shelter
+    /// until 2:15pm." — the short line a live drive shows instead of the
+    /// long message.
+    private func liveWarningLine(
+        _ warning: AppModel.ImminentWarning, kind: ShelterPolicy.Kind
+    ) -> String {
+        var miles: Double?
+        if let at = warning.incidentCoordinate, let here = model.effectivePosition {
+            miles = POIRanking.meters(at, here) / 1609.344
+        }
+        return LiveWarning.liveLine(
+            event: warning.event, wait: kind == .inVehicle, miles: miles,
+            motion: warning.motion, until: warning.expires)
+    }
+
+    /// "Find Shelter": pick the best shelter ahead on the road, route to it
+    /// (or make it the next stop), and say so. The wait timer and ETA
+    /// allowance still begin, as before.
+    private func findShelter(for warning: AppModel.ImminentWarning, kind: ShelterPolicy.Kind) {
+        model.beginShelter(for: warning)
+        // Only look for a place when a place is the answer: for a
+        // visibility or hydroplaning hazard the vehicle IS shelter.
+        guard kind != .inVehicle else { return }
+        // A fresh search brings a tucked stop list back out.
+        model.collapsedPanels.remove("stops")
+        Task {
+            await model.poi.request(.shelter, aheadOf: model.effectivePosition)
+            guard model.mode == .navigating, let best = model.poi.results.first else { return }
+            if await model.addStop(best.item) {
+                let words = LiveWarning.chosenLine(
+                    name: BrandMark.displayName(best.item.name ?? "shelter"),
+                    meters: best.aheadMeters)
+                model.showPlaceNote(words)
+                DriveVoice.shared.speak(words, force: true)
+            }
+        }
     }
 
     /// Sheltering time already added to the ETA — visible so the driver
@@ -2319,6 +2360,13 @@ struct NavigationHUD: View {
         bannerCompass(inline: inline)
     }
 
+    /// The side to light for this instruction, with the exit rule (LaneTiming.laneSide).
+    private func exitAwareSide(instruction: String, lanes: [LaneData.Lane]) -> ManeuverSymbol.Side {
+        let raw = model.location.latest?.speed ?? -1
+        return LaneTiming.laneSide(
+            instruction: instruction, lanes: lanes, speedMps: raw >= 0 ? raw : .nan)
+    }
+
     /// The lane box: one arrow per lane (LaneBox), lit green where to be.
     /// Arrival keeps its pin; a single arrow is drawn large, many smaller so
     /// a five-lane interchange still fits the window.
@@ -2328,8 +2376,7 @@ struct NavigationHUD: View {
         let arrows = LaneBox.arrows(
             lanes: lanes,
             recommended: LaneData.recommended(
-                lanes: lanes,
-                maneuver: ManeuverSymbol.side(of: instruction)),
+                lanes: lanes, maneuver: exitAwareSide(instruction: instruction, lanes: lanes)),
             instruction: instruction)
         let arriving = ManeuverSymbol.symbol(for: instruction) == "mappin.circle.fill"
         let single: CGFloat = live ? 32 : 26
@@ -2359,8 +2406,7 @@ struct NavigationHUD: View {
         let lanes = model.upcomingLanes
         if !lanes.isEmpty {
             let lit = LaneData.recommended(
-                lanes: lanes,
-                maneuver: ManeuverSymbol.side(of: instruction))
+                lanes: lanes, maneuver: exitAwareSide(instruction: instruction, lanes: lanes))
             return LaneData.summary(lanes: lanes, recommended: lit)
         }
         return LaneGuidance.advice(for: instruction)?.text
@@ -2673,7 +2719,7 @@ struct NavigationHUD: View {
                 model.recenterRequested = true
             } label: {
                 VehicleZoomIcon(
-                    size: barButtonHeight * 0.5, symbol: model.vehicleShape.symbol(.side)
+                    size: barButtonHeight * 0.5, symbol: model.vehicleShape.artName(.side)
                 )
                 .frame(maxWidth: wide ? .infinity : barButtonHeight)
                 .frame(minWidth: barButtonHeight, minHeight: barButtonHeight, maxHeight: barButtonHeight)

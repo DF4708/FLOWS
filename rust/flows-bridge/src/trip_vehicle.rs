@@ -152,6 +152,13 @@ mod ffi {
             has_combined_rating: bool,
             other_weight_lbs: f64,
         ) -> f64;
+        fn flows_trip_vehicle_weight_slider_top(
+            base_lbs: f64,
+            rating_a_lbs: f64,
+            has_rating_a: bool,
+            rating_b_lbs: f64,
+            has_rating_b: bool,
+        ) -> f64;
         fn flows_trip_vehicle_box_truck_sizes() -> Vec<f64>;
         fn flows_trip_vehicle_box_truck_size_for(length_ft: f64) -> Vec<f64>;
         fn flows_trip_vehicle_rig_height_feet(
@@ -611,6 +618,22 @@ pub fn flows_trip_vehicle_towing_slider_most(
             has_combined_rating.then_some(combined_rating_lbs),
             other_weight_lbs,
         ))
+    })
+}
+/// The right end of a weight slider, past the heavier rating given.
+pub fn flows_trip_vehicle_weight_slider_top(
+    base_lbs: f64,
+    rating_a_lbs: f64,
+    has_rating_a: bool,
+    rating_b_lbs: f64,
+    has_rating_b: bool,
+) -> f64 {
+    contain(base_lbs, || {
+        tv::weight_slider_top(
+            base_lbs,
+            has_rating_a.then_some(rating_a_lbs),
+            has_rating_b.then_some(rating_b_lbs),
+        )
     })
 }
 /// Four numbers a row: box length ft, clearance ft, empty lb, most loaded lb.

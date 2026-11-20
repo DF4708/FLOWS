@@ -5549,3 +5549,98 @@ fn seeded_summary_lines_name_their_family() {
     assert_eq!(family(""), None);
     assert_eq!(family("Storms are common here in some seasons."), None);
 }
+
+#[test]
+fn live_warning_words_and_traffic_stretch() {
+    use flows_core::live_warning as lw;
+    // The storm comes FROM 245 degrees, so it moves toward 65 (northeast).
+    let m = lw::storm_motion("TORNADO...RADAR INDICATED...STORM...245DEG...30KT...34.5N 98.1W");
+    assert_eq!(m[0], 65.0);
+    assert_eq!(m[1], 35.0);
+    assert_eq!(lw::compass_word(m[0]), "northeast");
+    assert_eq!(lw::compass_word(0.0), "north");
+    assert_eq!(lw::compass_word(359.0), "north");
+    assert_eq!(lw::compass_word(180.0), "south");
+    assert_eq!(lw::compass_word(f64::NAN), "");
+    assert_eq!(lw::storm_motion("...090DEG...10KT...")[0], 270.0);
+    assert_eq!(lw::storm_motion("...270DEG...10KT...")[0], 90.0);
+    for none in [
+        "",
+        "no motion here",
+        "...245DEG...",
+        "...30KT...",
+        "...400DEG...30KT...",
+        "...245DEG...0KT...",
+    ] {
+        let n = lw::storm_motion(none);
+        assert!(n[0].is_nan() && n[1].is_nan(), "{none}");
+    }
+    assert_eq!(
+        lw::live_line("Tornado Warning", false, 6.2, 65.0, 35.0, "2:15pm"),
+        "Tornado warning 6 miles ahead, moving northeast at 35mph, shelter until 2:15pm."
+    );
+    assert_eq!(
+        lw::live_line("TORNADO WARNING", true, 1.0, f64::NAN, f64::NAN, ""),
+        "Tornado warning 1 mile ahead."
+    );
+    assert_eq!(
+        lw::live_line("Flash Flood Warning", true, 0.2, 90.0, 12.0, "5:00pm"),
+        "Flash flood warning less than a mile ahead, moving east at 12mph, wait until 5:00pm."
+    );
+    assert_eq!(
+        lw::live_line(
+            "Tornado Warning",
+            false,
+            f64::NAN,
+            f64::NAN,
+            f64::NAN,
+            "2:15pm"
+        ),
+        "Tornado warning ahead, shelter until 2:15pm."
+    );
+    assert_eq!(
+        lw::shelter_top_line(2, 2),
+        "Take shelter, NOW in a sturdy building. Do NOT stay in your truck."
+    );
+    assert_eq!(
+        lw::shelter_top_line(2, 0),
+        "Take shelter, NOW in a sturdy building. Do NOT stay in your car."
+    );
+    assert_eq!(
+        lw::shelter_top_line(2, 99),
+        "Take shelter, NOW in a sturdy building."
+    );
+    assert_eq!(lw::shelter_top_line(0, 0), "");
+    assert_eq!(lw::shelter_top_line(1, 0), "");
+    assert_eq!(
+        lw::shelter_chosen_line("Library", 3218.688),
+        "Going to Library, 2 miles ahead."
+    );
+    assert_eq!(
+        lw::shelter_chosen_line(" ", f64::NAN),
+        "Going to the nearest shelter."
+    );
+
+    // Traffic ahead: the spoken notice and the jammed stretch.
+    assert_eq!(
+        traffic_ahead::spoken_notice(8.2, 3.0),
+        "Traffic ahead, expect to slow down to 8 miles per hour in three minutes."
+    );
+    assert_eq!(
+        traffic_ahead::spoken_notice(1.0, 1.0),
+        "Traffic ahead, expect to slow down to 1 mile per hour in one minute."
+    );
+    assert_eq!(
+        traffic_ahead::spoken_notice(20.0, 45.0),
+        "Traffic ahead, expect to slow down to 20 miles per hour in forty-five minutes."
+    );
+    let typical = traffic_ahead::typical_mph(600.0, 10_000.0);
+    assert!((typical - 37.28).abs() < 0.01);
+    assert!(traffic_ahead::typical_mph(0.0, 10_000.0).is_nan());
+    let l = traffic_ahead::stretch_length_m(300.0, 10.0, typical);
+    let (v, big_v) = (10.0 * 0.44704, typical * 0.44704);
+    assert!((l / v - l / big_v - 300.0).abs() < 1e-6);
+    assert!(traffic_ahead::stretch_length_m(300.0, 40.0, 30.0).is_nan());
+    assert!(traffic_ahead::stretch_length_m(0.0, 10.0, 30.0).is_nan());
+    assert!(traffic_ahead::stretch_length_m(300.0, f64::NAN, 30.0).is_nan());
+}

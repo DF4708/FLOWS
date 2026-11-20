@@ -138,15 +138,14 @@ struct PopupBand: View {
         (33, Theme.riskYellow),
         (50, Color(red: 0.62, green: 0.80, blue: 0.20)),
         (75, Theme.riskGreen),
+        (100, Color(red: 0.13, green: 0.62, blue: 0.30)),
     ]
 
     private var fuelQuestion: some View {
         VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-            Text(
-                "FLOWS hasn't recorded a stop for fuel, please consider stopping at the next station. Please correct me if this is incorrect and you're at least:"
-            )
-            .scaledFont(size: 15, weight: .bold)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("What's your new fuel level?")
+                .scaledFont(size: 15, weight: .bold)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: GoldenLive.gap(8)) {
                 ForEach(Self.fuelChoices, id: \.percent) { choice in
                     Button {
@@ -155,7 +154,7 @@ struct PopupBand: View {
                         VStack(spacing: 2) {
                             Image(systemName: "fuelpump.fill")
                                 .scaledFont(size: 20, weight: .bold)
-                            Text("\(choice.percent)%")
+                            Text(choice.percent == 100 ? "Full" : "\(choice.percent)%")
                                 .scaledFont(size: 15, weight: .heavy)
                         }
                         .foregroundStyle(.black.opacity(0.85))
@@ -165,7 +164,7 @@ struct PopupBand: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Tank \(choice.percent) percent")
+                    .accessibilityLabel(choice.percent == 100 ? "Tank full" : "Tank \(choice.percent) percent")
                 }
             }
         }

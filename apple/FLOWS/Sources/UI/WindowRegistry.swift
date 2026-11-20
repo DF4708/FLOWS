@@ -24,6 +24,7 @@ final class WindowRegistry: ObservableObject {
     private var goldenSize: CGSize?
     private var safe = WindowInsets()
     private var bannersHeight: CGFloat = 0
+    private var bannersFlushLeft = false
     private var contentHeights: [WindowSlot: CGFloat] = [:]
     private var probeHeights: [WindowSlot: [UUID: CGFloat]] = [:]
     /// How wide the drive bar drew (it hugs its buttons on a wide window).
@@ -66,6 +67,7 @@ final class WindowRegistry: ObservableObject {
     /// Column layout: where an entry's icon draws, nil while its window shows.
     func entryIcon(_ key: String) -> CGRect? { result.entryIcons[key] }
     var bandWidth: CGFloat { result.bandWidth }
+    var bannersWidth: CGFloat { result.bannersWidth }
     var menuRender: CGRect { result.menuRender }
     var instrumentRoom: CGFloat { result.instrumentRoom }
     var metrics: WindowLayout.Metrics { WindowLayout.metrics(goldenSize ?? screen) }
@@ -136,6 +138,13 @@ final class WindowRegistry: ObservableObject {
     func setPopupHeight(_ height: CGFloat?) {
         guard height != popupHeight else { return }
         popupHeight = height
+        relayout()
+    }
+
+    /// Phone, driving: the banners reach out to the directions card's left edge.
+    func setBannersFlushLeft(_ flush: Bool) {
+        guard flush != bannersFlushLeft else { return }
+        bannersFlushLeft = flush
         relayout()
     }
 
@@ -314,7 +323,7 @@ final class WindowRegistry: ObservableObject {
             // weight chip under a tall red alert.
             bannersHeight: min(bannersHeight, screen.height * 0.382),
             contentHeights: contentHeights, iconCount: baseIconCount, column: column,
-            barWidth: barWidth)
+            barWidth: barWidth, bannersFlushLeft: bannersFlushLeft)
         var next = WindowLayout.layout(input)
         // A window with no room shows as an icon, and that icon takes a
         // place in the strip, which can take room from the others.
@@ -363,7 +372,7 @@ struct WindowBox<Content: View>: View {
         ZStack {
             if probe {
                 content
-                    .frame(width: max(registry.bandWidth, 1))
+                    .frame(width: max(slot == .banners ? registry.bannersWidth : registry.bandWidth, 1))
                     .fixedSize(horizontal: false, vertical: true)
                     .hidden()
                     .allowsHitTesting(false)

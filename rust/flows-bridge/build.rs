@@ -33,6 +33,7 @@ const BRIDGES: &[&str] = &[
     "src/hazard_feeds.rs",
     "src/intl_weather.rs",
     "src/learning.rs",
+    "src/live_warning.rs",
     "src/leg_geometry.rs",
     "src/long_trips.rs",
     "src/maneuver.rs",

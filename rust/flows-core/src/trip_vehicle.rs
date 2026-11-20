@@ -1047,6 +1047,27 @@ pub fn towing_slider_most(
     Some(most.max(0.0))
 }
 
+/// The right end of a weight slider: `base_lbs` unless a rating is heavier,
+/// then the heaviest rating rounded up to the next 1,000 lb and 10 % past it
+/// (also on a 1,000 lb step), so the slider's red line, which stops at a
+/// rating, never sits off its right end. A rating that is not a positive
+/// finite number is skipped. Panics: none.
+#[must_use]
+pub fn weight_slider_top(
+    base_lbs: f64,
+    rating_a_lbs: Option<f64>,
+    rating_b_lbs: Option<f64>,
+) -> f64 {
+    let heaviest = [rating_a_lbs, rating_b_lbs]
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .fold(0.0_f64, f64::max);
+    let rounded = (heaviest / 1000.0).ceil() * 1000.0;
+    let roomy = (rounded * 11.0 / 10000.0).ceil() * 1000.0;
+    base_lbs.max(roomy)
+}
+
 /// Rental box trucks by box length: `(box length ft, clearance height ft,
 /// empty weight lb, most loaded weight lb)`. The secondary-market baseline
 /// for a box truck with no maker data (owner, 2026-11-14). Sources, read
@@ -1713,6 +1734,33 @@ pub fn swift_words(lower: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weight_slider_top_covers_the_ratings() {
+        // A semi rated 80,000 lb: the slider reaches past its red line.
+        assert_eq!(
+            weight_slider_top(40000.0, Some(80000.0), Some(80000.0)),
+            88000.0
+        );
+        // The heavier of the two ratings decides; 10 % past 61,000, on 1,000 lb.
+        assert_eq!(
+            weight_slider_top(45000.0, Some(12500.0), Some(60250.0)),
+            68000.0
+        );
+        // A light vehicle keeps the base end.
+        assert_eq!(weight_slider_top(40000.0, Some(6000.0), None), 40000.0);
+        assert_eq!(weight_slider_top(40000.0, None, None), 40000.0);
+        // A rating that is not a positive number is skipped.
+        assert_eq!(
+            weight_slider_top(40000.0, Some(f64::NAN), Some(-5.0)),
+            40000.0
+        );
+        // The red line never sits off the right end.
+        for g in [8600.0, 26001.0, 33000.0, 52000.0, 80000.0, 140000.0] {
+            let top = weight_slider_top(40000.0, Some(g), None);
+            assert!(towing_slider_most(Some(g), None, 0.0).is_some_and(|m| m <= top));
+        }
+    }
 
     fn burn() -> RouteBurn {
         RouteBurn {

@@ -1763,6 +1763,28 @@ extension __swift_bridge__$Option$FlowsLearningEta {
 }
 
 
+public func flows_live_warning_motion<GenericToRustStr: ToRustStr>(_ description: GenericToRustStr) -> RustVec<Double> {
+    return description.toRustStr({ descriptionAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_live_warning_motion(descriptionAsRustStr))
+    })
+}
+public func flows_live_warning_line<GenericToRustStr: ToRustStr>(_ event: GenericToRustStr, _ wait: Bool, _ miles: Double, _ toward_degrees: Double, _ mph: Double, _ until: GenericToRustStr) -> RustString {
+    return until.toRustStr({ untilAsRustStr in
+        return event.toRustStr({ eventAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_live_warning_line(eventAsRustStr, wait, miles, toward_degrees, mph, untilAsRustStr))
+    })
+    })
+}
+public func flows_live_warning_top_line(_ kind: Int64, _ vehicle: Int64) -> RustString {
+    RustString(ptr: __swift_bridge__$flows_live_warning_top_line(kind, vehicle))
+}
+public func flows_live_warning_chosen_line<GenericToRustStr: ToRustStr>(_ name: GenericToRustStr, _ meters: Double) -> RustString {
+    return name.toRustStr({ nameAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_live_warning_chosen_line(nameAsRustStr, meters))
+    })
+}
+
+
 public func flows_leg_geometry(_ lats: UnsafeBufferPointer<Double>, _ lons: UnsafeBufferPointer<Double>, _ step_counts: UnsafeBufferPointer<Int64>) -> FlowsLegGeometry {
     FlowsLegGeometry(ptr: __swift_bridge__$flows_leg_geometry(lats.toFfiSlice(), lons.toFfiSlice(), step_counts.toFfiSlice()))
 }
@@ -3810,6 +3832,15 @@ public func flows_traffic_clear_minutes(_ delays: UnsafeBufferPointer<Double>) -
 public func flows_traffic_choose(_ through_s: Double, _ around_s: Double, _ around_legal: Bool, _ clear_s: Double, _ to_jam_s: Double, _ min_save_s: Double) -> Int64 {
     __swift_bridge__$flows_traffic_choose(through_s, around_s, around_legal, clear_s, to_jam_s, min_save_s)
 }
+public func flows_traffic_typical_mph(_ typical_s: Double, _ route_m: Double) -> Double {
+    __swift_bridge__$flows_traffic_typical_mph(typical_s, route_m)
+}
+public func flows_traffic_stretch_length(_ delay_s: Double, _ jam_mph: Double, _ typical_mph: Double) -> Double {
+    __swift_bridge__$flows_traffic_stretch_length(delay_s, jam_mph, typical_mph)
+}
+public func flows_traffic_spoken_notice(_ jam_mph: Double, _ to_jam_min: Double) -> RustString {
+    RustString(ptr: __swift_bridge__$flows_traffic_spoken_notice(jam_mph, to_jam_min))
+}
 public func flows_rest_evaluate(_ inputs: UnsafeBufferPointer<Double>) -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_rest_evaluate(inputs.toFfiSlice()))
 }
@@ -4932,6 +4963,9 @@ public func flows_trip_vehicle_estimated_empty_weight_lbs(_ gvwr_lbs: Double) ->
 }
 public func flows_trip_vehicle_towing_slider_most(_ own_rating_lbs: Double, _ has_own_rating: Bool, _ combined_rating_lbs: Double, _ has_combined_rating: Bool, _ other_weight_lbs: Double) -> Double {
     __swift_bridge__$flows_trip_vehicle_towing_slider_most(own_rating_lbs, has_own_rating, combined_rating_lbs, has_combined_rating, other_weight_lbs)
+}
+public func flows_trip_vehicle_weight_slider_top(_ base_lbs: Double, _ rating_a_lbs: Double, _ has_rating_a: Bool, _ rating_b_lbs: Double, _ has_rating_b: Bool) -> Double {
+    __swift_bridge__$flows_trip_vehicle_weight_slider_top(base_lbs, rating_a_lbs, has_rating_a, rating_b_lbs, has_rating_b)
 }
 public func flows_trip_vehicle_box_truck_sizes() -> RustVec<Double> {
     RustVec(ptr: __swift_bridge__$flows_trip_vehicle_box_truck_sizes())

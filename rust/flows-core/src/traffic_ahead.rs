@@ -81,3 +81,97 @@ pub fn choose(
     }
     i64::from(around_s + min_save_s.max(0.0) < through_s)
 }
+
+/// The usual speed on the probed stretch, in miles per hour: the route over
+/// its typical time. NaN when either is not a positive number.
+#[must_use]
+pub fn typical_mph(typical_s: f64, route_m: f64) -> f64 {
+    if typical_s.is_finite() && typical_s > 0.0 && route_m.is_finite() && route_m > 0.0 {
+        route_m / typical_s / MPS_PER_MPH
+    } else {
+        f64::NAN
+    }
+}
+
+/// How long the jammed stretch is, in metres: it costs `delay_s` seconds
+/// over what the same road takes at its usual speed, so the length L solves
+/// L/v - L/V = delay with v the jam speed and V the usual one. NaN when the
+/// jam is not slower than usual or a number is missing.
+#[must_use]
+pub fn stretch_length_m(delay_s: f64, jam_mph: f64, typical_mph: f64) -> f64 {
+    let positive = |x: f64| x.is_finite() && x > 0.0;
+    if !positive(delay_s) || !positive(jam_mph) || !positive(typical_mph) {
+        return f64::NAN;
+    }
+    let (v, free) = (jam_mph * MPS_PER_MPH, typical_mph * MPS_PER_MPH);
+    let per_meter = 1.0 / v - 1.0 / free;
+    if per_meter > 0.0 {
+        delay_s / per_meter
+    } else {
+        f64::NAN
+    }
+}
+
+/// A whole number of minutes as the voice says it: "one" to "ninety-nine",
+/// digits beyond that.
+fn minute_word(n: i64) -> String {
+    const ONES: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    match n {
+        0..=19 => ONES[n as usize].to_string(),
+        20..=99 => {
+            let tens = TENS[(n / 10 - 2) as usize];
+            if n % 10 == 0 {
+                tens.to_string()
+            } else {
+                format!("{tens}-{}", ONES[(n % 10) as usize])
+            }
+        }
+        _ => n.to_string(),
+    }
+}
+
+/// What the phone says for a jam ahead (no pop-up there): "Traffic ahead,
+/// expect to slow down to 8 miles per hour in three minutes."
+#[must_use]
+pub fn spoken_notice(jam_mph: f64, to_jam_min: f64) -> String {
+    let speed = if jam_mph.is_finite() {
+        jam_mph.round().max(1.0) as i64
+    } else {
+        1
+    };
+    let minutes = if to_jam_min.is_finite() {
+        to_jam_min.round().max(1.0) as i64
+    } else {
+        1
+    };
+    let per_hour = if speed == 1 { "mile" } else { "miles" };
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    format!(
+        "Traffic ahead, expect to slow down to {speed} {per_hour} per hour in {} {unit}.",
+        minute_word(minutes)
+    )
+}

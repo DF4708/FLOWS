@@ -103,6 +103,7 @@ pub mod lane_timing;
 pub mod learning;
 pub mod leg_geometry;
 pub mod link_setup;
+pub mod live_warning;
 pub mod long_trips;
 pub mod maneuver;
 pub mod meal_windows;

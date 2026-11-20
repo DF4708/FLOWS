@@ -119,6 +119,9 @@ mod ffi {
             to_jam_s: f64,
             min_save_s: f64,
         ) -> i64;
+        fn flows_traffic_typical_mph(typical_s: f64, route_m: f64) -> f64;
+        fn flows_traffic_stretch_length(delay_s: f64, jam_mph: f64, typical_mph: f64) -> f64;
+        fn flows_traffic_spoken_notice(jam_mph: f64, to_jam_min: f64) -> String;
 
         fn flows_rest_evaluate(inputs: &[f64]) -> Vec<f64>;
         fn flows_rest_miles_shown(
@@ -470,6 +473,22 @@ pub fn flows_traffic_choose(
             to_jam_s,
             min_save_s,
         )
+    })
+}
+
+pub fn flows_traffic_typical_mph(typical_s: f64, route_m: f64) -> f64 {
+    contain(f64::NAN, || traffic_ahead::typical_mph(typical_s, route_m))
+}
+
+pub fn flows_traffic_stretch_length(delay_s: f64, jam_mph: f64, typical_mph: f64) -> f64 {
+    contain(f64::NAN, || {
+        traffic_ahead::stretch_length_m(delay_s, jam_mph, typical_mph)
+    })
+}
+
+pub fn flows_traffic_spoken_notice(jam_mph: f64, to_jam_min: f64) -> String {
+    contain("-".to_string(), || {
+        traffic_ahead::spoken_notice(jam_mph, to_jam_min)
     })
 }
 

@@ -76,6 +76,9 @@ struct WindowLayoutInput: Equatable, Sendable {
     var column: [ColumnEntry] = []
     /// The drive bar's drawn width (nil = as wide as the screen allows).
     var barWidth: CGFloat?
+    /// Phone, driving: the banners reach out to the directions card's left
+    /// edge (a red shelter alert with no call and the gauge tucked away).
+    var bannersFlushLeft = false
 }
 
 /// One right-side item: its icon key, and the window that replaces the icon
@@ -97,6 +100,8 @@ struct WindowLayoutResult: Equatable, Sendable {
     /// Width of the banner and pop-up band (always set, so the views can
     /// measure their content at the right width before any band shows).
     var bandWidth: CGFloat = 0
+    /// The banners' own width: the band's, or wider when they sit flush left.
+    var bannersWidth: CGFloat = 0
     /// Where the left menu draws: the menu's slot, but on a portrait phone
     /// the whole column above the bottom, so a menu that grows is never
     /// clamped to the height it had when it was measured.
@@ -215,9 +220,16 @@ enum WindowLayout {
             bandWidth = min(m.popupMax, max(bounds.width - 2 * (m.icon + m.g), 0))
         }
         result.bandWidth = bandWidth
+        result.bannersWidth =
+            input.bannersFlushLeft && cls == .phone && driving
+            ? bounds.midX + bandWidth / 2 - bounds.minX : bandWidth
         if input.bannersHeight > 0 {
+            // Flush left: the left edge lines up with the directions card, the
+            // right edge stays where the centred band had it.
+            let flush = input.bannersFlushLeft && cls == .phone && driving
+            let left = flush ? bounds.minX : bounds.midX - bandWidth / 2
             result.frames[.banners] = CGRect(
-                x: bounds.midX - bandWidth / 2, y: cursor, width: bandWidth,
+                x: left, y: cursor, width: bounds.midX + bandWidth / 2 - left,
                 height: input.bannersHeight)
             cursor += input.bannersHeight + m.g
         }

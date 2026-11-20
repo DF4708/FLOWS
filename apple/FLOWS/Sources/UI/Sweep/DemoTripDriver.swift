@@ -316,12 +316,14 @@ import SwiftUI
             await pause(hold)
             snap("redAlert")
             model.dismissImminentWarning()
-            model.trafficAheadPrompt = TrafficAhead.prompt(
-                mph: 12, delayMinutes: 9, clearMinutes: 20, toJamMinutes: 4)
-            say("SHOW traffic")
-            await pause(hold)
-            snap("traffic")
-            model.trafficAheadPrompt = nil
+            if !AppModel.isPhoneIdiom {
+                model.trafficAheadPrompt = TrafficAhead.prompt(
+                    mph: 12, delayMinutes: 9, clearMinutes: 20, toJamMinutes: 4)
+                say("SHOW traffic")
+                await pause(hold)
+                snap("traffic")
+                model.trafficAheadPrompt = nil
+            }
             model.fuelPrompt = FuelPrompt(lineIndex: 0, colour: .yellow)
             say("SHOW fuel")
             await pause(hold)
@@ -388,9 +390,13 @@ import SwiftUI
             model.dismissImminentWarning()
             expect("the red alert closes", model.imminentWarning == nil)
 
-            model.trafficAheadPrompt = TrafficAhead.prompt(
-                mph: 12, delayMinutes: 9, clearMinutes: 20, toJamMinutes: 4)
-            expect("traffic ahead shows its words", model.trafficAheadPrompt?.text.isEmpty == false)
+            model.raiseTrafficAhead(mph: 12, delayMinutes: 9, clearMinutes: 20, toJamMinutes: 4)
+            if AppModel.isPhoneIdiom {
+                expect("traffic ahead is spoken, not shown, on a phone", model.trafficAheadPrompt == nil)
+            } else {
+                expect(
+                    "traffic ahead shows its words", model.trafficAheadPrompt?.text.isEmpty == false)
+            }
             model.dismissPrompt(.trafficAhead)
             expect("traffic ahead closes", model.trafficAheadPrompt == nil)
 

@@ -469,7 +469,7 @@ final class AppModel: ObservableObject {
     /// The vehicle weight sliders' left end: the empty weight on the next
     /// 100 lb step, kept under the sliders' right end.
     var vehicleWeightSliderFloor: Double {
-        min((vehicleEmptyWeight.lbs / 100).rounded(.up) * 100, 39000)
+        min((vehicleEmptyWeight.lbs / 100).rounded(.up) * 100, vehicleWeightSliderTop - 1000)
     }
     /// The vehicle weight the towing checks use: what the driver set, never
     /// under the empty weight (not set counts as empty, not as nothing).
@@ -2185,6 +2185,7 @@ final class AppModel: ObservableObject {
         trafficOfferNeedsWeigh = false
         trafficOfferDeclined = false
         stagedFasterRoute = nil
+        trafficStretch = nil  // the slow stretch goes with its offer: jam cleared, new road, trip over
         if case .fasterRoute? = pendingVoiceOffer { pendingVoiceOffer = nil }
     }
 
@@ -2260,6 +2261,8 @@ final class AppModel: ObservableObject {
         /// 0…1 severity — decides whether an ordinary open building is
         /// enough shelter or the hazard needs a solid one.
         var severityScore: Double = 0.5
+        /// NWS storm-motion text, read by `LiveWarning.motion`.
+        var motion: String? = nil
 
         // CLLocationCoordinate2D isn't Equatable — compare by value.
         static func == (lhs: ImminentWarning, rhs: ImminentWarning) -> Bool {
@@ -2269,6 +2272,7 @@ final class AppModel: ObservableObject {
                 && lhs.detail == rhs.detail
                 && lhs.sourceURL == rhs.sourceURL
                 && lhs.expires == rhs.expires
+                && lhs.motion == rhs.motion
                 && lhs.onset == rhs.onset
                 && lhs.etaSeconds == rhs.etaSeconds
                 && lhs.reachSpeedMph == rhs.reachSpeedMph
@@ -3396,6 +3400,12 @@ final class AppModel: ObservableObject {
         location.$denied.removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &serviceSubscriptions)
+        // The coloured slow stretch belongs to the road it was read on: any
+        // other route (a leg swap, a reroute off the line, the end of the
+        // trip) takes it off the map, with nothing waiting on the offer.
+        navigation.$route.map { $0?.id }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.trafficStretch = nil }
+            .store(in: &serviceSubscriptions)
         location.$latest.dropFirst()
             .sink { [weak self] fix in
                 guard let self else { return }
@@ -3820,6 +3830,8 @@ final class AppModel: ObservableObject {
     @Published var shortFuelPrompt: ShortFuelPrompt?
     @Published var chargePrompt = false
     @Published var trafficAheadPrompt: TrafficAheadPrompt?
+    /// The slow part of the road ahead while a jam is known; the map colours it.
+    @Published var trafficStretch: TrafficStretch?
     @Published var tooLongPrompt: String?
     @Published var fuelPlan: FuelPlan?
     @Published var restState = RestState.rested
@@ -6719,7 +6731,8 @@ final class AppModel: ObservableObject {
             incidentCoordinate: incident,
             onset: alert.onset,
             expires: alert.expires,
-            severityScore: alert.severityScore)
+            severityScore: alert.severityScore,
+            motion: alert.motion)
         warning.threatRank = hit.threatRank
         if let cached = reachSpeeds[alert.id] {
             warning.reachSpeedMph = cached
@@ -7145,36 +7158,52 @@ final class AppModel: ObservableObject {
                 // own (owner item 9). Gating it here left a driver who hid
                 // the chips sitting in a jam with an equally safe way round.
                 let newDelay = delay >= 8 ? Int(delay.rounded()) : nil
-                // D3: a fresh jam is named in a five-second notice: how slow,
-                // how many minutes lost and, when the learned hours say,
-                // when it should clear.
-                if newDelay != nil, self.trafficDelayMinutes == nil, self.notifyTraffic,
+                // The jam is read on every check while it lasts: the map's
+                // slow stretch follows it whatever the notice switch says;
+                // the switch gates only what is said and shown.
+                if newDelay != nil,
                     let jam = TrafficAhead.jam(
                         expectedSeconds: eta.expectedTravelTime, typicalSeconds: scaledBaseline,
                         routeMeters: horizon, learnedDelaySeconds: learned * 60)
                 {
-                    let area = TrafficArea(fix)
-                    let steps = stride(from: 0.0, through: 120.0, by: 15.0).map { minutesAhead in
-                        Double(
-                            self.trafficModel.predictedDelayMinutes(
-                                routerSeconds: scaledBaseline, area: area,
-                                roadClass: self.currentRoadClass, weather: self.currentTrafficWeather,
-                                at: Date().addingTimeInterval(minutesAhead * 60))) * 60
-                    }
+                    let fresh = self.trafficDelayMinutes == nil
                     // Where the slowdown starts is read from the road ahead,
                     // leg by leg. When it cannot be placed FLOWS is not sure
-                    // enough to say anything (D3): no pop-up, no voice.
+                    // enough to say anything (D3): no pop-up, no voice, no
+                    // coloured stretch.
                     let toJam = await self.minutesToJamStart(
                         from: fix, leg: leg, horizon: horizon, scaledBaseline: scaledBaseline)
                     if Task.isCancelled { return }
-                    if let toJam {
-                        self.trafficAheadPrompt = TrafficAhead.prompt(
+                    let typical = TrafficAhead.typicalMph(
+                        typicalSeconds: scaledBaseline, routeMeters: horizon)
+                    // The map colours the slow part: it starts where the jam
+                    // does and is as long as its delay says.
+                    if let toJam, let typical, self.navigation.route?.id == leg.id,
+                        let length = TrafficAhead.stretchMeters(
+                            delaySeconds: jam.delayMinutes * 60, jamMph: jam.mph,
+                            typicalMph: typical)
+                    {
+                        let start = (self.navigation.guidance?.alongMeters ?? 0) + toJam.meters
+                        self.trafficStretch = TrafficStretch(
+                            startMeters: start, endMeters: start + length,
+                            jamMph: jam.mph, typicalMph: typical)
+                    } else {
+                        self.trafficStretch = nil
+                    }
+                    if fresh, self.notifyTraffic, let toJam {
+                        let area = TrafficArea(fix)
+                        let steps = stride(from: 0.0, through: 120.0, by: 15.0).map { minutesAhead in
+                            Double(
+                                self.trafficModel.predictedDelayMinutes(
+                                    routerSeconds: scaledBaseline, area: area,
+                                    roadClass: self.currentRoadClass,
+                                    weather: self.currentTrafficWeather,
+                                    at: Date().addingTimeInterval(minutesAhead * 60))) * 60
+                        }
+                        self.raiseTrafficAhead(
                             mph: jam.mph, delayMinutes: jam.delayMinutes,
                             clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps),
-                            toJamMinutes: toJam)
-                        if self.voiceAlerts, let said = self.trafficAheadPrompt?.text {
-                            DriveVoice.shared.speak(said)
-                        }
+                            toJamMinutes: toJam.minutes)
                     }
                 }
                 // A FRESH jam is weighed once (not every re-measure of the
@@ -7201,6 +7230,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// True on an iPhone: the phone says a jam out loud and shows no pop-up.
+    static var isPhoneIdiom: Bool {
+        #if os(macOS)
+            return false
+        #else
+            return UIDevice.current.userInterfaceIdiom == .phone
+        #endif
+    }
+
+    /// A jam is ahead. An iPhone speaks "Traffic ahead, expect to slow down
+    /// to 8 miles per hour in three minutes." and shows nothing; every other
+    /// device shows the five-second notice and reads it. The faster-route
+    /// offer is weighed after this either way.
+    func raiseTrafficAhead(
+        mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double
+    ) {
+        if Self.isPhoneIdiom {
+            trafficAheadPrompt = nil
+            if voiceAlerts {
+                DriveVoice.shared.speak(
+                    TrafficAhead.spokenNotice(jamMph: mph, minutesToJam: toJamMinutes))
+            }
+            return
+        }
+        trafficAheadPrompt = TrafficAhead.prompt(
+            mph: mph, delayMinutes: delayMinutes, clearMinutes: clearMinutes,
+            toJamMinutes: toJamMinutes)
+        if voiceAlerts, let said = trafficAheadPrompt?.text {
+            DriveVoice.shared.speak(said)
+        }
+    }
+
     /// Minutes until the slowdown ahead starts (D3), from the map's expected
     /// drive time to points 3, 10, 20, 35, 50, 70 and 100 miles ahead (never
     /// past the probed stretch), stopping at the first slow leg. nil when no
@@ -7208,7 +7269,7 @@ final class AppModel: ObservableObject {
     private func minutesToJamStart(
         from fix: CLLocationCoordinate2D, leg: PlannedRoute, horizon: Double,
         scaledBaseline: Double
-    ) async -> Double? {
+    ) async -> (minutes: Double, meters: Double)? {
         guard horizon > 0, scaledBaseline > 0 else { return nil }
         let along = navigation.guidance?.alongMeters ?? 0
         let marks =
@@ -7231,7 +7292,7 @@ final class AppModel: ObservableObject {
             else { return nil }
             distances.append(meters)
             seconds.append(eta.expectedTravelTime)
-            if let found = TrafficAhead.minutesToJam(
+            if let found = TrafficAhead.jamStart(
                 distances: distances, expectedSeconds: seconds,
                 typicalSecondsPerMeter: scaledBaseline / horizon)
             {

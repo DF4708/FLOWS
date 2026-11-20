@@ -1021,6 +1021,8 @@ final class WeatherAlertService: ObservableObject {
         /// identifiers): an update has a new id, and a dismissal of the old
         /// one carries over to it.
         var references: [String] = []
+        /// NWS `parameters.eventMotionDescription` (storm motion, "...245DEG...30KT...").
+        var motion: String? = nil
     }
 
     // Shared across the concurrent fetchers (SharedISO8601Parser, in the
@@ -1284,8 +1286,16 @@ final class WeatherAlertService: ObservableObject {
                 detail: detail,
                 affectedZones: (props["affectedZones"] as? [String]) ?? [],
                 references: (props["references"] as? [[String: Any]])?
-                    .compactMap { $0["identifier"] as? String } ?? [])
+                    .compactMap { $0["identifier"] as? String } ?? [],
+                motion: Self.motionDescription(props["parameters"] as? [String: Any]))
         }
+    }
+
+    /// The NWS storm-motion text (a one-item list in `parameters`).
+    nonisolated static func motionDescription(_ parameters: [String: Any]?) -> String? {
+        let value = parameters?["eventMotionDescription"]
+        if let list = value as? [String] { return list.first }
+        return value as? String
     }
 
     /// Extract every drawable outer ring from GeoJSON Polygon/MultiPolygon

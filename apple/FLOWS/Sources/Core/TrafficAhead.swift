@@ -43,6 +43,28 @@ enum TrafficAhead {
         return m.isFinite && m >= 0 ? m : nil
     }
 
+    /// The usual speed on the probed stretch, in miles per hour.
+    static func typicalMph(typicalSeconds: Double, routeMeters: Double) -> Double? {
+        let v = flows_traffic_typical_mph(typicalSeconds, routeMeters)
+        return v.isFinite ? v : nil
+    }
+
+    /// How long the jammed stretch is, in metres: the delay over what the
+    /// same road takes at its usual speed. nil when it cannot be told.
+    static func stretchMeters(delaySeconds: Double, jamMph: Double, typicalMph: Double)
+        -> Double?
+    {
+        let v = flows_traffic_stretch_length(delaySeconds, jamMph, typicalMph)
+        return v.isFinite && v > 0 ? v : nil
+    }
+
+    /// What the phone says for a jam ahead: "Traffic ahead, expect to slow
+    /// down to 8 miles per hour in three minutes."
+    static func spokenNotice(jamMph: Double, minutesToJam: Double) -> String {
+        let text = flows_traffic_spoken_notice(jamMph, minutesToJam).text
+        return text == "-" ? "Traffic ahead." : text
+    }
+
     enum Choice: Equatable, Sendable {
         case stay, goAround
     }
@@ -68,6 +90,16 @@ enum TrafficAhead {
     static func minutesToJam(
         distances: [Double], expectedSeconds: [Double], typicalSecondsPerMeter: Double
     ) -> Double? {
+        jamStart(
+            distances: distances, expectedSeconds: expectedSeconds,
+            typicalSecondsPerMeter: typicalSecondsPerMeter)?.minutes
+    }
+
+    /// The same reading, with how many metres ahead the slowdown starts too:
+    /// the middle of the gap between the last clear mark and the first slow one.
+    static func jamStart(
+        distances: [Double], expectedSeconds: [Double], typicalSecondsPerMeter: Double
+    ) -> (minutes: Double, meters: Double)? {
         guard distances.count == expectedSeconds.count, typicalSecondsPerMeter > 0 else {
             return nil
         }
@@ -78,7 +110,9 @@ enum TrafficAhead {
             let usual = (meters - lastMeters) * typicalSecondsPerMeter
             let took = seconds - lastSeconds
             if took >= usual * 1.25, took - usual >= 90 {
-                return lastSeconds / 60
+                // The slowdown began somewhere between the last clear mark and
+                // this one: the middle of that gap, not the clear mark.
+                return ((lastSeconds + seconds) / 2 / 60, (lastMeters + meters) / 2)
             }
             lastMeters = meters
             lastSeconds = seconds

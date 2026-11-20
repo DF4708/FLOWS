@@ -1662,7 +1662,7 @@ struct ContentView: View {
         guard model.mode == .navigating else {
             let aspect = VehicleAspect.forCamera(pitchDegrees: camPitchNow, relativeBearing: 0)
             return VehicleMapIcon(
-                symbol: model.vehicleShape.symbol(aspect),
+                symbol: model.vehicleShape.artName(aspect),
                 color: Self.markerColor(model.vehicleColorName))
         }
         //
@@ -2186,6 +2186,7 @@ struct ContentView: View {
                         style: StrokeStyle(lineWidth: 6, lineCap: .round, dash: [2, 10]))
             }
             riskStrokedRoute(route, opacity: Self.drivingRouteOpacity, bold: true)
+            trafficOverlay(route)
             if model.show3DMap { steepGradeMarkers(route) }
             tollMarkers(route)
             // Long walking estimate: the accurate Apple pedestrian path for
@@ -3316,6 +3317,33 @@ struct ContentView: View {
         return gap > 12 && gap < 800 ? [vehicle, routeStart] : nil
     }
 
+    /// The slow stretch of the road ahead, coloured over the route line the
+    /// way a traffic layer would: orange as the road slows, red in the jam,
+    /// dark red where it is nearly stopped. Nothing when there is no jam.
+    /// The line is as wide as the route line and sits above it.
+    @MapContentBuilder
+    private func trafficOverlay(_ route: PlannedRoute) -> some MapContent {
+        if let stretch = model.trafficStretch {
+            let line = route.fullPolyline.coordinateList
+            ForEach(Array(stretch.pieces(along: line).enumerated()), id: \.offset) { _, piece in
+                MapPolyline(coordinates: piece.coordinates)
+                    .stroke(
+                        Self.trafficColor(piece.band),
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+                    )
+                    .mapOverlayLevel(level: .aboveLabels)
+            }
+        }
+    }
+
+    private static func trafficColor(_ band: TrafficStretch.Band) -> Color {
+        switch band {
+        case .leadIn: return Color(red: 1.0, green: 0.58, blue: 0.0)
+        case .jam: return Color(red: 0.88, green: 0.12, blue: 0.10)
+        case .standstill: return Color(red: 0.52, green: 0.02, blue: 0.08)
+        }
+    }
+
     /// A route drawn as risk-band-colored corridor segments once its weather
     /// has hydrated; a single band-colored stroke before that.
     @MapContentBuilder
@@ -4204,7 +4232,7 @@ struct FilterSlidersCard: View {
                                 // the most this scale may read, given the other.
                                 LimitSlider(
                                     value: $model.towVehicleWeightLbs,
-                                    range: model.vehicleWeightSliderFloor...40000, step: 100,
+                                    range: model.vehicleWeightSliderFloor...model.vehicleWeightSliderTop, step: 100,
                                     most: model.towingVehicleMostLbs)
                             }
                             foldTitle(
@@ -4212,7 +4240,8 @@ struct FilterSlidersCard: View {
                                 folded: $towWeightFolded)
                             if !towWeightFolded {
                                 LimitSlider(
-                                    value: $model.towTrailerWeightLbs, range: 0...45000, step: 100,
+                                    value: $model.towTrailerWeightLbs,
+                                    range: 0...model.trailerWeightSliderTop, step: 100,
                                     most: model.towingTrailerMostLbs)
                             }
                             // Spell out the effect: the whole rig vs posted limits.

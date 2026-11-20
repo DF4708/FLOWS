@@ -28,18 +28,27 @@ struct VehicleMapIcon: View {
 
     var body: some View {
         if puck {
-            // A fixed glyph: the disc is a fixed size, so a glyph that grew
-            // with the text-size setting was cut off by the circle at large
-            // sizes.
-            Image(systemName: symbol)
-                .goldenFont(size: 15, weight: .bold)
-                .foregroundStyle(.white)
-                .goldenFrame(width: 32, height: 32)
+            discMarker
                 .background(color.gradient)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(.white, lineWidth: 2.5))
                 .shadow(radius: 3)
                 .rotationEffect(rotation)
+        } else if VehicleArt.isCustom(symbol) {
+            // Hand-drawn art carries its own white edge. A change of view
+            // fades from one drawing to the next.
+            VehicleArtCanvas(
+                name: symbol, tint: color,
+                lean: VehicleArt.isUpright(symbol) ? rotation.degrees : 0
+            )
+            .id(symbol)
+            .transition(.opacity)
+            .goldenFrame(width: 40, height: 40)
+            .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
+            .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+            .rotationEffect(rotation)
+            .animation(.easeInOut(duration: 0.3), value: symbol)
+            .animation(.easeInOut(duration: 0.3), value: rotation)
         } else {
             // The vehicle in its own colour with a white edge, so it reads
             // on a dark road, a pale field and the route line alike.
@@ -57,6 +66,21 @@ struct VehicleMapIcon: View {
             .rotationEffect(rotation)
             .animation(.easeInOut(duration: 0.3), value: symbol)
             .animation(.easeInOut(duration: 0.3), value: rotation)
+        }
+    }
+
+    /// The glyph inside the round marker: a fixed size, since a glyph that
+    /// grew with the text-size setting was cut off by the circle at large
+    /// sizes.
+    @ViewBuilder private var discMarker: some View {
+        if VehicleArt.isCustom(symbol) {
+            VehicleArtCanvas(name: symbol, tint: .white, outline: false, mono: true)
+                .goldenFrame(width: 32, height: 32)
+        } else {
+            Image(systemName: symbol)
+                .goldenFont(size: 15, weight: .bold)
+                .foregroundStyle(.white)
+                .goldenFrame(width: 32, height: 32)
         }
     }
 
@@ -78,7 +102,7 @@ struct ChosenVehicleMapIcon: View {
 
     var body: some View {
         VehicleMapIcon(
-            symbol: (shape ?? model.vehicleShape).symbol(.side),
+            symbol: (shape ?? model.vehicleShape).artName(.side),
             color: ContentView.markerColor(colorName ?? model.vehicleColorName)
         )
         .accessibilityLabel("Your vehicle on the map")

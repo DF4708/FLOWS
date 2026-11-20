@@ -65,6 +65,7 @@ pub mod hazard_feeds;
 pub mod intl_weather;
 pub mod learning;
 pub mod leg_geometry;
+pub mod live_warning;
 pub mod long_trips;
 pub mod maneuver;
 pub mod modes;

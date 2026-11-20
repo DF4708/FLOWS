@@ -40,8 +40,17 @@ struct ImminentBannerView: View {
     var onDismiss: () -> Void
     var onShelterDelay: (() -> Void)?
     var onFindRest: (() -> Void)?
+    /// During a live drive: the short line that stands in for the long
+    /// message ("Tornado warning 6 miles ahead, moving northeast at 35mph,
+    /// shelter until 2:15pm."). nil elsewhere, where the long message shows.
+    var liveLine: String? = nil
+    /// The driver's vehicle, for "Do NOT stay in your truck."
+    var vehicle: VehicleShape? = nil
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Phase of the slow red glow.
+    @State private var glow = false
 
     /// Both of these carry full red weight — a child abduction is as
     /// urgent as a tornado. They differ only in what you DO about it.
@@ -58,7 +67,7 @@ struct ImminentBannerView: View {
     }
 
     private var shelterButtonTitle: String {
-        shelterKind == .inVehicle ? "Pull over and wait" : "Shelter here"
+        shelterKind == .inVehicle ? "Pull over and wait" : "Find Shelter"
     }
 
     var body: some View {
@@ -78,6 +87,15 @@ struct ImminentBannerView: View {
                     Text(warning.event)
                         .scaledFont(size: 15, weight: .heavy)
                         .lineLimit(isRed ? nil : 1)
+                    if offersShelter {
+                        // The one plain line saying what to actually do, right
+                        // under the title: a real building when the wind is the
+                        // story (and never the vehicle), an ordinary one for
+                        // weather you wait out inside, the vehicle when the
+                        // danger is to driving.
+                        Text(shelterTopLine)
+                            .scaledFont(size: 15, weight: .bold)
+                    }
                     if warning.vehicleEntity != nil || warning.personEntity != nil {
                         HStack(spacing: GoldenLive.gap(10)) {
                             if let v = warning.vehicleEntity {
@@ -106,22 +124,20 @@ struct ImminentBannerView: View {
                         }
                         .goldenPadding(.vertical, 2)
                     }
-                    Text(warning.headline)
-                        .scaledFont(size: 15, weight: .semibold)
-                        .lineLimit(isRed ? nil : 2)
-                    if offersShelter {
-                        // One plain line saying what to actually do — an
-                        // ordinary building for weather you wait out inside,
-                        // a solid one when the wind is the story, the
-                        // vehicle when the danger is to driving.
-                        Text(shelterKind.advice)
-                            .scaledFont(size: 15, weight: .bold)
-                    }
-                    if let detail = warning.detail {
-                        Text(detail)
-                            .scaledFont(size: 15)
-                            .opacity(0.85)
-                            .lineLimit(isRed ? nil : 3)
+                    if let liveLine {
+                        Text(liveLine)
+                            .scaledFont(size: 13, weight: .semibold)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(warning.headline)
+                            .scaledFont(size: 15, weight: .semibold)
+                            .lineLimit(isRed ? nil : 2)
+                        if let detail = warning.detail {
+                            Text(detail)
+                                .scaledFont(size: 15)
+                                .opacity(0.85)
+                                .lineLimit(isRed ? nil : 3)
+                        }
                     }
                 }
                 Spacer()
@@ -133,20 +149,29 @@ struct ImminentBannerView: View {
                 }
                 .buttonStyle(.plain)
             }
-            // One row when everything fits on it whole; otherwise the
-            // official link takes a line of its own. "Official alert" used
-            // to break in two beside the storm's rest-area question. Plain
-            // buttons: laying the row out twice to measure is safe.
-            ViewThatFits(in: .horizontal) {
+            if offersShelter {
+                // "Official alert" and the shelter button stand in ONE row,
+                // never stacked (owner, 2026-11-19).
                 HStack(spacing: GoldenLive.gap(8)) {
                     officialLink
                     Spacer()
                     actions
                 }
-                VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
-                    officialLink
+            } else {
+                // One row when everything fits on it whole; otherwise the
+                // official link takes a line of its own. Plain buttons:
+                // laying the row out twice to measure is safe.
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: GoldenLive.gap(8)) {
+                        officialLink
+                        Spacer()
                         actions
+                    }
+                    VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                        officialLink
+                        HStack(spacing: GoldenLive.gap(8)) {
+                            actions
+                        }
                     }
                 }
             }
@@ -157,6 +182,25 @@ struct ImminentBannerView: View {
         .foregroundStyle(isRed ? .white : .black)
         .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .shadow(color: Theme.cardShadow, radius: 14, y: 5)
+        // A red alert glows slowly, in and out, until it is dealt with. Scoped
+        // to THIS view like the escalation pulse; Reduce Motion holds it still.
+        .shadow(
+            color: isRed ? Theme.riskRed.opacity(glow ? 0.95 : 0.2) : .clear,
+            radius: isRed ? (glow ? 22 : 4) : 0
+        )
+        .animation(
+            reduceMotion || !isRed
+                ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true),
+            value: glow
+        )
+        .onAppear { if isRed, !reduceMotion { glow = true } }
+        .onDisappear { glow = false }
+    }
+
+    /// The bold line under the title: the building the hazard needs and,
+    /// where it is a real one, that the vehicle is not shelter.
+    private var shelterTopLine: String {
+        LiveWarning.topLine(kind: shelterKind, vehicle: vehicle) ?? shelterKind.advice
     }
 
     /// The issuing source, one tap away — its label always on one line.
@@ -394,11 +438,11 @@ struct TowingCard: View {
             let scales = Group {
                 weightScale(
                     vehicleLabel, value: $model.towVehicleWeightLbs,
-                    range: model.vehicleWeightSliderFloor...40000,
+                    range: model.vehicleWeightSliderFloor...model.vehicleWeightSliderTop,
                     most: model.towingVehicleMostLbs)
                 weightScale(
                     String("Towing: \(model.towTrailerWeightLbs.fixed(0)) lb"),
-                    value: $model.towTrailerWeightLbs, range: 0...45000,
+                    value: $model.towTrailerWeightLbs, range: 0...model.trailerWeightSliderTop,
                     most: model.towingTrailerMostLbs)
             }
             if cardWidth >= 460 {
@@ -875,12 +919,19 @@ struct VehicleZoomIcon: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Image(systemName: symbol)
-                .resizable()
-                .scaledToFit()
-                .fontWeight(.semibold)
-                .frame(width: size * 1.15, height: size * 0.9, alignment: .bottomLeading)
-                .frame(width: size * 1.3, height: size * 1.1, alignment: .bottomLeading)
+            if VehicleArt.isCustom(symbol) {
+                // The hand-drawn truck, as on the map, not the old symbol.
+                VehicleArtCanvas(name: symbol, tint: .primary, lean: 0)
+                    .frame(width: size * 1.15, height: size * 0.9, alignment: .bottomLeading)
+                    .frame(width: size * 1.3, height: size * 1.1, alignment: .bottomLeading)
+            } else {
+                Image(systemName: symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
+                    .frame(width: size * 1.15, height: size * 0.9, alignment: .bottomLeading)
+                    .frame(width: size * 1.3, height: size * 1.1, alignment: .bottomLeading)
+            }
             Image(systemName: "magnifyingglass")
                 .font(.system(size: size * 0.62, weight: .heavy))
                 .goldenPadding(1)
