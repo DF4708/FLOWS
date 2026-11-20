@@ -113,11 +113,23 @@ extension AppModel {
         }
         guard let route = navigation.route else { return }
         let before = fuelPlan?.status
-        let plan = FuelPoints.compute(
+        // On the drive the lines show the tank as it really is: a station
+        // still ahead does not move them; only the fill there does (owner,
+        // 2026-11-19). They run on past an added stop along the road on
+        // from it. Whether the stops cover the trip still decides the
+        // warning, so a planned stop keeps it quiet.
+        let tank = FuelPoints.compute(
+            route: route, vehicle: vehicle, stops: [],
+            milesPastEnd: upcomingLeg == nil ? milesPastEnd(route) : 0,
+            continuation: upcomingLeg)
+        let check = FuelPoints.compute(
             route: route, vehicle: vehicle, stops: fuelStops, milesPastEnd: milesPastEnd(route))
+        let plan = FuelPlan(
+            points: tank.points, status: check.status, shortfallMiles: check.shortfallMiles)
         if plan != fuelPlan { fuelPlan = plan }
         if plan.status == .short {
-            if before != .short, shortFuelPrompt == nil {
+            // At the pump the fuel question comes first; its answer redoes this.
+            if before != .short, shortFuelPrompt == nil, !refuelPrompt {
                 shortFuelPrompt = ShortFuelPrompt(
                     text: FuelWarning.shortFuelText, shortfallMiles: plan.shortfallMiles)
             }

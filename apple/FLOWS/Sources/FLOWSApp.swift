@@ -4100,6 +4100,8 @@ final class AppModel: ObservableObject {
             fillsRecorded += 1
         }
         refuelPrompt = false
+        // The fill is what moves the fuel lines on the drive.
+        recomputeFuelPlan()
     }
 
     /// Arrived at a gas stop the driver added. The car's own reading says
@@ -8387,6 +8389,7 @@ final class AppModel: ObservableObject {
                 gen == self.tripGeneration
             else { return }
             self.upcomingLeg = scored
+            self.recomputeFuelPlan()  // the lines run on along it
         }
     }
 
@@ -8407,6 +8410,7 @@ final class AppModel: ObservableObject {
             if pendingStopKind == .gas { arrivedAtGasStop() }
             pendingStopKind = nil
             upcomingLeg = nil
+            fuelStops = []  // their miles were along the leg just finished
             pendingStopName = nil
             startLeg(next, resetsNeeds: true)  // a stop: the food/rest clocks restart
             beginQueuedStop(leg: next)  // that leg ends at the next queued stop, if any
@@ -8424,6 +8428,7 @@ final class AppModel: ObservableObject {
             if pendingStopKind == .gas { arrivedAtGasStop() }
             pendingStopKind = nil
             pendingStopName = nil
+            fuelStops = []  // their miles were along the leg just finished
             // The leg to the stop is done: a faster-route check still in
             // flight for it must not start a new leg to the stop just reached
             // (its arrival would read as the final one). The continuation's

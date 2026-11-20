@@ -68,22 +68,29 @@ enum FuelPoints {
     /// `learnedFactor` is what the driver's own road history says (1 = as
     /// rated); nil leaves the rating alone. Unknown vehicle data gives
     /// `.unknown`, never a guess.
+    /// `continuation` is the road on from the end of `route` (the leg after an
+    /// added stop): the lines then run on along it, the same tank.
     @MainActor
     static func compute(
         route: PlannedRoute, vehicle: VehicleStore, stops: [FuelStop],
-        learnedFactor: Double? = nil, milesPastEnd: Double = 0
+        learnedFactor: Double? = nil, milesPastEnd: Double = 0,
+        continuation: PlannedRoute? = nil
     ) -> FuelPlan {
         guard let profile = vehicle.profile else { return .unknown }
         return compute(
             route: route, profile: profile, level: vehicle.displayedFuelFraction,
-            stops: stops, learnedFactor: learnedFactor, milesPastEnd: milesPastEnd)
+            stops: stops, learnedFactor: learnedFactor, milesPastEnd: milesPastEnd,
+            continuation: continuation)
     }
 
     static func compute(
         route: PlannedRoute, profile: VehicleProfile, level: Double?,
-        stops: [FuelStop], learnedFactor: Double? = nil, milesPastEnd: Double = 0
+        stops: [FuelStop], learnedFactor: Double? = nil, milesPastEnd: Double = 0,
+        continuation: PlannedRoute? = nil
     ) -> FuelPlan {
-        let tripMiles = route.distanceMeters / 1609.344
+        let legMiles = route.distanceMeters / 1609.344
+        let onMiles = continuation.map { $0.distanceMeters / 1609.344 } ?? 0
+        let tripMiles = legMiles + (onMiles.isFinite ? max(0, onMiles) : 0)
         guard tripMiles.isFinite, tripMiles > 0 else { return .unknown }
         // A jam burns fuel standing still: the more congested, the bigger
         // the loss (the idle ratio itself lives in Rust).
@@ -121,7 +128,11 @@ enum FuelPoints {
         if count > 0, answer.count >= 3 + 3 * count {
             for i in 0..<count {
                 let mile = answer[3 + 3 * i]
-                guard let at = route.point(atMile: mile) else { continue }
+                let placed =
+                    mile <= legMiles
+                    ? route.point(atMile: mile)
+                    : continuation?.point(atMile: mile - legMiles)
+                guard let at = placed else { continue }
                 points.append(
                     FuelPoint(
                         mile: mile, colour: answer[4 + 3 * i] == 0 ? .yellow : .red,
