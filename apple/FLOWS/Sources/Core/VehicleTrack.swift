@@ -37,6 +37,12 @@ enum VehicleTrack {
     /// leave the marker crawling for half a minute.
     static let minSlide: TimeInterval = 0.25
     static let maxSlide: TimeInterval = 2.5
+    /// How much of the way to the new course each fix turns the marker, and
+    /// the following camera. The vehicle turns first and the camera swings
+    /// round after it, so a turn shows the side of the vehicle until the
+    /// camera is behind it again (owner, 2026-11-20).
+    static let markerCatchUp: Double = 0.75
+    static let cameraCatchUp: Double = 0.35
 
     /// Should the marker SLIDE to this fix, or jump straight to it?
     static func shouldAnimate(
@@ -123,11 +129,13 @@ enum VehicleAspect: String, CaseIterable {
     /// left or right turn).
     ///
     /// `relativeBearing` is the camera heading minus the marker's own eased
-    /// heading. `following` says the chase owns the camera: the camera then
-    /// already looks down the new course while the marker is still turning
-    /// onto it, so a positive difference is a turn to the RIGHT and the
-    /// vehicle is drawn turning right. On a free camera the same number means
-    /// the vehicle heads to the camera's left.
+    /// heading, and the drawing is what the camera really sees: a negative
+    /// difference means the vehicle heads to the right of the screen. While
+    /// the chase owns the camera (`following`) the vehicle turns first and the
+    /// camera swings round after it, so a turn shows the side pointing the way
+    /// of travel until the camera is behind again (owner, 2026-11-20: the old
+    /// rule had the camera lead and drew the cab facing backwards in a turn).
+    /// Following only lowers the angle the side view needs.
     static func drawing(
         pitchDegrees: Double,
         relativeBearing: Double,
@@ -146,11 +154,11 @@ enum VehicleAspect: String, CaseIterable {
         let a = abs(delta)
         if following {
             if a >= turnViewDegrees {
-                return VehicleDrawing(aspect: .side, pointsRight: delta > 0, turnDegrees: 0)
+                return VehicleDrawing(aspect: .side, pointsRight: delta < 0, turnDegrees: 0)
             }
             // Easing in: the back view leans the way the turn goes.
-            let lean = delta / turnViewDegrees * maxLeanDegrees
-            return VehicleDrawing(aspect: .rear, pointsRight: delta > 0, turnDegrees: lean)
+            let lean = -delta / turnViewDegrees * maxLeanDegrees
+            return VehicleDrawing(aspect: .rear, pointsRight: delta < 0, turnDegrees: lean)
         }
         switch forCamera(pitchDegrees: pitchDegrees, relativeBearing: delta) {
         case .side:

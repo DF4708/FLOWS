@@ -52,6 +52,10 @@ struct ContentView: View {
     /// then STAYS engaged through red lights (momentary stops must not flip
     /// the view back).
     @State private var chaseEngaged = false
+    /// The last real course the chase saw, and when it last moved the camera:
+    /// the camera eases toward that course and glides at the pace of the fixes.
+    @State private var chaseCourse: Double?
+    @State private var lastChaseAt: Date?
     /// Stable identity for the reach-circle tick: built inline, the publisher
     /// was recreated (and its 30 s countdown restarted) on every re-render —
     /// at ~1 Hz GPS ticks it never fired at all.
@@ -751,20 +755,28 @@ struct ContentView: View {
             guard model.mode == .navigating, cameraFollows, let g = guidance,
                 let coord = model.location.coordinate
             else { return }
+            let wasEngaged = chaseEngaged
             if !chaseEngaged, model.location.speed > 1.2,
                 model.location.course >= 0
             {
                 chaseEngaged = true
             }
             // Course is -1 (unknown) when stopped: the chase keeps the last
-            // heading it had. Falling to 0 swung the pitched view north-up
+            // course it had. Falling to 0 swung the pitched view north-up
             // at every red light the chase is meant to survive.
-            let heading =
+            if model.location.course >= 0 { chaseCourse = model.location.course }
+            let course = chaseCourse ?? chaseAngle?.heading ?? 0
+            // The camera swings round AFTER the vehicle: a turn shows the
+            // vehicle's side until the camera is behind it again (owner,
+            // 2026-11-20). The first chase frame takes the course outright.
+            let heading: Double =
                 !chaseEngaged
                 ? 0
-                : model.location.course >= 0
-                    ? model.location.course
-                    : chaseAngle?.heading ?? 0
+                : wasEngaged
+                    ? VehicleTrack.easedHeading(
+                        from: chaseAngle?.heading ?? course, to: course,
+                        fraction: VehicleTrack.cameraCatchUp)
+                    : course
             let distance = model.cameraAltitude(
                 auto: chaseEngaged ? g.cameraAltitude : g.cameraAltitude * 1.4)
             // Keep the vehicle in the middle of the map the driver can SEE,
@@ -773,7 +785,15 @@ struct ContentView: View {
             // or closing never changes it.
             let pitch: Double = chaseEngaged ? (model.show3DMap ? 66 : 55) : 0
             chaseAngle = (heading, pitch)
+            // Glide at the pace of the fixes, the same linear slide the
+            // marker takes, so the map moves smoothly under a still vehicle
+            // instead of starting and stopping each second (owner,
+            // 2026-11-20: "smooth rather than hopping").
+            let now = Date()
+            let gap = lastChaseAt.map { now.timeIntervalSince($0) } ?? 1
+            lastChaseAt = now
             moveCamera(
+                glide: wasEngaged ? VehicleTrack.slideSeconds(gap: gap) : nil,
                 .camera(
                     MapCamera(
                         centerCoordinate: CameraZoom.chaseCenter(
@@ -926,6 +946,8 @@ struct ContentView: View {
                 // guidance chase pitches it forward-facing then.
                 cameraFollows = true
                 chaseEngaged = false
+                chaseCourse = nil
+                lastChaseAt = nil
                 let target =
                     model.location.coordinate
                     ?? model.navigation.route.flatMap { firstCoordinate(of: $0) }
@@ -1801,9 +1823,13 @@ struct ContentView: View {
     }
 
     /// Camera moves WE initiate, stamped so gesture detection can ignore them.
-    private func moveCamera(_ position: MapCameraPosition) {
+    /// `glide` moves at an even pace for that many seconds (the following
+    /// chase); otherwise the move eases in and out.
+    private func moveCamera(glide: TimeInterval? = nil, _ position: MapCameraPosition) {
         programmaticCameraMove = Date()
-        withAnimation(.easeInOut(duration: 0.8)) { camera = position }
+        let animation: Animation =
+            glide.map { .linear(duration: $0) } ?? .easeInOut(duration: 0.8)
+        withAnimation(animation) { camera = position }
     }
 
     /// The flight-phase camera for an active plane itinerary: altitude from
@@ -2211,7 +2237,7 @@ struct ContentView: View {
         }
 
         // A place already added to the trip is drawn once, as its pinned mark.
-        ForEach(foodStars.places.filter { addedStop(for: $0) == nil }) { place in
+        ForEach(spacedListPlaces) { place in
             Annotation(BrandMark.displayName(place.name), coordinate: place.coordinate) {
                 listMark(place, kind: foodStars.kind)
             }
@@ -2233,6 +2259,26 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    /// The open list's marks, thinned so they never pile up on the map
+    /// (owner 2026-11-20): the list arrives best first (StopRanking: Buc-ee's
+    /// and truck stops like Love's first, then the least time off the road,
+    /// picks and stars), and a mark is drawn only when no better one stands
+    /// within a tenth of the visible map. Zooming in leaves room for more.
+    /// The lit place always shows; the list rows stay complete.
+    private var spacedListPlaces: [AlongPlace] {
+        let open = foodStars.places.filter { addedStop(for: $0) == nil }
+        guard open.count > 1 else { return open }
+        let top = Double(open.count + 1)
+        let items = open.enumerated().map { i, place in
+            BadgeClustering.Item(
+                coordinate: place.coordinate, kind: place.id,
+                score: foodStars.lit(place.id) ? top : Double(open.count - i))
+        }
+        let kept = Set(
+            BadgeClustering.declutter(items, minSeparationMeters: badgeSpacingMeters * 0.6).map(\.kind))
+        return open.filter { kept.contains($0.id) }
     }
 
     /// The added stop a list place stands for, when it is on the trip.
@@ -2454,7 +2500,7 @@ struct ContentView: View {
                     courseDegrees: fix.course,
                     speedMps: max(fix.speed, 0),
                     previous: drawnHeading,
-                    heldCourse: cameraFollows && chaseEngaged ? chaseAngle?.heading : nil)
+                    heldCourse: cameraFollows && chaseEngaged ? chaseCourse : nil)
                 // Written only when they move: a write redraws the map's layers,
                 // and standing at a light sends the same fix each second.
                 let heading: Double?
@@ -2462,7 +2508,7 @@ struct ContentView: View {
                     heading = VehicleTrack.easedHeading(
                         from: current,
                         to: reported,
-                        fraction: 0.45)
+                        fraction: VehicleTrack.markerCatchUp)
                 } else {
                     heading = reported
                 }
@@ -3631,6 +3677,11 @@ private struct PlanningChrome: View {
             || model.routeFilters.contains(.bridgeWeight)
     }
 
+    /// The Vehicle limits window and its icon belong to picking a route: Trip
+    /// Options never shows them, not even when adding a stop re-plans the
+    /// trip (owner, 2026-11-20: it popped up over Trip Options).
+    private var limitsShown: Bool { limitsApply && stageModel.stage != .tripOptions }
+
     /// A red alert is up: the vehicle prompt waits.
     private var redAlertUp: Bool {
         model.imminentWarning?.action.isRed == true
@@ -3663,7 +3714,7 @@ private struct PlanningChrome: View {
         if !choosing, !settingsOpen, showsLegend { slots.append(.risk) }
         if choosing, !settingsOpen {
             if showsLegend { slots.append(.risk) }
-            if limitsApply, !tucked("sliders") { slots.append(.vehicleLimits) }
+            if limitsShown, !tucked("sliders") { slots.append(.vehicleLimits) }
             if !tucked("summary") { slots.append(.tripPill) }
         }
         if showsInfo { slots.append(.infoCard) }
@@ -3686,6 +3737,7 @@ private struct PlanningChrome: View {
     /// the other tucked windows. Windows with no room add theirs after.
     private var baseIcons: [StripIcon] {
         let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+            .filter { limitsShown || $0.id != "sliders" }
         var icons: [StripIcon] = [.gear]
         // The tucked main menu comes first under the gear (owner: at the top
         // right like the rest, never at the foot of the column).
@@ -3703,6 +3755,7 @@ private struct PlanningChrome: View {
     /// tucked windows). An open window stands where its icon would be.
     private var entries: [(icon: StripIcon, slot: WindowSlot?)] {
         let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+            .filter { limitsShown || $0.id != "sliders" }
         if settingsOpen { return [(.gear, .settings)] }
         let open = Set(wanted)
         func badge(_ id: String) -> CollapsedPanelTray.PanelBadge? { badges.first { $0.id == id } }

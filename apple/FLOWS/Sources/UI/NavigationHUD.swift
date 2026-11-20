@@ -88,6 +88,9 @@ struct NavigationHUD: View {
     }
     /// Ticks once a second while sheltering so the countdown moves.
     @State private var shelterTick = Date()
+    /// The shelter Find Shelter added to the trip, named in the shelter
+    /// chip under the directions until the wait ends.
+    @State private var shelterStopName: String?
     /// The banner compass's needle angle, unwrapped (turnCompass).
     @State private var compassTurn: Double = 0
     /// Whether a real course has arrived yet; until then the reading is a dash.
@@ -266,7 +269,10 @@ struct NavigationHUD: View {
         .onChange(of: model.shelterSession == nil) { _, over in
             // A wait the app ended itself (Head back) left the card's flag
             // up, and the next wait opened "Stop timer and drive on" unasked.
-            if over { showShelterSheet = false }
+            if over {
+                showShelterSheet = false
+                shelterStopName = nil
+            }
             // The countdown reads from the last tick, which stood still
             // while not sheltering: two hours in, a 40-minute wait first
             // read "2 h 40 min".
@@ -418,6 +424,9 @@ struct NavigationHUD: View {
                         !model.alerts.activeHeadlines.isEmpty
                     {
                         alertStrip
+                    }
+                    if model.shelterSession != nil {
+                        shelterCountdown
                     }
                     if model.stopDelayAheadSeconds > 0 {
                         shelterDelayChip
@@ -2086,6 +2095,7 @@ struct NavigationHUD: View {
             await model.poi.request(.shelter, aheadOf: model.effectivePosition)
             guard model.mode == .navigating, let best = model.poi.results.first else { return }
             if await model.addStop(best.item) {
+                shelterStopName = BrandMark.displayName(best.item.name ?? "shelter")
                 let words = LiveWarning.chosenLine(
                     name: BrandMark.displayName(best.item.name ?? "shelter"),
                     meters: best.aheadMeters)
@@ -2170,38 +2180,39 @@ struct NavigationHUD: View {
         }
     }
 
-    /// How much longer to sit out the hazard, live, in the directions
-    /// window. Tapping it reopens the alert with a way out.
+    /// How much longer to sit out the hazard, and the shelter stop Find
+    /// Shelter added, in a yellow strip under the directions (owner
+    /// 2026-11-20: inside the directions window it crowded them). Tapping it
+    /// reopens the alert with a way out.
     @ViewBuilder
     private var shelterCountdown: some View {
         if let session = model.shelterSession {
+            let left = ShelterPolicy.countdownText(session.until.timeIntervalSince(shelterTick))
             Button {
                 showShelterSheet = true
             } label: {
-                VStack(spacing: 0) {
-                    Image(
-                        systemName: session.kind == .inVehicle
-                            ? "car.fill" : "house.fill"
-                    )
-                    .scaledFont(size: 13, weight: .bold)
-                    Text(
-                        ShelterPolicy.countdownText(
-                            session.until.timeIntervalSince(shelterTick))
-                    )
-                    .goldenFont(size: 15, weight: .heavy, design: .rounded)
-                    .monospacedDigit()
-                    Text("shelter")
-                        .scaledFont(size: 9, weight: .semibold)
-                        .opacity(0.75)
+                HStack(spacing: GoldenLive.gap(6)) {
+                    Image(systemName: session.kind == .inVehicle ? "car.fill" : "house.fill")
+                    Text(shelterStopName.map { "Shelter stop: \($0)" } ?? "Shelter")
+                        .lineLimit(1)
+                    Text(left)
+                        .monospacedDigit()
+                        .goldenPadding(.horizontal, 6)
+                        .background(Color.black.opacity(0.12))
+                        .clipShape(Capsule())
                 }
-                .foregroundStyle(Theme.riskYellow)
-                .goldenPadding(.horizontal, 8)
-                .goldenPadding(.vertical, 4)
-                .background(Color.white.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(8), style: .continuous))
+                .scaledFont(size: 15, weight: .bold)
+                .foregroundStyle(Color.black)
+                .goldenPadding(.horizontal, 12)
+                .goldenPadding(.vertical, 8)
+                .background(Theme.riskYellow)
+                .clipShape(Capsule())
+                .shadow(color: Theme.cardShadow, radius: 8, y: 3)
             }
             .buttonStyle(.plain)
             .help("Sheltering — tap to leave early or read the official alert")
+            .accessibilityLabel(
+                (shelterStopName.map { "Shelter stop \($0)" } ?? "Sheltering") + ", \(left) left")
         }
     }
 
@@ -2341,16 +2352,13 @@ struct NavigationHUD: View {
         .shadow(color: Theme.cardShadow, radius: 14, y: 5)
     }
 
-    /// What stands at the directions' right: the rerouting spinner, the wait
-    /// countdown, the exit sign and the compass. `inline` is the phone's
-    /// form, small enough for the distance's own line.
+    /// What stands at the directions' right: the rerouting spinner, the exit
+    /// sign and the compass; the wait countdown sits under the directions.
+    /// `inline` is the phone's form, small enough for the distance's own line.
     @ViewBuilder
     private func bannerTrailing(instruction: String, rerouting: Bool, inline: Bool) -> some View {
         if rerouting {
             ProgressView()
-        }
-        if model.shelterSession != nil {
-            shelterCountdown
         }
         // On the highway, the exit to take in big numbers, left of the
         // compass (owner, 2026-10-01) — as the green sign shows it.

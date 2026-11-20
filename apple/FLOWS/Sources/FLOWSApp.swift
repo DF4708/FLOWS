@@ -2522,8 +2522,8 @@ final class AppModel: ObservableObject {
         var isOver: Bool { remaining <= 0 }
     }
 
-    /// Set while the driver has chosen to sit out a hazard. The directions
-    /// window shows its countdown.
+    /// Set while the driver has chosen to sit out a hazard. The yellow shelter
+    /// strip under the directions shows its countdown.
     @Published private(set) var shelterSession: ShelterSession?
 
     /// Start sheltering, and CLOSE the warning.
