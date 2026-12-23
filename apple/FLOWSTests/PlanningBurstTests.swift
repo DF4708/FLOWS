@@ -462,6 +462,9 @@ final class PlanningBurstTests: XCTestCase {
         let memory = AlertLengthMemory(directory: dir)
         let iso = ISO8601DateFormatter()
         let parse: (String) -> Date? = { iso.date(from: $0) }
+        // The storms are over a week after they end, and are then forgotten:
+        // the day is fixed, or this test fails from 2026-12-10 on.
+        let today = try XCTUnwrap(parse("2026-12-01T12:00:00Z"))
         func storm(
             _ n: Int, hours: Int, action: String = "NEW",
             extra: [String: Any] = [:]
@@ -483,17 +486,17 @@ final class PlanningBurstTests: XCTestCase {
 
         // Twenty storms of 54 hours: half way, in ratio, from 27 to 54.
         let twenty = (1...20).map { storm($0, hours: 54) }
-        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse))
+        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
             27 * 2.0.squareRoot(), accuracy: 1e-9)
         // The same list again, and an update of one storm under a new
         // message id, count nothing twice.
-        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse))
+        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse), now: today)
         memory.record(
             AlertLengthLearning.samples(
-                from: [storm(7, hours: 54, action: "CON")], parse: parse))
+                from: [storm(7, hours: 54, action: "CON")], parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
@@ -515,7 +518,7 @@ final class PlanningBurstTests: XCTestCase {
                 ] as [String: Any],
             ]
         }
-        memory.record(AlertLengthLearning.samples(from: [underWay(7), underWay(99)], parse: parse))
+        memory.record(AlertLengthLearning.samples(from: [underWay(7), underWay(99)], parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
