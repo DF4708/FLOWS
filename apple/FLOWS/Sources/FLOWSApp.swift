@@ -3148,6 +3148,32 @@ final class AppModel: ObservableObject {
         lastPlanEndpoints
     }
 
+    /// A delivery's roads, asked for ahead of its Yes: what `plan` asks the
+    /// router, without anything the screen shows or the app remembers.
+    func quietPlan(
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String
+    ) async throws -> (routes: [PlannedRoute], notice: String?) {
+        let routes = try await router.planRoutes(
+            from: from, fromName: fromName, to: to, toName: toName,
+            includeTollFree: routeFilters.contains(.noTolls))
+        return await router.addDetours(
+            to: routes, from: from, fromName: fromName, to: to, toName: toName,
+            legal: legalJudge())
+    }
+
+    /// A quiet plan is about to be shown: remember it as `plan` does.
+    func adoptQuietPlan(
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String, notice: String?
+    ) {
+        alerts.prefetchCorridor(from: from, to: to)
+        lastRouterAsk = (Self.routerAskKey(from, to, tollFree: routeFilters.contains(.noTolls)), Date())
+        plannerNotice = notice
+        lastPlanEndpoints = (from, fromName, to, toName)
+        recents.record(name: toName, coordinate: to)
+    }
+
     /// Planning entry point used by the planner UI: remembers endpoints and
     /// includes a toll-free variant up front when that filter is already on.
     /// Journals its phases: a planning freeze on a Mac was reported and the
@@ -3834,6 +3860,12 @@ final class AppModel: ObservableObject {
     @Published var trafficStretch: TrafficStretch?
     @Published var tooLongPrompt: String?
     @Published var fuelPlan: FuelPlan?
+    // A delivery from a link (Core/DeliverySurface.swift); memory only.
+    @Published var deliveryRun: DeliveryRun?
+    var deliveryPlan: DeliveryQuietPlan?
+    var deliveryPlanTask: Task<Void, Never>?
+    /// Why the last delivery link was refused, until the driver taps OK.
+    @Published var deliveryRefusal: String?
     @Published var restState = RestState.rested
     @Published var mealTimingOn: Bool =
         UserDefaults.standard.object(forKey: "flows.mealTimingOn") as? Bool ?? true
@@ -6353,6 +6385,7 @@ final class AppModel: ObservableObject {
         roadEfficiency.flush()  // bank the last measured stretch
         mode = .planning
         watch.sendEnded()
+        deliveryDriveEnded()
     }
 
     // MARK: escalating-risk reroute (driver-approved)
@@ -8528,6 +8561,7 @@ final class AppModel: ObservableObject {
         fasterRouteSavedMinutes = nil
         alerts.endCorridorWatch()
         watch.sendArrived()
+        deliveryArrived(at: finalDestination?.coordinate)
     }
 
     private static func lastCoordinate(of route: PlannedRoute) -> CLLocationCoordinate2D? {
@@ -8830,6 +8864,8 @@ struct FLOWSApp: App {
                             Task { await model.smartcar.handleCallback(url: url) }
                         } else if url.host == "plan" {
                             model.openSharedLink(url)
+                        } else if url.host == "delivery" {
+                            model.openDeliveryLink(url)
                         }
                     }
             }

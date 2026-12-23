@@ -1202,6 +1202,266 @@ fn share_links_refuse_what_is_not_a_plan() {
 }
 
 // ---------------------------------------------------------------------------
+// The delivery link: a dispatcher's drops arrive as sent or not at all.
+// ---------------------------------------------------------------------------
+
+use flows_core::delivery_link::{self, BAD_PHONE, MAX_DROPS};
+
+const DROP_NAMES: [&str; 8] = ["Dock 4|B", "+1 & -2", "-", "", "   ", "a&p=1", "#?/", "😀"];
+
+/// Whatever opens holds only what a delivery can have, and reads the same
+/// through the flat forms the app uses.
+fn delivery_holds(link: &str, d: &delivery_link::Delivery) {
+    assert!((1..=MAX_DROPS).contains(&d.drops.len()) && d.names.len() == d.drops.len());
+    assert!(d
+        .drops
+        .iter()
+        .all(|&(a, b)| (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&b)));
+    assert!(d.names.iter().all(|s| !s.trim().is_empty()
+        && s.chars().count() <= MAX_NAME_CHARS
+        && !s.chars().any(|c| c < ' '
+            || c == '\u{7f}'
+            || ('\u{202a}'..='\u{202e}').contains(&c)
+            || ('\u{2066}'..='\u{2069}').contains(&c))));
+    let digits = d.phone.strip_prefix('+').unwrap_or(&d.phone);
+    assert!(
+        d.phone.is_empty()
+            || ((7..=15).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
+    );
+    let mut flat = vec![delivery_link::OK, d.drops.len() as f64];
+    flat.extend(d.drops.iter().flat_map(|&(a, b)| [a, b]));
+    assert_eq!(delivery_link::decode_flat(link), flat);
+    assert_eq!(delivery_link::names_joined(link), d.names.join("\u{1f}"));
+    assert_eq!(delivery_link::phone(link), d.phone);
+}
+
+#[test]
+fn seeded_delivery_links_rebuild_the_same_delivery() {
+    let mut seed = Seed(0x1D07_D0C5_9E37_79B9);
+    let mut too_long = 0;
+    for _ in 0..1_500 {
+        let count = 1 + seed.pick(MAX_DROPS);
+        let drops: Vec<(f64, f64)> = (0..count)
+            .map(|_| (seed.range(-89.0, 89.0), seed.range(-179.0, 179.0)))
+            .collect();
+        let long = seed.pick(10) == 0;
+        let names: Vec<String> = (0..if seed.pick(5) == 0 { 0 } else { count })
+            .map(|_| match seed.pick(3) {
+                _ if long => "東".repeat(100),
+                0 => DROP_NAMES[seed.pick(DROP_NAMES.len())].to_string(),
+                _ => NAME_BITS[seed.pick(NAME_BITS.len())].to_string(),
+            })
+            .collect();
+        let phone = if seed.flip() {
+            String::new()
+        } else {
+            let plus = if seed.flip() { "+" } else { "" };
+            let digits: String = (0..7 + seed.pick(9))
+                .map(|_| char::from(b'0' + seed.pick(10) as u8))
+                .collect();
+            format!("{plus}{digits}")
+        };
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let link = delivery_link::encode(&drops, &refs, &phone);
+        if link.is_empty() {
+            // Only a link too long to open is not made: no drop is left out.
+            assert!(long && !names.is_empty(), "{drops:?} {names:?} {phone}");
+            too_long += 1;
+            continue;
+        }
+        assert!(
+            link.starts_with("flows://delivery?v=1&d=") && link.len() <= MAX_LEN && link.is_ascii(),
+            "{link}"
+        );
+        let d = delivery_link::decode(&link).expect("a made link opens");
+        delivery_holds(&link, &d);
+        assert_eq!((d.drops.len(), &d.phone), (count, &phone));
+        for (got, sent) in d.drops.iter().zip(&drops) {
+            assert!(same(got.0, sent.0, 5.1e-6) && same(got.1, sent.1, 5.1e-6));
+        }
+        for (k, got) in d.names.iter().enumerate() {
+            let sent: String = names
+                .get(k)
+                .map(|s| s.chars().take(MAX_NAME_CHARS).collect())
+                .unwrap_or_default();
+            assert_eq!(*got, if sent.trim().is_empty() { "-" } else { &sent });
+        }
+
+        // A damaged link is refused whole or still holds only a delivery.
+        let mut bytes = link.clone().into_bytes();
+        let at = seed.pick(bytes.len());
+        bytes[at] = BENT[seed.pick(BENT.len())];
+        let bent = String::from_utf8(bytes).expect("ascii");
+        match delivery_link::decode(&bent) {
+            Ok(d) => delivery_holds(&bent, &d),
+            Err(code) => {
+                assert!((1.0..=BAD_PHONE).contains(&code));
+                assert_eq!(delivery_link::decode_flat(&bent), [code]);
+                assert_eq!(delivery_link::names_joined(&bent), "-");
+                assert_eq!(delivery_link::phone(&bent), "");
+            }
+        }
+        // A second copy of any key, or one drop more than the names, refuses.
+        let parts: Vec<&str> = link.split(['?', '&']).skip(1).collect();
+        let twice = format!("{link}&{}", parts[seed.pick(parts.len())]);
+        assert!(delivery_link::decode(&twice).is_err(), "{twice}");
+        if !names.is_empty() {
+            let more = link.replacen("&d=", "&d=1,1;", 1);
+            assert!(delivery_link::decode(&more).is_err(), "{more}");
+        }
+    }
+    assert!(too_long > 20, "{too_long}");
+}
+
+#[test]
+fn delivery_links_refuse_what_is_not_a_delivery() {
+    use delivery_link::{decode, BAD_NUMBER, BAD_VERSION, MALFORMED, TOO_LONG, TOO_MANY_STOPS};
+    let base = "flows://delivery?v=1&d=10.00000,20.00000";
+    let two = format!("{base};1,2");
+    let mut cases = vec![
+        ("flows://delivery?v=2&d=10,20".to_string(), BAD_VERSION),
+        ("flows://delivery?d=10,20".to_string(), BAD_VERSION),
+        ("flows://delivery?v=1".to_string(), MALFORMED),
+        ("flows://plan?v=1&d=10,20".to_string(), MALFORMED),
+        ("http://delivery?v=1&d=10,20".to_string(), MALFORMED),
+        ("flows://delivery/?v=1&d=10,20".to_string(), MALFORMED),
+        (String::new(), MALFORMED),
+        (format!("{base}&d=1,1"), MALFORMED),
+        (format!("{base}&e=1,1"), MALFORMED),
+        (format!("{base}&novalue"), MALFORMED),
+        (format!("{two}&n=a"), MALFORMED),
+        (format!("{base}&n=a;b"), MALFORMED),
+        (format!("{base}&n=%zz"), MALFORMED),
+        (format!("{base}&n=%FF"), MALFORMED),
+        (
+            format!("{base}&n={}", "a".repeat(MAX_NAME_CHARS + 1)),
+            MALFORMED,
+        ),
+        ("flows://delivery?v=1&d=91,20".to_string(), BAD_NUMBER),
+        ("flows://delivery?v=1&d=10,181".to_string(), BAD_NUMBER),
+        ("flows://delivery?v=1&d=nan,1".to_string(), BAD_NUMBER),
+        ("flows://delivery?v=1&d=".to_string(), BAD_NUMBER),
+        (format!("{base};"), BAD_NUMBER),
+        (
+            format!("{base}{}", ";1,1".repeat(MAX_DROPS)),
+            TOO_MANY_STOPS,
+        ),
+    ];
+    for mark in [
+        "%00",
+        "%0A",
+        "%1F",
+        "%7F",
+        "%E2%80%AA",
+        "%E2%80%AE",
+        "%E2%81%A6",
+        "%E2%81%A9",
+    ] {
+        cases.push((format!("{base}&n=a{mark}b"), MALFORMED));
+    }
+    for phone in [
+        "",
+        "+",
+        "123456",
+        "1234567890123456",
+        "++14145550123",
+        "1414555012+",
+        "414-555-0123",
+        "+1 4145550123",
+        "%2B14145550123",
+        "41455501a3",
+        "１２３４５６７",
+    ] {
+        cases.push((format!("{base}&p={phone}"), BAD_PHONE));
+    }
+    for (link, why) in cases {
+        assert_eq!(decode(&link).err(), Some(why), "{link}");
+    }
+    // The edges that still open.
+    for link in [
+        format!("{base}{}", ";1,1".repeat(MAX_DROPS - 1)),
+        format!("{base}&p=1234567"),
+        format!("{base}&p=+123456789012345"),
+        format!("{base}&n={}", "a".repeat(MAX_NAME_CHARS)),
+        // The neighbours of the barred marks are ordinary text.
+        format!("{base}&n=%20a%E2%80%A9%E2%80%AF%E2%81%A5%E2%81%AA"),
+        "flows://delivery?d=-90,-180;90,180&v=1".to_string(),
+    ] {
+        delivery_holds(&link, &decode(&link).expect(&link));
+    }
+    // The longest link that opens, and one byte more.
+    let padded = format!("flows://delivery?v=1&d={}10,20", "0".repeat(MAX_LEN - 28));
+    assert_eq!(padded.len(), MAX_LEN);
+    assert!(decode(&padded).is_ok());
+    let over = padded.replacen("d=", "d=0", 1);
+    assert_eq!(decode(&over).err(), Some(TOO_LONG));
+
+    // No link is made that would not open.
+    let one = [(1.0, 2.0)];
+    assert!(!delivery_link::encode(&one, &["a"], "1234567").is_empty());
+    for (drops, names, phone) in [
+        (&one[..0], &[][..], ""),
+        (&one[..], &["a", "b"][..], ""),
+        (&one[..], &["a\nb"][..], ""),
+        (&one[..], &[][..], "123&v=1"),
+        (&[(f64::NAN, 2.0)][..], &[][..], ""),
+        (&[(1.0, 2.0); MAX_DROPS + 1][..], &[][..], ""),
+    ] {
+        assert_eq!(delivery_link::encode(drops, names, phone), "");
+    }
+}
+
+#[test]
+fn a_drop_is_reached_within_250_metres() {
+    use delivery_link::drop_reached;
+    const PER_DEGREE: f64 = 111_320.0;
+    // Exactly 250 m counts; a hair more does not.
+    let edge = 250.0 / PER_DEGREE;
+    assert!(drop_reached(edge, 0.0, 0.0, 0.0));
+    assert!(!drop_reached(edge * 1.000_001, 0.0, 0.0, 0.0));
+
+    let mut seed = Seed(0x0FEE_DBAC_2507_13A5);
+    let (mut inside, mut outside) = (0, 0);
+    for _ in 0..4_000 {
+        let (lat, lon) = (seed.range(-60.0, 60.0), seed.range(-170.0, 170.0));
+        let r = seed.range(0.0, 500.0);
+        if (r - 250.0).abs() < 1.0 {
+            continue;
+        }
+        let turn = seed.range(0.0, std::f64::consts::TAU);
+        let end_lat = lat + r * turn.sin() / PER_DEGREE;
+        let shrink = ((lat + end_lat) / 2.0).to_radians().cos();
+        let end_lon = lon + r * turn.cos() / (PER_DEGREE * shrink);
+        assert_eq!(drop_reached(end_lat, end_lon, lat, lon), r < 250.0, "{r}");
+        if r < 250.0 {
+            inside += 1;
+        } else {
+            outside += 1;
+        }
+    }
+    assert!(inside > 1_000 && outside > 1_000);
+
+    // A place that is not on the map is never reached, even by itself.
+    for bad in [(f64::NAN, 0.0), (0.0, f64::NAN), (91.0, 0.0), (0.0, 181.0)] {
+        assert!(!drop_reached(bad.0, bad.1, bad.0, bad.1));
+        assert!(!drop_reached(bad.0, bad.1, 0.0, 0.0));
+        assert!(!drop_reached(0.0, 0.0, bad.0, bad.1));
+    }
+    // Just off the map yet within 250 m of a good place: still never reached,
+    // whichever side is off. The twin just inside shows the distance is near.
+    for (inside, edge, off) in [
+        ((89.999, 10.0), (90.0, 10.0), (90.001, 10.0)),
+        ((-89.999, 10.0), (-90.0, 10.0), (-90.001, 10.0)),
+        ((10.0, 179.999), (10.0, 180.0), (10.0, 180.001)),
+        ((10.0, -179.999), (10.0, -180.0), (10.0, -180.001)),
+    ] {
+        assert!(drop_reached(inside.0, inside.1, edge.0, edge.1));
+        assert!(!drop_reached(off.0, off.1, edge.0, edge.1));
+        assert!(!drop_reached(edge.0, edge.1, off.0, off.1));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Spoken lines (V1): no line keeps a unit's short form.
 // ---------------------------------------------------------------------------
 

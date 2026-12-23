@@ -88,6 +88,7 @@ pub mod ch;
 pub mod charge_ask;
 pub mod climate;
 pub mod corridor_watch;
+pub mod delivery_link;
 pub mod distance;
 pub mod families;
 pub mod fcmp;

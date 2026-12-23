@@ -790,6 +790,10 @@ void* __swift_bridge__$flows_rv_point_at_mile(struct __private__FfiSlice route, 
 void* __swift_bridge__$flows_share_encode(struct __private__FfiSlice nums, struct RustStr names_joined, struct __private__FfiSlice name_lens, int64_t name_count, int64_t stop_count);
 void* __swift_bridge__$flows_share_decode(struct RustStr link);
 void* __swift_bridge__$flows_share_names(struct RustStr link);
+void* __swift_bridge__$flows_delivery_decode(struct RustStr link);
+void* __swift_bridge__$flows_delivery_names(struct RustStr link);
+void* __swift_bridge__$flows_delivery_phone(struct RustStr link);
+bool __swift_bridge__$flows_delivery_drop_reached(double dest_lat, double dest_lon, double drop_lat, double drop_lon);
 double __swift_bridge__$flows_fuel_range(struct __private__FfiSlice inputs);
 void* __swift_bridge__$flows_fuel_points(double trip_miles, double dest_to_station_miles, double full_range, double cur_range, struct __private__FfiSlice stops);
 int64_t __swift_bridge__$flows_fuel_crossed(double prev_mile, double cur_mile, struct __private__FfiSlice marks, struct __private__FfiSlice handled);

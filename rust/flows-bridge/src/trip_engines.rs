@@ -23,10 +23,10 @@
 
 use crate::{contain, split_texts};
 use flows_core::{
-    charge_ask, fuel_points, lane_timing, link_setup, meal_windows, pixel_art, places_along,
-    plan_run, pronounce, rest_clock, rest_filter, risk_spread, route_variety, share_link,
-    spoken_text, stop_picks, traffic_ahead, tutorial, voice_rules, wake_phrase, walkthrough_radio,
-    wiki_text,
+    charge_ask, delivery_link, fuel_points, lane_timing, link_setup, meal_windows, pixel_art,
+    places_along, plan_run, pronounce, rest_clock, rest_filter, risk_spread, route_variety,
+    share_link, spoken_text, stop_picks, traffic_ahead, tutorial, voice_rules, wake_phrase,
+    walkthrough_radio, wiki_text,
 };
 
 #[swift_bridge::bridge]
@@ -70,6 +70,16 @@ mod ffi {
         ) -> String;
         fn flows_share_decode(link: &str) -> Vec<f64>;
         fn flows_share_names(link: &str) -> String;
+
+        fn flows_delivery_decode(link: &str) -> Vec<f64>;
+        fn flows_delivery_names(link: &str) -> String;
+        fn flows_delivery_phone(link: &str) -> String;
+        fn flows_delivery_drop_reached(
+            dest_lat: f64,
+            dest_lon: f64,
+            drop_lat: f64,
+            drop_lon: f64,
+        ) -> bool;
 
         fn flows_fuel_range(inputs: &[f64]) -> f64;
         fn flows_fuel_points(
@@ -355,6 +365,31 @@ pub fn flows_share_decode(link: &str) -> Vec<f64> {
 
 pub fn flows_share_names(link: &str) -> String {
     contain("-".to_string(), || share_link::names_joined(link))
+}
+
+pub fn flows_delivery_decode(link: &str) -> Vec<f64> {
+    contain(vec![delivery_link::MALFORMED], || {
+        delivery_link::decode_flat(link)
+    })
+}
+
+pub fn flows_delivery_names(link: &str) -> String {
+    contain("-".to_string(), || delivery_link::names_joined(link))
+}
+
+pub fn flows_delivery_phone(link: &str) -> String {
+    contain(String::new(), || delivery_link::phone(link))
+}
+
+pub fn flows_delivery_drop_reached(
+    dest_lat: f64,
+    dest_lon: f64,
+    drop_lat: f64,
+    drop_lon: f64,
+) -> bool {
+    contain(false, || {
+        delivery_link::drop_reached(dest_lat, dest_lon, drop_lat, drop_lon)
+    })
 }
 
 pub fn flows_fuel_range(inputs: &[f64]) -> f64 {

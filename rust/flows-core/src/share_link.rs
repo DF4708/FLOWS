@@ -32,7 +32,7 @@ fn unreserved(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')
 }
 
-fn pct_encode(s: &str) -> String {
+pub(crate) fn pct_encode(s: &str) -> String {
     let mut out = String::new();
     for ch in s.chars().take(MAX_NAME_CHARS) {
         let mut buf = [0u8; 4];
@@ -47,7 +47,7 @@ fn pct_encode(s: &str) -> String {
     out
 }
 
-fn pct_decode(s: &str) -> Option<String> {
+pub(crate) fn pct_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -65,7 +65,7 @@ fn pct_decode(s: &str) -> Option<String> {
     (text.chars().count() <= MAX_NAME_CHARS && !text.contains('\u{1f}')).then_some(text)
 }
 
-fn pair(lat: f64, lon: f64) -> String {
+pub(crate) fn pair(lat: f64, lon: f64) -> String {
     format!("{lat:.5},{lon:.5}", lat = lat, lon = lon)
 }
 
@@ -135,7 +135,7 @@ pub fn encode(nums: &[f64], names: &[&str], count: usize) -> String {
     }
 }
 
-fn coord(s: &str) -> Option<(f64, f64)> {
+pub(crate) fn coord(s: &str) -> Option<(f64, f64)> {
     let (a, b) = s.split_once(',')?;
     let lat: f64 = a.parse().ok()?;
     let lon: f64 = b.parse().ok()?;

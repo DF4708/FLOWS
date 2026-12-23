@@ -3788,6 +3788,24 @@ public func flows_share_names<GenericToRustStr: ToRustStr>(_ link: GenericToRust
         RustString(ptr: __swift_bridge__$flows_share_names(linkAsRustStr))
     })
 }
+public func flows_delivery_decode<GenericToRustStr: ToRustStr>(_ link: GenericToRustStr) -> RustVec<Double> {
+    return link.toRustStr({ linkAsRustStr in
+        RustVec(ptr: __swift_bridge__$flows_delivery_decode(linkAsRustStr))
+    })
+}
+public func flows_delivery_names<GenericToRustStr: ToRustStr>(_ link: GenericToRustStr) -> RustString {
+    return link.toRustStr({ linkAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_delivery_names(linkAsRustStr))
+    })
+}
+public func flows_delivery_phone<GenericToRustStr: ToRustStr>(_ link: GenericToRustStr) -> RustString {
+    return link.toRustStr({ linkAsRustStr in
+        RustString(ptr: __swift_bridge__$flows_delivery_phone(linkAsRustStr))
+    })
+}
+public func flows_delivery_drop_reached(_ dest_lat: Double, _ dest_lon: Double, _ drop_lat: Double, _ drop_lon: Double) -> Bool {
+    __swift_bridge__$flows_delivery_drop_reached(dest_lat, dest_lon, drop_lat, drop_lon)
+}
 public func flows_fuel_range(_ inputs: UnsafeBufferPointer<Double>) -> Double {
     __swift_bridge__$flows_fuel_range(inputs.toFfiSlice())
 }

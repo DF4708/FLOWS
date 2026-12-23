@@ -27,7 +27,7 @@ struct ShortFuelPrompt: Equatable, Sendable {
 }
 
 enum PromptKind: Equatable, Sendable {
-    case fuel, charge, trafficAhead, tooLong, shortFuel
+    case fuel, charge, trafficAhead, tooLong, shortFuel, deliveryArrival, deliveryRefusal, deliveryOffer
 }
 
 enum AddStopResult: Equatable, Sendable {
@@ -53,6 +53,12 @@ extension AppModel {
             if tooLongPrompt != nil { tooLongPrompt = nil }
         case .shortFuel:
             if shortFuelPrompt != nil { shortFuelPrompt = nil }
+        case .deliveryArrival:
+            finishDeliveryDrop()
+        case .deliveryRefusal:
+            if deliveryRefusal != nil { deliveryRefusal = nil }
+        case .deliveryOffer:
+            if deliveryRun?.accepted == false { forgetDelivery() }
         }
     }
 

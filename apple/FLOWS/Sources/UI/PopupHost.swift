@@ -43,6 +43,9 @@ struct PopupHost: View {
     /// their turn behind it.
     static func current(_ model: AppModel) -> Current? {
         if model.crash.state != .idle { return nil }
+        if let run = model.deliveryRun, run.atDock {
+            return Current(kind: .deliveryArrival, text: "arrival \(run.id) \(run.index)")
+        }
         if let prompt = model.fuelPrompt {
             return Current(kind: .fuel, text: "fuel \(prompt.lineIndex ?? -1)")
         }
@@ -50,6 +53,15 @@ struct PopupHost: View {
         if let p = model.shortFuelPrompt { return Current(kind: .shortFuel, text: p.text) }
         if let p = model.trafficAheadPrompt { return Current(kind: .trafficAhead, text: p.text) }
         if let text = model.tooLongPrompt { return Current(kind: .tooLong, text: text) }
+        // A refused link is told at once, drive or not, behind the drive's own
+        // notices: it has no timeout and must not hold them back.
+        if let why = model.deliveryRefusal {
+            return Current(kind: .deliveryRefusal, text: why)
+        }
+        // A delivery offered during a drive waits for the drive to end.
+        if let run = model.deliveryRun, !run.accepted, model.mode != .navigating {
+            return Current(kind: .deliveryOffer, text: "delivery \(run.id)")
+        }
         return nil
     }
 
@@ -58,7 +70,7 @@ struct PopupHost: View {
     static func seconds(_ kind: PopupKind, _ model: AppModel) -> Double? {
         switch kind {
         case .fuel: model.fuelPrompt?.visibleSeconds ?? FuelPrompt().visibleSeconds
-        case .charge: nil
+        case .charge, .deliveryArrival, .deliveryRefusal, .deliveryOffer: nil
         case .shortFuel: model.shortFuelPrompt?.visibleSeconds
         case .trafficAhead: model.trafficAheadPrompt?.visibleSeconds
         case .tooLong: 5
@@ -67,7 +79,7 @@ struct PopupHost: View {
 }
 
 enum PopupKind: Hashable {
-    case fuel, charge, shortFuel, trafficAhead, tooLong
+    case fuel, charge, shortFuel, trafficAhead, tooLong, deliveryArrival, deliveryRefusal, deliveryOffer
 
     var promptKind: PromptKind {
         switch self {
@@ -76,6 +88,9 @@ enum PopupKind: Hashable {
         case .shortFuel: .shortFuel
         case .trafficAhead: .trafficAhead
         case .tooLong: .tooLong
+        case .deliveryArrival: .deliveryArrival
+        case .deliveryRefusal: .deliveryRefusal
+        case .deliveryOffer: .deliveryOffer
         }
     }
 }
@@ -112,6 +127,9 @@ struct PopupBand: View {
         case .shortFuel: textLine(model.shortFuelPrompt?.text ?? "", .shortFuel)
         case .trafficAhead: textLine(model.trafficAheadPrompt?.text ?? "", .trafficAhead)
         case .tooLong: textLine(model.tooLongPrompt ?? "", .tooLong)
+        case .deliveryArrival: arrivalQuestion
+        case .deliveryRefusal: deliveryRefused
+        case .deliveryOffer: deliveryOffer
         }
     }
 
@@ -183,6 +201,46 @@ struct PopupBand: View {
         }
     }
 
+    // MARK: - Delivery
+
+    private var deliveryOffer: some View {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            Text("New delivery, accept?")
+                .scaledFont(size: 15, weight: .bold)
+            // The names come from the link: shown as they are, never read
+            // as markdown.
+            Text(verbatim: model.deliveryRun?.offerLine ?? "")
+                .scaledFont(size: 15, weight: .semibold)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            HStack(spacing: GoldenLive.gap(8)) {
+                answer("Not now", primary: false) { model.dismissPrompt(.deliveryOffer) }
+                answer("Yes", primary: true) { model.acceptDelivery() }
+            }
+        }
+    }
+
+    private var deliveryRefused: some View {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            Text(verbatim: model.deliveryRefusal ?? "")
+                .scaledFont(size: 15, weight: .bold)
+                .fixedSize(horizontal: false, vertical: true)
+            answer("OK", primary: true) { model.dismissPrompt(.deliveryRefusal) }
+        }
+    }
+
+    private var arrivalQuestion: some View {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            Text("Send notification of arrival for unloaders?")
+                .scaledFont(size: 15, weight: .bold)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: GoldenLive.gap(8)) {
+                answer("Not now", primary: false) { model.dismissPrompt(.deliveryArrival) }
+                answer("Send", primary: true) { model.sendDeliveryArrival() }
+            }
+        }
+    }
+
     private func answer(_ title: String, primary: Bool, action: @escaping () -> Void)
         -> some View
     {
@@ -219,8 +277,8 @@ struct PopupBand: View {
 
     private static func edgeColour(_ kind: PopupKind) -> Color {
         switch kind {
-        case .fuel, .shortFuel, .tooLong: Theme.riskYellow
-        case .charge: Theme.riskGreen
+        case .fuel, .shortFuel, .tooLong, .deliveryRefusal: Theme.riskYellow
+        case .charge, .deliveryArrival, .deliveryOffer: Theme.riskGreen
         case .trafficAhead: Theme.riskRed
         }
     }
