@@ -465,6 +465,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.flows.app.tests
+        # Its own Keychain item, never the installed app's.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) FLOWS_TESTS"
         CODE_SIGN_IDENTITY: "-"
         GENERATE_INFOPLIST_FILE: YES   # test bundles get a stub plist
         # Swift <-> Rust (rust/flows-bridge). The generated Swift is the

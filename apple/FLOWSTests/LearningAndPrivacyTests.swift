@@ -7,7 +7,10 @@
 // -----------------------------------------------------------------------------
 
 import CoreLocation
+import CryptoKit
+import Security
 import XCTest
+import os
 
 /// The behavioral-learning layer: encrypted storage, the personal ETA
 /// correction, contextual destination prediction, relocation detection, the
@@ -103,6 +106,151 @@ final class LearningAndPrivacyTests: XCTestCase {
             XCTAssertEqual(values.isExcludedFromBackup, true)
         }
     #endif
+
+    // MARK: a Keychain that refuses
+
+    /// A Keychain in memory that can be told to refuse, and counts changes.
+    private final class FakeKeychain: Sendable {
+        struct State {
+            var item: Data?
+            var refuses = false
+            var adds = 0
+            var removes = 0
+            /// A key another thread stores between our read and our add.
+            var rival: Data?
+        }
+        let state = OSAllocatedUnfairLock(initialState: State())
+
+        var keychain: SecureBehaviorStore.Keychain {
+            SecureBehaviorStore.Keychain(
+                read: { [state] _ in
+                    state.withLock {
+                        if $0.refuses { return .refused(errSecAuthFailed) }
+                        return $0.item.map { .found($0) } ?? .missing
+                    }
+                },
+                add: { [state] _, bytes in
+                    state.withLock {
+                        $0.adds += 1
+                        if let rival = $0.rival { $0.item = rival }
+                        guard $0.item == nil else { return errSecDuplicateItem }
+                        $0.item = bytes
+                        return errSecSuccess
+                    }
+                },
+                remove: { [state] _ in
+                    state.withLock {
+                        $0.removes += 1
+                        $0.item = nil
+                    }
+                })
+        }
+    }
+
+    private func bytes(_ key: SymmetricKey?) -> Data? {
+        key.map { $0.withUnsafeBytes { Data($0) } }
+    }
+
+    /// One denied prompt used to cost the key, and with it every sealed file.
+    func testARefusedReadLeavesTheKeyAlone() {
+        let fake = FakeKeychain()
+        let first = bytes(SecureBehaviorStore.key(in: fake.keychain))
+        XCTAssertEqual(first?.count, 32)
+        fake.state.withLock { $0.refuses = true }
+        XCTAssertNil(SecureBehaviorStore.key(in: fake.keychain))
+        XCTAssertEqual(fake.state.withLock { $0.adds }, 1)
+        XCTAssertEqual(fake.state.withLock { $0.removes }, 0)
+        fake.state.withLock { $0.refuses = false }
+        XCTAssertEqual(bytes(SecureBehaviorStore.key(in: fake.keychain)), first)
+    }
+
+    /// The same against the Keychain itself, under the tests' own name.
+    func testARefusedReadLeavesTheStoredItemAlone() {
+        XCTAssertEqual(SecureBehaviorStore.keyService, "com.flows.app.behavior.tests")
+        let before = bytes(SecureBehaviorStore.key())
+        XCTAssertNotNil(before)
+        var refusing = SecureBehaviorStore.Keychain.live
+        refusing.read = { _ in .refused(errSecInteractionNotAllowed) }
+        XCTAssertNil(SecureBehaviorStore.key(in: refusing))
+        XCTAssertEqual(bytes(SecureBehaviorStore.key()), before)
+    }
+
+    func testAKeyIsMadeOnlyWhenThereIsNone() {
+        // An item of the wrong size opens nothing, so it is replaced.
+        let odd = FakeKeychain()
+        odd.state.withLock { $0.item = Data([1, 2, 3]) }
+        XCTAssertEqual(bytes(SecureBehaviorStore.key(in: odd.keychain))?.count, 32)
+        XCTAssertEqual(odd.state.withLock { $0.removes }, 1)
+        // Two threads making the first key end up with the same one.
+        let raced = FakeKeychain()
+        let rival = Data(repeating: 7, count: 32)
+        raced.state.withLock { $0.rival = rival }
+        XCTAssertEqual(bytes(SecureBehaviorStore.key(in: raced.keychain)), rival)
+        XCTAssertEqual(raced.state.withLock { $0.removes }, 0)
+    }
+
+    /// A store that could not be opened starts empty. Saving that once the
+    /// Keychain answers again must not replace the good file.
+    func testAFileThatCouldNotBeOpenedIsNotWrittenOver() throws {
+        let fake = FakeKeychain()
+        let keychain = fake.keychain
+        let reads: [(URL) -> Data?] = [
+            { SecureBehaviorStore.read($0, keychain: keychain) },
+            { SecureBehaviorStore.readMigrating($0, keychain: keychain) },
+        ]
+        for read in reads {
+            let url = tempDir().appendingPathComponent("history.json")
+            let history = Data(#"{"trips":900}"#.utf8)
+            let empty = Data(#"{"trips":0}"#.utf8)
+            XCTAssertTrue(SecureBehaviorStore.write(history, to: url, keychain: keychain))
+            let sealed = try Data(contentsOf: url)
+
+            fake.state.withLock { $0.refuses = true }
+            XCTAssertNil(read(url))
+            fake.state.withLock { $0.refuses = false }
+            XCTAssertFalse(SecureBehaviorStore.write(empty, to: url, keychain: keychain))
+            XCTAssertEqual(try Data(contentsOf: url), sealed)
+
+            // Opened again, it saves again.
+            XCTAssertEqual(read(url), history)
+            XCTAssertTrue(SecureBehaviorStore.write(empty, to: url, keychain: keychain))
+
+            // Erasing frees the path too.
+            fake.state.withLock { $0.refuses = true }
+            XCTAssertNil(read(url))
+            fake.state.withLock { $0.refuses = false }
+            SecureBehaviorStore.shred(url)
+            XCTAssertTrue(SecureBehaviorStore.write(empty, to: url, keychain: keychain))
+        }
+    }
+
+    /// A phone not yet unlocked refuses the file, not only the key.
+    func testAFileTheSystemWillNotReadIsNotWrittenOver() throws {
+        let url = tempDir().appendingPathComponent("locked.json")
+        let keychain = FakeKeychain().keychain
+        XCTAssertTrue(SecureBehaviorStore.write(Data("{}".utf8), to: url, keychain: keychain))
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        XCTAssertNil(SecureBehaviorStore.read(url, keychain: keychain))
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        XCTAssertFalse(SecureBehaviorStore.write(Data("[]".utf8), to: url, keychain: keychain))
+        XCTAssertEqual(SecureBehaviorStore.read(url, keychain: keychain), Data("{}".utf8))
+    }
+
+    /// The upgrade scrambles the old plaintext before sealing it, so with no
+    /// key it must leave the file alone.
+    func testAPlaintextFileIsLeftAloneWhileThereIsNoKey() throws {
+        let fake = FakeKeychain()
+        fake.state.withLock { $0.refuses = true }
+        let url = tempDir().appendingPathComponent("legacy.json")
+        let legacy = Data(#"{"places":["home"]}"#.utf8)
+        try legacy.write(to: url)
+        XCTAssertEqual(SecureBehaviorStore.readMigrating(url, keychain: fake.keychain), legacy)
+        XCTAssertEqual(try Data(contentsOf: url), legacy)
+        fake.state.withLock { $0.refuses = false }
+        XCTAssertEqual(SecureBehaviorStore.readMigrating(url, keychain: fake.keychain), legacy)
+        XCTAssertNotEqual(try Data(contentsOf: url), legacy)
+    }
 
     // MARK: personal ETA correction
 

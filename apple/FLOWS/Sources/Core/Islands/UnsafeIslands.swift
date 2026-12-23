@@ -204,12 +204,28 @@ enum SystemAnswers {
     /// The data of the one keychain item `query` matches; nil if there is
     /// none, the keychain refuses, or the item is not data.
     static func keychainData(_ query: [String: Any]) -> Data? {
-        var out: AnyObject?
-        guard unsafe SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess else {
-            return nil
-        }
-        return out as? Data
+        guard case .found(let data) = keychainAnswer(query) else { return nil }
+        return data
     }
+
+    /// The same, telling "there is none" from "the keychain refused".
+    static func keychainAnswer(_ query: [String: Any]) -> KeychainAnswer {
+        var out: AnyObject?
+        let status = unsafe SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess else { return .refused(status) }
+        guard let data = out as? Data else { return .refused(errSecDecode) }
+        return .found(data)
+    }
+}
+
+/// What the keychain said when asked for an item. A refusal (a denied
+/// prompt, a device not yet unlocked, a timeout) says nothing about whether
+/// the item is there.
+enum KeychainAnswer: Equatable, Sendable {
+    case found(Data)
+    case missing
+    case refused(OSStatus)
 }
 
 #if os(macOS)
