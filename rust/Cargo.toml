@@ -22,3 +22,12 @@ codegen-units = 1
 # wrapping or saturation is the INTENDED semantics, the code says so with
 # `wrapping_*` / `saturating_*` / `checked_*` rather than leaning on this.
 overflow-checks = true
+
+# Build scripts and proc-macro plugins run on this Mac and never ship, so they
+# are left unstripped. Measured 2026-12-23 (Xcode 27.3, ld-27200): a plugin
+# linked with a macOS floor of 12 or later (scripts/build_rust_bridge.sh sets
+# 14) and then stripped will not load, "mis-aligned LINKEDIT string pool", and
+# rustc reports it as "can't find crate for `swift_bridge_macro`". Unstripped,
+# the same plugin loads.
+[profile.release.build-override]
+strip = "none"
