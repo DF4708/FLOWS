@@ -9,6 +9,7 @@
 import CryptoKit
 import Foundation
 import Security
+import os
 
 /// ENCRYPTED-AT-REST storage for everything the app learns about the DRIVER —
 /// where they go, when, how they drive, and what they pick.
@@ -51,35 +52,107 @@ enum SecureBehaviorStore {
         case favorites = "favorites-key-v1"
     }
 
+    /// The Keychain service the keys are stored under. The test runner has
+    /// its own, so a test never reads or changes the key of the installed app.
+    #if FLOWS_TESTS
+        static let keyService = service + ".tests"
+    #else
+        static let keyService = service
+    #endif
+
+    /// The Keychain as the key code uses it; tests pass one that refuses.
+    struct Keychain: Sendable {
+        var read: @Sendable (Keyspace) -> KeychainAnswer
+        var add: @Sendable (Keyspace, Data) -> OSStatus
+        var remove: @Sendable (Keyspace) -> Void
+
+        static let live = Keychain(
+            read: { keyspace in
+                var query = item(keyspace)
+                query[kSecReturnData as String] = true
+                query[kSecMatchLimit as String] = kSecMatchLimitOne
+                return SystemAnswers.keychainAnswer(query)
+            },
+            add: { keyspace, bytes in
+                var add = item(keyspace)
+                add[kSecValueData as String] = bytes
+                add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                return SecItemAdd(add as CFDictionary, nil)
+            },
+            remove: { SecItemDelete(item($0) as CFDictionary) })
+
+        private static func item(_ keyspace: Keyspace) -> [String: Any] {
+            [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: keyService,
+                kSecAttrAccount as String: keyspace.rawValue,
+            ]
+        }
+    }
+
     /// The device-only data key, created on first use and never exported.
     /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` mirrors SecureStore:
     /// available to background work after the first unlock, absent from
     /// backups, never synced.
-    static func key(_ keyspace: Keyspace = .behavior) -> SymmetricKey? {
-        let account = keyspace.rawValue
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        if let data = SystemAnswers.keychainData(query), data.count == 32 {
+    ///
+    /// A key is made only when the Keychain says there is none. Every failed
+    /// read used to count as "none": the key was deleted and a new one made,
+    /// so one denied prompt could cost everything sealed under it.
+    static func key(_ keyspace: Keyspace = .behavior, in keychain: Keychain = .live) -> SymmetricKey? {
+        switch keychain.read(keyspace) {
+        case .found(let data) where data.count == 32:
             return SymmetricKey(data: data)
+        case .found:
+            // Never one of ours: no file can be sealed under it, and keeping
+            // it would stop every save for good.
+            keychain.remove(keyspace)
+        case .missing:
+            break
+        case .refused(let status):
+            FlowsDiag.logThrottled(
+                key: "behavior.keyRefused", .warn, "privacy",
+                "the Keychain refused the data key (\(status)) — kept as it is")
+            return nil
         }
-        // First run (or the item was purged): mint one.
         guard let bytes = RawBytes.secureRandom(32) else { return nil }
-        var add: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: bytes,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        SecItemDelete(add as CFDictionary)
-        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return nil }
-        add.removeAll()
-        return SymmetricKey(data: bytes)
+        switch keychain.add(keyspace, bytes) {
+        case errSecSuccess:
+            return SymmetricKey(data: bytes)
+        case errSecDuplicateItem:
+            // Another thread made one first: use that one.
+            guard case .found(let data) = keychain.read(keyspace), data.count == 32 else { return nil }
+            return SymmetricKey(data: data)
+        default:
+            return nil
+        }
+    }
+
+    /// Files that are on disk but could not be opened because the Keychain
+    /// or the file system refused. Their stores started empty, so a save
+    /// would replace a good file with next to nothing: nothing is written
+    /// over one until it is read, or erased. The next launch tries again.
+    private static let unopened = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
+    private static func hold(_ url: URL) {
+        unopened.withLock { _ = $0.insert(url.standardizedFileURL.path) }
+    }
+
+    private static func release(_ url: URL) {
+        unopened.withLock { _ = $0.remove(url.standardizedFileURL.path) }
+    }
+
+    private static func isHeld(_ url: URL) -> Bool {
+        unopened.withLock { $0.contains(url.standardizedFileURL.path) }
+    }
+
+    /// The file's bytes; nil when there is none. One that is there and will
+    /// not read (a phone not yet unlocked) is held.
+    private static func contents(_ url: URL) -> Data? {
+        guard let raw = try? Data(contentsOf: url) else {
+            if FileManager.default.fileExists(atPath: url.path) { hold(url) }
+            return nil
+        }
+        return raw.isEmpty ? nil : raw
     }
 
     /// Seal and write atomically. `false` means nothing was written — callers
@@ -87,9 +160,15 @@ enum SecureBehaviorStore {
     @discardableResult
     static func write(
         _ data: Data, to url: URL,
-        keyspace: Keyspace = .behavior
+        keyspace: Keyspace = .behavior, keychain: Keychain = .live
     ) -> Bool {
-        guard let key = key(keyspace),
+        guard !isHeld(url) else {
+            FlowsDiag.logThrottled(
+                key: "behavior.held.\(url.lastPathComponent)", .warn, "privacy",
+                "\(url.lastPathComponent) could not be opened at launch — not written over")
+            return false
+        }
+        guard let key = key(keyspace, in: keychain),
             let sealed = try? AES.GCM.seal(data, using: key).combined
         else {
             FlowsDiag.logThrottled(
@@ -128,9 +207,15 @@ enum SecureBehaviorStore {
     /// Read and open the envelope. nil = absent, unreadable, wrong key, or
     /// FAILED AUTHENTICATION (tampered). All four are "no data" — a behavior
     /// file that does not authenticate is never partially trusted.
-    static func read(_ url: URL, keyspace: Keyspace = .behavior) -> Data? {
-        guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { return nil }
-        guard let key = key(keyspace) else { return nil }
+    static func read(
+        _ url: URL, keyspace: Keyspace = .behavior, keychain: Keychain = .live
+    ) -> Data? {
+        guard let raw = contents(url) else { return nil }
+        guard let key = key(keyspace, in: keychain) else {
+            hold(url)
+            return nil
+        }
+        release(url)
         guard let opened = open(raw, with: key) else {
             logUnauthenticated(url)
             return nil
@@ -190,22 +275,30 @@ enum SecureBehaviorStore {
     /// go through `read`, which logged every old file as one that "did not
     /// authenticate" before upgrading it. Only bytes that are neither
     /// sealed nor JSON still earn that warning.
-    static func readMigrating(_ url: URL) -> Data? {
-        guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { return nil }
-        let dataKey = key()
-        if let dataKey, let opened = open(raw, with: dataKey) {
+    static func readMigrating(_ url: URL, keychain: Keychain = .live) -> Data? {
+        guard let raw = contents(url) else { return nil }
+        guard let dataKey = key(in: keychain) else {
+            // No key today. An old plaintext file is used as it is and
+            // upgraded another day: scrambling it first would lose it, as
+            // the sealed copy cannot be written. A sealed one is held.
+            if (try? JSONSerialization.jsonObject(with: raw)) != nil { return raw }
+            hold(url)
+            return nil
+        }
+        release(url)
+        if let opened = open(raw, with: dataKey) {
             keepOutOfBackups(url)
             return opened
         }
         guard (try? JSONSerialization.jsonObject(with: raw)) != nil else {
-            if dataKey != nil { logUnauthenticated(url) }
+            logUnauthenticated(url)
             return nil
         }
         // Overwrite the plaintext bytes in place, THEN write the sealed copy.
         // If the random source refuses, zeros still overwrite the plaintext.
         let noise = RawBytes.secureRandom(raw.count) ?? Data(count: raw.count)
         try? noise.write(to: url, options: .atomic)
-        guard write(raw, to: url) else { return raw }
+        guard write(raw, to: url, keychain: keychain) else { return raw }
         FlowsDiag.log(
             .info, "privacy",
             "upgraded \(url.lastPathComponent) to encrypted storage")
@@ -226,6 +319,7 @@ enum SecureBehaviorStore {
             try? noise.write(to: url, options: .atomic)
         }
         try? FileManager.default.removeItem(at: url)
+        release(url)
     }
 
     /// Drop the encryption key, so any copy of a behavior file that escaped
@@ -257,7 +351,7 @@ enum SecureBehaviorStore {
             SecItemDelete(
                 [
                     kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: service,
+                    kSecAttrService as String: keyService,
                     kSecAttrAccount as String: Keyspace.behavior.rawValue,
                 ] as CFDictionary)
             FlowsDiag.log(.info, "privacy", "behavior data erased and key destroyed")

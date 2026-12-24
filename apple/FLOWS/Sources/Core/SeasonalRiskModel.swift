@@ -634,8 +634,7 @@ final class SeasonalRiskModel: ObservableObject {
                 if cameFromAside, let loadedStore {
                     // Back where it belongs; the copy to one side goes.
                     SecureBehaviorStore.persistQueue.async {
-                        SecureBehaviorStore.save(loadedStore, to: storeURL)
-                        if FileManager.default.fileExists(atPath: storeURL.path) {
+                        if SecureBehaviorStore.save(loadedStore, to: storeURL) {
                             SecureBehaviorStore.shred(asideFileURL)
                         }
                     }
