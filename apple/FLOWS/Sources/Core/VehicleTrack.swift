@@ -37,6 +37,12 @@ enum VehicleTrack {
     /// leave the marker crawling for half a minute.
     static let minSlide: TimeInterval = 0.25
     static let maxSlide: TimeInterval = 2.5
+    /// How much of the way to the new course each fix turns the marker, and
+    /// the following camera. The vehicle turns first and the camera swings
+    /// round after it, so a turn shows the side of the vehicle until the
+    /// camera is behind it again (owner, 2026-11-20).
+    static let markerCatchUp: Double = 0.75
+    static let cameraCatchUp: Double = 0.35
 
     /// Should the marker SLIDE to this fix, or jump straight to it?
     static func shouldAnimate(
@@ -52,12 +58,17 @@ enum VehicleTrack {
     }
 
     /// The direction to point the marker: the reported course while moving,
-    /// the last known one while stopped. Never a guess.
+    /// the last known one while stopped. Never a guess. `heldCourse` is the
+    /// last course the following camera took; a stopped marker that already
+    /// has a heading settles on it, so a turn cut short by a stop finishes.
     static func heading(
         courseDegrees: Double, speedMps: Double,
-        previous: Double?
+        previous: Double?, heldCourse: Double? = nil
     ) -> Double? {
-        guard speedMps > stoppedMps, courseDegrees >= 0 else { return previous }
+        guard speedMps > stoppedMps, courseDegrees >= 0 else {
+            if previous != nil, let heldCourse, heldCourse.isFinite { return heldCourse }
+            return previous
+        }
         return courseDegrees
     }
 
@@ -104,6 +115,70 @@ enum VehicleAspect: String, CaseIterable {
         if a >= 135 { return .front }  // camera ahead, facing the car
         return .side
     }
+
+    /// While the camera follows, a turn this sharp shows the side of the
+    /// vehicle. A real turn changes course 20 to 30 degrees a second, so the
+    /// free-camera 45 would never be reached.
+    static let turnViewDegrees: Double = 18
+    /// The most the back or front art leans into a turn.
+    static let maxLeanDegrees: Double = 16
+
+    /// The whole drawing for one moment: which art, which way side art
+    /// points on the screen, and how far the art turns (owner, 2026-11-16:
+    /// top, back, left and right views, and a back view that eases into a
+    /// left or right turn).
+    ///
+    /// `relativeBearing` is the camera heading minus the marker's own eased
+    /// heading, and the drawing is what the camera really sees: a negative
+    /// difference means the vehicle heads to the right of the screen. While
+    /// the chase owns the camera (`following`) the vehicle turns first and the
+    /// camera swings round after it, so a turn shows the side pointing the way
+    /// of travel until the camera is behind again (owner, 2026-11-20: the old
+    /// rule had the camera lead and drew the cab facing backwards in a turn).
+    /// Following only lowers the angle the side view needs.
+    static func drawing(
+        pitchDegrees: Double,
+        relativeBearing: Double,
+        following: Bool
+    ) -> VehicleDrawing {
+        var delta = relativeBearing.truncatingRemainder(dividingBy: 360)
+        if delta > 180 { delta -= 360 }
+        if delta < -180 { delta += 360 }
+        guard delta.isFinite, pitchDegrees.isFinite else {
+            return VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: 0)
+        }
+        // Flat on the map: the roof, turned to the way the vehicle heads.
+        if pitchDegrees < 25 {
+            return VehicleDrawing(aspect: .top, pointsRight: false, turnDegrees: -delta)
+        }
+        let a = abs(delta)
+        if following {
+            if a >= turnViewDegrees {
+                return VehicleDrawing(aspect: .side, pointsRight: delta < 0, turnDegrees: 0)
+            }
+            // Easing in: the back view leans the way the turn goes.
+            let lean = -delta / turnViewDegrees * maxLeanDegrees
+            return VehicleDrawing(aspect: .rear, pointsRight: delta < 0, turnDegrees: lean)
+        }
+        switch forCamera(pitchDegrees: pitchDegrees, relativeBearing: delta) {
+        case .side:
+            return VehicleDrawing(aspect: .side, pointsRight: delta < 0, turnDegrees: 0)
+        case .front:
+            return VehicleDrawing(aspect: .front, pointsRight: delta < 0, turnDegrees: 0)
+        case .rear, .top:
+            let lean = -delta / 45 * maxLeanDegrees
+            return VehicleDrawing(aspect: .rear, pointsRight: delta < 0, turnDegrees: lean)
+        }
+    }
+}
+
+/// One moment of the vehicle marker.
+struct VehicleDrawing: Equatable {
+    var aspect: VehicleAspect
+    /// Side art points to the right of the screen (else to the left).
+    var pointsRight: Bool
+    /// Degrees the art turns on the screen, clockwise.
+    var turnDegrees: Double
 }
 
 /// What the vehicle marker looks like: a body shape and a colour.
@@ -141,6 +216,72 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
     /// ships no van at any angle, so a van borrows the box truck's shape,
     /// and only the car family has a full set of four views. Naming a symbol
     /// that doesn't exist draws an empty box on the map.
+    /// Does this drawing show the vehicle from the side, and if so does the
+    /// art as shipped point right? Cars, SUVs and pickups point left; the
+    /// box truck and the motorcycle point right; a bus is drawn from the
+    /// front at every angle. Checked against the installed symbols.
+    func sideArtPointsRight(_ aspect: VehicleAspect) -> Bool? {
+        switch self {
+        case .bus: return nil
+        case .motorcycle, .semi, .box, .van: return true
+        case .pickup: return false
+        case .car, .suv: return aspect == .side ? false : nil
+        }
+    }
+
+    /// The art to draw for one moment: the symbol, whether it is flipped
+    /// left to right, and how far it turns.
+    ///
+    /// A shape with a view per angle turns and leans as the drawing says. A
+    /// shape with side art only (a truck, a pickup, a motorcycle) stays
+    /// upright on its wheels: it is flipped to point the way of a turn, and
+    /// to point left when it clearly heads left on a flat map, and it never
+    /// turns onto its tail.
+    func art(_ drawing: VehicleDrawing) -> (symbol: String, mirrored: Bool, turnDegrees: Double) {
+        // Hand-drawn art has a real view for every angle: it is never flipped
+        // onto its tail. The back and top views turn with the drawing (the top
+        // one so its nose points the way of travel); the side view is flipped
+        // to point the way of the turn; the front view stays square.
+        if hasCustomArt {
+            let name = artName(drawing.aspect)
+            switch drawing.aspect {
+            case .side: return (name, !drawing.pointsRight, 0)
+            case .front: return (name, false, 0)
+            case .rear, .top: return (name, false, drawing.turnDegrees)
+            }
+        }
+        let name = symbol(drawing.aspect)
+        guard let artRight = sideArtPointsRight(drawing.aspect) else {
+            // The bus is the same from every angle; the rest have real views.
+            return (name, false, self == .bus ? 0 : drawing.turnDegrees)
+        }
+        let wantRight: Bool
+        switch drawing.aspect {
+        case .side: wantRight = drawing.pointsRight
+        case .top:
+            wantRight =
+                drawing.turnDegrees < -25 ? false : drawing.turnDegrees > 25 ? true : artRight
+        case .rear, .front: wantRight = artRight
+        }
+        return (name, wantRight != artRight, 0)
+    }
+
+    /// Shapes with no real views in the symbol set, drawn by hand instead
+    /// (UI/Walkthrough/VehicleArt.swift): every one but the car and the SUV.
+    var hasCustomArt: Bool {
+        switch self {
+        case .car, .suv: return false
+        default: return true
+        }
+    }
+
+    /// The name the map marker draws: a hand-drawn view's name, or the SF
+    /// Symbol for the car family. `symbol(_:)` stays the SF name for places
+    /// that can only show a symbol.
+    func artName(_ aspect: VehicleAspect) -> String {
+        hasCustomArt ? "flows.\(rawValue).\(aspect.rawValue)" : symbol(aspect)
+    }
+
     func symbol(_ aspect: VehicleAspect) -> String {
         switch self {
         case .motorcycle: return "motorcycle.fill"
@@ -167,13 +308,11 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
     /// The shape that matches the vehicle on file, so a driver who already
     /// entered their truck doesn't have to pick a truck here too.
     ///
-    /// Weight decides first, because it is a fact rather than a guess: past
-    /// 26,000 lb GVWR you are in a rig that needs a CDL, and past 10,000 lb
-    /// you are in something box-shaped. Below that the model name is the
-    /// only signal there is, so the common US body names are matched
-    /// directly and anything unrecognized stays a car. The exceptions are
-    /// the bodies weight cannot tell apart: a bus weighs what a semi does,
-    /// so a named bus (or motorcycle) is taken at its word before the ladder.
+    /// The name decides first: the common US body names are matched
+    /// directly, so a heavy pickup stays a pickup and a box truck is one
+    /// whatever it weighs. A name that says nothing falls to the weight:
+    /// past 26,000 lb GVWR it is a rig that needs a CDL, past 10,000 lb it
+    /// is something box-shaped. Anything else with a name stays a car.
     static func matching(
         make: String?, model: String?,
         gvwrLbs: Double?, isTrucker: Bool
@@ -182,20 +321,20 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
         func has(_ words: [String]) -> Bool { words.contains { name.contains($0) } }
         if has(["motorcycle", "harley", "ducati", "kawasaki ninja"]) { return .motorcycle }
         if has(["bus", "coach"]) { return .bus }
-        if let gvwr = gvwrLbs {
-            if gvwr >= 26_000 { return .semi }
-            if gvwr >= 10_000 { return .box }
-        }
+        // The name says more than the weight: a heavy pickup is a pickup,
+        // and a box truck is one whatever it weighs (owner, 2026-11-14).
+        if has(["(semi)", "semi truck"]) { return .semi }
+        if has(["box truck", "straight truck", "cutaway"]) { return .box }
         if has([
             "silverado", "f-150", "f150", "f-250", "f-350", "ram 1500",
-            "sierra", "tacoma", "tundra", "colorado", "ranger",
-            "ridgeline", "frontier", "titan", "canyon",
+            "ram 2500", "sierra", "tacoma", "tundra", "colorado", "ranger",
+            "ridgeline", "frontier", "titan", "canyon", "pickup",
         ]) {
             return .pickup
         }
         if has([
             "odyssey", "sienna", "pacifica", "transit", "sprinter",
-            "promaster", "carnival", "metris", "express van",
+            "promaster", "carnival", "metris", "express van", "cargo van",
         ]) {
             return .van
         }
@@ -204,9 +343,13 @@ enum VehicleShape: String, CaseIterable, Identifiable, Codable {
             "cr-v", "crv", "pilot", "4runner", "wrangler", "bronco",
             "escape", "equinox", "rogue", "outback", "telluride",
             "palisade", "expedition", "durango", "grand cherokee",
-            "model y", "model x",
+            "model y", "model x", "suv",
         ]) {
             return .suv
+        }
+        if let gvwr = gvwrLbs {
+            if gvwr >= 26_000 { return .semi }
+            if gvwr >= 10_000 { return .box }
         }
         if !name.trimmingCharacters(in: .whitespaces).isEmpty { return .car }
         return isTrucker ? .semi : .car

@@ -214,18 +214,18 @@ struct ScannerIncidentPin: View {
         ZStack {
             Circle()
                 .stroke(color.opacity(glow ? 0.75 : 0.15), lineWidth: glow ? 6 : 2)
-                .frame(width: 26, height: 26)
+                .goldenFrame(width: 26, height: 26)
                 .blur(radius: 3)
             Circle()
                 .fill(color)
-                .frame(width: 22, height: 22)
+                .goldenFrame(width: 22, height: 22)
             // Fixed: a glyph that grew with the text size spilled out of
             // this fixed disc.
             Image(systemName: incident.kind.symbol)
-                .font(.system(size: 10, weight: .bold))
+                .goldenFont(size: 10, weight: .bold)
                 .foregroundStyle(Theme.onDark)
         }
-        .overlay(Circle().stroke(.white, lineWidth: 1.5).frame(width: 22, height: 22))
+        .overlay(Circle().stroke(.white, lineWidth: 1.5).goldenFrame(width: 22, height: 22))
         .shadow(radius: 2)
         // Scoped to THIS view — a repeatForever driven through withAnimation
         // catches every view in the transaction, not just the pulsing one.

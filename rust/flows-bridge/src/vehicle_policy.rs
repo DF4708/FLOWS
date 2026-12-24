@@ -129,6 +129,20 @@ mod ffi {
             has_rig_weight_lbs: bool,
             limits_lbs: &[f64],
         ) -> bool;
+        fn flows_bridges_route_rows(
+            table: &[u8],
+            lat: &[f64],
+            lon: &[f64],
+            step_points: &[i64],
+            instructions: &str,
+        ) -> Vec<f64>;
+        fn flows_bridges_verdicts(rows: &[f64], need_m: f64, weight_lbs: f64) -> Vec<f64>;
+        fn flows_bridges_settle_roles(
+            rows: &[f64],
+            lat: &[f64],
+            lon: &[f64],
+            ways: &[f64],
+        ) -> Vec<f64>;
         fn flows_vehicle_policy_default_max_grade_degrees(
             published_max_grade_percent: f64,
             has_published_max_grade_percent: bool,
@@ -615,6 +629,48 @@ pub fn flows_vehicle_policy_passes_weight_limits(
         vp::passes_weight_limits(opt(rig_weight_lbs, has_rig_weight_lbs), Some(limits_lbs))
     })
 }
+
+/// The federal table's bridges on a route (`flows_core::bridges::route_rows`);
+/// `[0]` when the table does not open, so the route counts as not checked.
+pub fn flows_bridges_route_rows(
+    table: &[u8],
+    lat: &[f64],
+    lon: &[f64],
+    step_points: &[i64],
+    instructions: &str,
+) -> Vec<f64> {
+    contain(vec![0.0], || {
+        let steps: Vec<usize> = step_points
+            .iter()
+            .map(|c| usize::try_from(*c).unwrap_or(0))
+            .collect();
+        flows_core::bridges::route_rows(table, lat, lon, &steps, instructions)
+            .unwrap_or_else(|| vec![0.0])
+    })
+}
+
+/// One vehicle's verdicts over those rows (`flows_core::bridges::verdicts`);
+/// `[1, 1]` (could not be checked) if the rule itself fails.
+pub fn flows_bridges_verdicts(rows: &[f64], need_m: f64, weight_lbs: f64) -> Vec<f64> {
+    contain(vec![1.0, 1.0], || {
+        flows_core::bridges::verdicts(rows, need_m, weight_lbs)
+    })
+}
+
+/// Those rows with each "either" settled by the mapped bridges
+/// (`flows_core::bridges::settle_roles`); the rows as they came if the rule
+/// itself fails.
+pub fn flows_bridges_settle_roles(
+    rows: &[f64],
+    lat: &[f64],
+    lon: &[f64],
+    ways: &[f64],
+) -> Vec<f64> {
+    contain(rows.to_vec(), || {
+        flows_core::bridges::settle_roles(rows, lat, lon, ways)
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn flows_vehicle_policy_default_max_grade_degrees(
     published_max_grade_percent: f64,

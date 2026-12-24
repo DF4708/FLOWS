@@ -17,6 +17,7 @@
 //! |---|---|
 //! | [`max_grade_percent`], [`clearance_meters`], [`weight_limit_lbs`], [`is_high_risk_flood_zone`] | `RouteAttributes` |
 //! | [`posted_limit_way_counts`], [`limits_on_route`] | new: which posted limits restrict a route (not ports) |
+//! | [`toll_stretches`], [`toll_estimate_usd`] | new: where a route runs on toll roads, and a rough toll (not ports) |
 //! | [`parse_tpms_advertisement`], [`displayed_psi`], [`parse_fuel_reply`], [`looks_like_obd_adapter`] | `VehicleLink` |
 //! | [`interpret_yes_no`], [`wants_weather_radio`], [`choose`], [`place_reply`] | `YesNoWords`, `VoiceCommands`, `VoicePick` |
 //! | [`RadioKind`], [`kind_for_tags`], [`dial_label`], [`ranked_stations`] | `BroadcastRadio` |
@@ -449,6 +450,123 @@ pub fn limits_on_route(route: &[Point], ways: &[RestrictedWay]) -> Vec<bool> {
     ways.iter()
         .map(|(line, tags)| posted_limit_way_counts(tags) && runs_along(&index, line))
         .collect()
+}
+
+/// Two toll stretches closer than this along the route are one stretch: a
+/// toll road is cut into many OpenStreetMap ways, and a short untagged piece
+/// (a bridge deck, a plaza) does not end the toll.
+pub const TOLL_JOIN_METERS: f64 = 400.0;
+
+/// The stretches of a route that run on toll roads, as `(start, end)` meters
+/// along the route, in order and not overlapping. `ways` are the lines of the
+/// toll roads near the route (already kept to drivable public roads); a way
+/// counts where it runs along the route ([`runs_along`]), so a toll road
+/// crossing over the route adds nothing. Both carriageways of a divided road
+/// cover the same stretch and count once.
+///
+/// Deterministic; panics: none.
+#[must_use]
+pub fn toll_stretches(route: &[Point], ways: &[&[Point]]) -> Vec<(f64, f64)> {
+    if route.len() < 2 {
+        return Vec::new();
+    }
+    let index = RouteIndex::new(route);
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    for way in ways {
+        if !runs_along(&index, way) {
+            continue;
+        }
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for w in way.windows(2) {
+            let hop = meters(w[0].0, w[0].1, w[1].0, w[1].1);
+            if !hop.is_finite() {
+                continue;
+            }
+            let steps = ((hop / LIMIT_WALK_METERS).ceil().max(1.0) as usize).min(LIMIT_WALK_STEPS);
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let p = (
+                    w[0].0 + (w[1].0 - w[0].0) * t,
+                    w[0].1 + (w[1].1 - w[0].1) * t,
+                );
+                if let Some(a) = index.along_if_near(p) {
+                    lo = lo.min(a);
+                    hi = hi.max(a);
+                }
+            }
+        }
+        if hi > lo {
+            spans.push((lo, hi));
+        }
+    }
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut joined: Vec<(f64, f64)> = Vec::new();
+    for (lo, hi) in spans {
+        match joined.last_mut() {
+            Some(last) if lo <= last.1 + TOLL_JOIN_METERS => last.1 = last.1.max(hi),
+            _ => joined.push((lo, hi)),
+        }
+    }
+    joined
+}
+
+/// A rough toll for a car, dollars per mile of toll road. Toll roads in the
+/// United States charge a car from about 5 to 16 cents a mile; this is a
+/// middle figure, so the card says "est.". It is not any one road's price.
+pub const TOLL_USD_PER_MILE: f64 = 0.12;
+/// The least one toll stretch is counted at: a toll bridge or tunnel is
+/// short, and charges by the crossing, not the mile.
+pub const TOLL_MIN_USD_PER_STRETCH: f64 = 2.0;
+
+/// The rough toll for a route's toll stretches ([`toll_stretches`]), in
+/// dollars: each stretch at [`TOLL_USD_PER_MILE`], and never less than
+/// [`TOLL_MIN_USD_PER_STRETCH`]. No stretch: nothing.
+///
+/// Deterministic; panics: none.
+#[must_use]
+pub fn toll_estimate_usd(stretches: &[(f64, f64)]) -> f64 {
+    stretches
+        .iter()
+        .filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && hi > lo)
+        .map(|(lo, hi)| ((hi - lo) / 1609.344 * TOLL_USD_PER_MILE).max(TOLL_MIN_USD_PER_STRETCH))
+        .sum()
+}
+
+/// An inspection post (a border-control point) counts as on the route when
+/// it stands within this of the route's line: the booths sit on lanes beside
+/// the through road.
+pub const INSPECTION_ON_ROUTE_METERS: f64 = 150.0;
+/// Posts closer than this along the route are one stop: a border has a post
+/// on each side and one booth per lane.
+pub const INSPECTION_JOIN_METERS: f64 = 2_000.0;
+
+/// Where a route passes an inspection post, as meters along the route, in
+/// order, one figure per stop. `posts` are the border-control points near
+/// the route; a post counts within [`INSPECTION_ON_ROUTE_METERS`] of the
+/// line, and posts within [`INSPECTION_JOIN_METERS`] of each other along the
+/// route are one stop (its first post).
+///
+/// Deterministic; panics: none.
+#[must_use]
+pub fn inspection_stops(route: &[Point], posts: &[Point]) -> Vec<f64> {
+    if route.len() < 2 {
+        return Vec::new();
+    }
+    let index = RouteIndex::with_reach(route, INSPECTION_ON_ROUTE_METERS);
+    let mut alongs: Vec<f64> = posts
+        .iter()
+        .filter_map(|&p| index.along_if_near(p))
+        .collect();
+    alongs.sort_by(f64::total_cmp);
+    let mut stops: Vec<f64> = Vec::new();
+    let mut last = f64::NEG_INFINITY;
+    for a in alongs {
+        if a > last + INSPECTION_JOIN_METERS {
+            stops.push(a);
+        }
+        last = a;
+    }
+    stops
 }
 
 // ================================================================ VehicleLink
@@ -1337,6 +1455,66 @@ mod tests {
             limits_on_route(&route, &[(&posted[..], ROAD.to_vec())]),
             vec![true]
         );
+    }
+
+    #[test]
+    fn toll_stretches_follow_the_route_and_count_a_divided_road_once() {
+        let start = (43.07, -89.40);
+        // The route: 10 km north.
+        let route = line(start, 0.0, 101, 100.0);
+        // A toll road from 2 km to 5 km, cut into two ways, with its other
+        // carriageway 12 m over; a toll bridge at 8 km, 200 m long; and a
+        // toll road crossing over the route at 6 km.
+        let first = line(offset(start, 2_000.0, 4.0), 0.0, 16, 100.0);
+        let second = line(offset(start, 3_500.0, 4.0), 0.0, 16, 100.0);
+        let other_way = line(offset(start, 2_000.0, -12.0), 0.0, 31, 100.0);
+        let bridge = line(offset(start, 8_000.0, 0.0), 0.0, 3, 100.0);
+        let across = line(offset(start, 6_000.0, -300.0), 90.0, 7, 100.0);
+        let ways: Vec<&[Point]> = vec![&bridge, &second, &across, &other_way, &first];
+        let found = toll_stretches(&route, &ways);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let near = |a: f64, b: f64| (a - b).abs() < 15.0;
+        assert!(
+            near(found[0].0, 2_000.0) && near(found[0].1, 5_000.0),
+            "{found:?}"
+        );
+        assert!(
+            near(found[1].0, 8_000.0) && near(found[1].1, 8_200.0),
+            "{found:?}"
+        );
+        // 3 km at the per-mile figure is under the least a stretch counts
+        // at, and so is the bridge: two stretches, twice the least.
+        assert!((toll_estimate_usd(&found) - 2.0 * TOLL_MIN_USD_PER_STRETCH).abs() < 1e-9);
+        // A long stretch is charged by the mile.
+        let long = [(0.0, 100.0 * 1609.344)];
+        assert!((toll_estimate_usd(&long) - 100.0 * TOLL_USD_PER_MILE).abs() < 1e-9);
+        // No route, no ways, a backwards stretch: nothing.
+        assert!(toll_stretches(&route[..1], &ways).is_empty());
+        assert!(toll_stretches(&route, &[]).is_empty());
+        assert_eq!(toll_estimate_usd(&[(5.0, 5.0), (f64::NAN, 1.0)]), 0.0);
+    }
+
+    #[test]
+    fn inspection_stops_are_the_posts_on_the_route_one_per_border() {
+        let start = (48.99, -122.75);
+        // The route: 10 km north.
+        let route = line(start, 0.0, 101, 100.0);
+        // A border at 4 km with a post on each side and two lanes; a post
+        // 600 m off the road at 7 km; a second border at 9 km.
+        let posts = [
+            offset(start, 4_300.0, 30.0),
+            offset(start, 4_000.0, -40.0),
+            offset(start, 4_010.0, 60.0),
+            offset(start, 7_000.0, 600.0),
+            offset(start, 9_000.0, 100.0),
+        ];
+        let found = inspection_stops(&route, &posts);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!((found[0] - 4_000.0).abs() < 15.0, "{found:?}");
+        assert!((found[1] - 9_000.0).abs() < 15.0, "{found:?}");
+        assert!(inspection_stops(&route[..1], &posts).is_empty());
+        assert!(inspection_stops(&route, &[]).is_empty());
+        assert!(inspection_stops(&route, &[(f64::NAN, 0.0)]).is_empty());
     }
 
     #[test]

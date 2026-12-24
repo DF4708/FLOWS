@@ -1,0 +1,1918 @@
+# Truck Stop Parking, FHWA (Jason's Law survey), compiled 2019-04-09; US DOT BTS NTAD, a work of the US government (public domain).
+# Fetched 2026-11-13 from https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_Truck_Stop_Parking/FeatureServer/0 (service item fff36e0c37c748a5a1773b5784d4d9a5).
+# Columns (tab): state, name, route, mile post, town, latitude, longitude, truck spaces. The survey is from 2019; every row is offered with "Check that it is open".
+AL	Grand Bay Welcome Center	I-10 EB	0.485	Grand Bay	30.477238	-88.393032	90
+AL	Baldwin County Welcome Center	I-10 WB	65.8	Seminole	30.575718	-87.418285	27
+AL	Houston County Welcome Center	US-231 NB / SB	0.706	Cottonwood	31.006808	-85.407686	8
+AL	Covington County Rest Area	US-331 NB / SB	8.002	Florala	31.090454	-86.296196	5
+AL	Conecuh County Rest Area (NB)	I-65 NB	84.208	Evergreen	31.336613	-87.114501	22
+AL	Conecuh County Rest Area (SB)	I-65 SB	89.09	Evergreen	31.375505	-87.046372	28
+AL	Dale County Rest Area	US-231 NB / SB	37.847	Ozark	31.391802	-85.583905	10
+AL	Barbour County Rest Area	US-431 NB / SB	58.835	Eufaula	31.784001	-85.174616	12
+AL	Butler County Rest Area (NB)	I-65 NB	132.841	Greenville	31.881421	-86.610657	12
+AL	Butler County Rest Area (SB)	I-65 SB	133.234	Greenville	31.886451	-86.60757	11
+AL	Sumter County Welcome Center	I-59 NB	0.106	Cuba	32.449251	-88.402141	56
+AL	Macon County Rest Area (NB)	I-85 NB	43.6	Tuskegee	32.496751	-85.618187	18
+AL	Macon County Rest Area (SB)	I-85 SB	44.55	Tuskegee	32.505846	-85.606163	17
+AL	Chilton County Rest Area/Maplesville Rest Area	US-82 WB/ EB	105.331	Maplesville	32.778647	-86.887129	4
+AL	Greene County Rest Area (NB)	I-59 NB	37.979	Eutaw	32.841249	-87.959433	38
+AL	Lanett Welcome Center	I-85 SB	78.78	Lanett	32.841781	-85.192575	13
+AL	Greene County Rest Area (SB)	I-59 SB	39.776	Eutaw	32.85951	-87.93732	31
+AL	Chilton County Rest Area (NB)	I-65 NB	212.915	Clanton	32.901368	-86.632719	22
+AL	Chilton County Rest Area (SB)	I-65 SB	213.695	Clanton	32.911013	-86.639777	24
+AL	Tuscaloosa County Rest Area (NB)	I-59 NB	84.621	Cottondale	33.188201	-87.328571	63
+AL	Tuscaloosa County Rest Area (SB)	I-59 SB	85.203	Cottondale	33.190834	-87.319032	64
+AL	Robert S. Hardy Welcome Center/Cleburne Welcome Center	I-20 WB	213.199	Heflin	33.667966	-85.368349	17
+AL	St. Clair County Rest Area (NB)	I-59 NB	164.702	Steele	33.850068	-86.310988	18
+AL	St. Clair County Rest Area (SB)	I-59 SB	167.765	Steele	33.875295	-86.267497	19
+AL	Governor Guy Hunt Rest Area/Cullman County Rest Area	I-65 NB	300.506	Cullman	34.070022	-86.86625	10
+AL	Governor Guy Hunt Rest Area/Cullman County Rest Area	I-65 SB	301.283	Cullman	34.070022	-86.86625	11
+AL	Alabama Welcome Center/Dekalb County Welcome Center	I-59 SB	240.852	Valley Head	34.710146	-85.556981	11
+AL	Ardmore WelcomeCenter	I-65 SB	363.72	Ardmore	34.957661	-86.890046	48
+AR	Texarkana (WC) (3-12-A)	I-30E	7	Texarkana	33.5169	-93.9364	36
+AR	Gurdon (7-14-B)	I-30E	56.1	Gurdon	33.9296	-93.2602	12
+AR	Gurdon (7-15-B)	I-30W	57.1	Gurdon	33.9392	-93.2496	12
+AR	Social Hill (6-11-B)	I-30E	93	Social Hill	34.3506	-92.8917	18
+AR	Social Hill (6-11-B)	I-30W	93	Social Hill	34.3517	-92.8922	18
+AR	White River (6-8-B)	I-40E	198.8	De Valls Bluff	34.8362	-91.4713	9
+AR	White River (6-10-B)	I-40W	198.8	De Valls Bluff	34.8376	-91.4691	10
+AR	Conway East	I-40E	133	Mayflower	34.996	-92.4142	25
+AR	Conway West	I-40W	134	Mayflower	34.9963	-92.4136	25
+AR	Forrest City (1-9-B)	I-40E	235.3	Forrest City	34.9994	-90.8648	15
+AR	Forrest City (1-8-B)	I-40W	242.6	Forrest City	35.03852	-90.759242	30
+AR	West Memphis Truck Parking (B)	I-40W	274.5	West Memphis	35.15241	-90.251323	15
+AR	West Memphis Truck Parking (A)	I-40W	274	West Memphis	35.156005	-90.241395	25
+AR	Big Piney (8-9-B)	I-40W	72.5	London	35.3369	-93.2851	8
+AR	Big Piney (8-8-B)	I-40E	67.5	Knoxville	35.3684	-93.3455	9
+AR	Van Buren (WC) (4-8-A)	I-40E	2.6	Van Buren	35.458624	-94.399095	13
+AR	Ozark (4-10-B)	I-40W	36.5	Ozark	35.5174	-93.8371	12
+AR	Ozark (4-9-B)	1-40E	35.3	Ozark	35.521	-93.851	13
+AR	Bardstown	I-55S	35	Bassett	35.5296	-90.1702	26
+AR	Hilton	I-55N	45	Keiser	35.6608	-90.0755	25
+AR	Blytheville (WC) (10-12-A)	I-55S	68.4	Blytheville	35.941929	-89.875989	16
+AZ	Canoa Ranch (NB)	I-19N	33	Arivaca Junction	31.7658	-111.035	14
+AZ	Canoa Ranch (SB)	I-19S	33	Arivaca Junction	31.7708	-111.0341	20
+AZ	Texas Canyon (EB)	I-10E	320	Dragoon	32.0603	-110.0769	22
+AZ	Texas Canyon (WB)	I-10W	320	Dragoon	32.0608	-110.0782	22
+AZ	San Simon (EB)	I-10E	389	San Simon	32.236337	-109.090049	17
+AZ	San Simon (WB)	I-10W	389	San Simon	32.238851	-109.087474	17
+AZ	Mohawk (EB)	I-8E	55	Owl	32.7306	-113.7171	10
+AZ	Mohawk (WB)	I-8W	55	Owl	32.732	-113.7155	11
+AZ	Sentinel (EB)	I-8E	84	Sentinel	32.8499	-113.2651	12
+AZ	Sentinel (WB)	I-8W	84	Sentinel	32.8547	-113.2526	12
+AZ	Sacaton (WB)	I-10W	183	Sacaton	33.0281	-111.7726	15
+AZ	Sacaton (EB)	I-10E	181	Sacaton	33.0426	-111.7843	18
+AZ	Burnt Well (EB)	I-10E	86	Tonopah	33.5199	-113.0702	30
+AZ	Burnt Well (WB)	I-10W	86	Tonopah	33.5209	-113.0673	32
+AZ	Bouse Wash (EB)	I-10E	52	Harcuvar	33.6125	-113.6467	12
+AZ	Bouse Wash (WB)	I-10W	52	Harcuvar	33.614	-113.645	13
+AZ	Ehrenberg (EB)	I-10E	5	Ehrenberg	33.618585	-114.452391	15
+AZ	Ehrenberg (WB)	I-10W	5	Ehrenberg	33.62098	-114.447772	16
+AZ	Sunset Point (SB/NB Both)	I-17S	252	Bumble Bee	34.1856	-112.1347	28
+AZ	McGuireville (NB)	I-17N	298	Lake Montezuma	34.672707	-111.773127	20
+AZ	McGuireville (SB)	I-17S	297	Lake Montezuma	34.6743	-111.7729	20
+AZ	Haviland (EB)	I-40E	23	Yucca	34.8312	-114.1446	7
+AZ	Haviland (WB)	I-40W	23	Yucca	34.8318	-114.1457	7
+AZ	Meteor Crater (WB)	I-40W	235	Moqui	35.1042	-110.9924	32
+AZ	Meteor Crater (EB)	I-40E	235	Moqui	35.1054	-111.0046	33
+CA	Sand Hills	I-8	PM 80.2	Winterhaven	32.737683	-114.890708	2
+CA	Buckman Springs	I-8	PM 49.0	Pine Valley	32.757909	-116.484459	18
+CA	Sunbeam Eastbound	I-8 E	PM 31.2	Seeley	32.77356	-115.66869	9
+CA	Sunbeam Westbound	I-8W	PM 31.2	Seeley	32.774763	-115.669072	8
+CA	Aliso Creek Northbound	I-5N	PM 59.4	Camp Pendleton	33.269416	-117.436509	27
+CA	Aliso Creek Southbound	I-5S	PM 60.0	Camp Pendleton	33.272233	-117.444233	29
+CA	SR-76/I-15	SR-76	PM 17.1	San Diego	33.329894	-117.161671	11
+CA	Wiley's Well	I-10W	PM 134.9	East Blythe	33.610553	-114.900695	7
+CA	Cactus City Eastbound	I-10 E	PM 71.8	Thousand Palms	33.67901	-115.96622	6
+CA	Cactus City Westbound	I-10 W	PM 71.8	Thousand Palms	33.67901	-115.96622	6
+CA	Whitewater Eastbound	I-10	PM 26.2	White water	33.922197	-116.663837	19
+CA	Whitewater Westbound	I-10	PM 26.2	Snow Creek	33.923233	-116.664183	12
+CA	Brookside	I-10W	PM 4.0	Beaumont	33.957868	-117.019804	4
+CA	Wildwood	I-10E	PM 28.2	Yucaipa	34.012497	-117.077452	21
+CA	Gaviota Northbound	US101N	PM 46.9	Gaviota	34.485135	-120.228955	3
+CA	Gaviota Southbound	US101 S	PM 46.3	Gaviota	34.48515	-120.22907	4
+CA	Desert Oasis Eastbound	I-40 E	PM 28.4	Newberry Springs	34.80032	-116.51969	8
+CA	Desert Oasis Westbound	I-40 W	PM 28.4	Newberry Springs	34.80032	-116.51969	8
+CA	John Wilkie Eastbound	I-40E	PM 105.3	Fenner	34.808408	-115.219229	9
+CA	John Wilkie Westbound	I-40W	PM 105.3	Fenner	34.810218	-115.219528	9
+CA	Tejon Pass Northbound	I-5N	PM 1.0	Lebec	34.825711	-118.870536	49
+CA	Tejon Pass Southbound	I-5S M	PM 1.0	Lebec	34.829239	-118.872832	40
+CA	Boron Westbound	Hwy 58 W	PM 139.0	Boron	35.006653	-117.718642	17
+CA	Boron Eastbound	Hwy 58 E	PM 139.0	Boron	35.00697	-117.71746	17
+CA	Clyde V. Kane Northbound	I-15 N	PM 107.4	Camp Irwin	35.031967	-116.470264	23
+CA	Clyde V. Kane Southbound	I-15 S	PM 107.4	Camp Irwin	35.034433	-116.47023	23
+CA	Buttonwillow Northbound	I-5 N	PM 54.1	Buttonwillow	35.41764	-119.42295	33
+CA	Buttonwillow Southbound	I-5 S	PM 54.1	Buttonwillow	35.41764	-119.42295	33
+CA	Valley Wells Northbound	I-15 N	PM 160.8	Halloran Springs	35.43275	-115.70648	17
+CA	Valley Wells Southbound	I-15 S	PM 160.8	Halloran Springs	35.43275	-115.70648	17
+CA	Shandon	Hwy 46	PM 49.6	Cholame	35.675846	-120.347216	17
+CA	Camp Roberts Northbound	US101N	PM 3.1	Bradley	35.831174	-120.7585	8
+CA	Camp Roberts Southbound	US101 S	PM 5.1	Bradley	35.85174	-120.77211	16
+CA	Coso Junction	US395N	PM 17.9	Dunmovin	36.044722	-117.946818	11
+CA	Coalinga/Avenal Northbound	I-5N	PM 1.3	Avenal	36.090021	-120.113089	23
+CA	Phillip S. Raine Northbound	Hwy 99 N	PM 22.3	Tipton	36.10621	-119.32326	38
+CA	Phillip S. Raine Southbound	Hwy 99S	PM 22.3	Tipton	36.108686	-119.324424	38
+CA	C. H. Warlow	US99	PM 51.8	Kingsburg	36.492024	-119.521037	9
+CA	John Chuck Erreca Northbound	I-5 N	PM 0.7	Los Banos	36.86421	-120.78334	31
+CA	John Chuck Erreca Southbound	I-5 S	PM 0.7	Los Banos	36.86421	-120.78334	31
+CA	Coalinga/Avenal Southbound	I-5S	PM 1.4	Hamburg Farms	36.864542	-120.782548	23
+CA	Division Creek	US 395	PM 83.9	Independence	36.94572	-118.23994	9
+CA	Enoch Christofferson Southbound	Hwy 99 S	PM 0.5	Turlock	37.46444	-120.827454	24
+CA	Enoch Christofferson Northbound	Hwy 99 N	PM 0.5	Turlock	37.46654	-120.83089	23
+CA	Crystal Springs	I-280	PM 13.5	Belmont	37.54151	-122.36744	4
+CA	Westley Southbound	I-5 S	PM 27.2	Vernalis	37.58263	-121.32284	16
+CA	Westley Northbound	I-5N MM	PM 27.2	Vernalis	37.583128	-121.323212	18
+CA	Crestview	US 395	PM 32.4	Crestview	37.730996	-118.969273	9
+CA	Elkhorn	I-5 S	PM 34.1	Sacramento	38.672411	-121.611877	14
+CA	Dunnigan Northbound	I-5 N	PM 26.0	Dunnigan	38.88744	-121.97649	12
+CA	Dunnigan Southbound	I-5 S	PM 26.0	Dunnigan	38.88744	-121.97649	12
+CA	Gold Run Eastbound	I-80 E	PM 41.4	Gold Run	39.17545	-120.85773	24
+CA	Gold Run Westbound	I-80 W	PM 41.4	Gold Run	39.17545	-120.85773	16
+CA	Maxwell Northbound	I-5N	PM 24.3	Maxwell	39.241767	-122.181848	10
+CA	Maxwell Southbound	I-5S	PM 24.3	Maxwell	39.241767	-122.181848	10
+CA	Donner Summit Eastbound	I-80 E	PM 5.6	Soda Springs	39.34128	-120.34083	12
+CA	Donner Summit Westbound	I-80	PM 5.6	Soda Springs	39.342142	-120.340061	9
+CA	Moss Cove	US101	PM 58.9	Longvale	39.55072	-123.42499	6
+CA	Irvine Lodge	US101	PM 61.5	Laytonville	39.58317	-123.4449	9
+CA	Willows Northbound	I-5 N	PM 14.6	Artois	39.59255	-122.20917	17
+CA	Willows Southbound	I-5 S	PM 14.6	Artois	39.59255	-122.20917	17
+CA	L. T. Davis	Hwy 70	PM R79.1	Portola	39.82432	-120.4148	8
+CA	Empire Camp	US101	PM 82.5	Cummings	39.82667	-123.59578	5
+CA	Lt. John Helmick Northbound	I-5 N	PM 10.5	Corning	39.95023	-122.20043	13
+CA	Lt. John Helmick Southbound	I-5 S	PM 10.5	Corning	39.95023	-122.20043	14
+CA	Honey Lake	US 395 S	PM 49.6	Buntingville	40.256625	-120.464521	13
+CA	Herbert S. Miles Southbound	I-5S	PM 34.7	Red Bluff	40.26994	-122.270514	25
+CA	Herbert S. Miles Northbound	I-5 N	PM 35.0	Red Bluff	40.27436	-122.27078	12
+CA	Lake Almanor	Hwy 36	PM 12.8	Chester	40.302808	-121.162739	5
+CA	Shingletown	HWY 44	PM 34.7	Viola	40.506017	-121.832963	1
+CA	Bogard	Hwy 44	PM 14.5	Susanville	40.586458	-121.091022	9
+CA	Moon Lim Lee	Hwy 299	PM 56.8	Weaverville	40.66802	-122.94389	7
+CA	O'brien Rest Area	I-5N	PM R31.1	Obrien	40.793304	-122.317791	5
+CA	Hillcrest	Hwy 299	PM 60.6	Montgomery Creek	40.86488	-121.89173	4
+CA	Francis B. Mathews	Hwy 299	PM 3.8	Salyer	40.883325	-123.547652	5
+CA	Lakehead Rest Area	I-5S	PM R43.2	Lakehead	40.917495	-122.398353	18
+CA	Trinidad Southbound	US101S	PM 105.2	Miranda	41.09215	-124.15018	8
+CA	Trinidad Northbound	US101N	PM 105.9	Miranda	41.12515	-124.15081	7
+CA	Weed Airport Southbound	I-5S MM	PM 25.6	Weed	41.477894	-122.456538	18
+CA	Weed Airport Northbound	I-5 N	PM R25.6	Weed	41.49205	-122.46298	15
+CA	Grass Lake	US 97	PM 21.8	Montague	41.642677	-122.1669	11
+CA	Randolph C. Collier	I-5	PM 58.4	Henley	41.852945	-122.570903	39
+CA	Collier Tunnel	US199	PM 33.3	Patrick Creek	41.9667	-123.74719	4
+CO	El Moro Rest Area	I-25	18	Trinidad	37.225713	-104.494954	20
+CO	Gobbler's Knob Rest Area	US287	55	Lamar	37.763662	-102.605707	13
+CO	Cuerno Verde-Colorado City	I-25N	74	Colorado City	37.962677	-104.797093	10
+CO	Holly Rest Area	US40	467	Holly	38.049286	-102.051339	6
+CO	Pinon Rest Area Souhtbound	I-25S	111	Pueblo	38.45212	-104.607281	20
+CO	Pinon Rest Area Northbound	I-25	115	Pueblo	38.499989	-104.625744	20
+CO	Fruita Welcome Center	I-70	19	Fruita	39.153352	-108.73637	7
+CO	Larkspur Chain Station	I-25S	170	Larkspur	39.230246	-104.877918	25
+CO	Arriba Rest Area	I-70	383	Arriba	39.282241	-103.270788	9
+CO	Burlington Rest Area	I-70W	437	Burlington	39.296579	-102.266117	12
+CO	Rifle Rest Area	I-70	90	Rifle	39.525246	-107.786393	7
+CO	Vail Pass Rest Area	I-70	190	Summit County	39.527123	-106.217674	6
+CO	No Name Rest Area	I-70 E	119	Glenwood Springs	39.560135	-107.291627	3
+CO	Grizzly Creek Rest Area	I-70	121	Glenwood Springs	39.5608	-107.2524	7
+CO	New Castle Parking Area	I-70	108	New Castle	39.572453	-107.475926	6
+CO	Bair Ranch Rest Area	I-70	128	Glenwood Springs	39.614271	-107.139601	6
+CO	Edwards Rest Area	I-70W	163	Avon	39.64514	-106.590636	11
+CO	Dotsero Truck Parking	I-70	133	Dotsero	39.646792	-107.070393	48
+CO	Wolford Reservoir Rest Area	US40	176	Grand County	40.167179	-106.415311	6
+CO	Wiggins Rest Area	I-76	66	Wiggins	40.245305	-104.054238	30
+CO	Elk Springs Rest Area	US40	37	Elk Springs	40.356439	-108.445284	4
+CO	Hayden Rest Area	US40W	101	Hayden	40.499309	-107.375157	6
+CO	Poudre Rest Area	I-25S	268	Fort Collins	40.564189	-105.007601	25
+CO	Sterling Rest Area	I-76	125	Sterling	40.620531	-103.179896	25
+CT	CT Service Plaza- Darien SB	I-95S	10	Darien	41.068057	-73.504342	70
+CT	CT Service Plaza-Darien NB	I-95N	12	Darien	41.080465	-73.461237	20
+CT	CT Service Plaza- Fairfield NB	I-95N	21	Fairfield	41.145866	-73.259458	29
+CT	CT Service Plaza- Fairfield SB	I-95S	22	Fairfield	41.145866	-73.259458	33
+CT	CT Service Plaza- Milford NB	I-95N	40	Milford	41.245797	-73.008469	45
+CT	CT Service Plaza- Milford SB	I-95S	41	Milford	41.24718	-73.009992	22
+CT	CT Service Plaza- Branford NB	I-95N	53	Branford	41.285298	-72.83402	16
+CT	CT Service Plaza- Branford SB	I-95S	54	Branford	41.286716	-72.833663	10
+CT	CT Service Plaza- Madison NB	I-95N	61	Madison	41.291102	-72.580125	11
+CT	CT Service Plaza- Madison SB	I-95S	62	Madison	41.291102	-72.580125	16
+CT	CT Rest Area- Danbury EB	I-84E	2	Danbury	41.39021	-73.519772	40
+CT	CT Rest Area- North Stonington SB	I-95S	93	North Stonington	41.416704	-71.851675	34
+CT	CT Rest Area- Wallingford SB	1-91S	15	Wallingford	41.460121	-72.779379	59
+CT	CT Service Plaza- Montville SB	I-395S	79A	Montville	41.47331	-72.117329	9
+CT	CT Rest Area- Middletown NB	I-91N	23	Middletown	41.554019	-72.742592	37
+CT	CT Rest Area- Southington EB	I-84E	28	Southington	41.573177	-72.904539	21
+CT	CT Service Plaza- Plainfield NB	I-395N	90	Plainfield	41.753994	-71.877993	9
+CT	CT Service Plaza- Plainfield SB	I-395S	89	Plainfield	41.754282	-71.87761	9
+CT	CT Rest Area- Willington EB	I-84E	69	Willington	41.892947	-72.297495	7
+CT	CT Rest Area- Willington WB	I-84W	70	Willington	41.894171	-72.297163	24
+DE	Smyrna Rest Area	US 13	NA	County	39.3235	-75.6175	28
+DE	I-95 Delaware Service Plaza	I-95	NA	County	39.662113	-75.691258	65
+FL	Plantation Key - Weight Station / Comfort Station	SR5/US1	86	NA	24.9546	-80.5813	4
+FL	Snapper Creek Service Plaza	HEFT	19	Miami	25.661735	-80.387353	30
+FL	NHS Rest Stop or Truck Facility 27	I-75N	35	Weston	26.1469	-80.6304	60
+FL	NA	I-75S	63	Big Cypress	26.1674	-81.0785	15
+FL	NHS Rest Stop or Truck Facility 26	I-75N	63	Big Cypress	26.169552	-81.077039	37
+FL	Pompano Beach Service Plaza	Florida's Turnpike	65	Pompano	26.226162	-80.18326	40
+FL	NHS Rest Stop or Truck Facility 33	I-75N	131	Fort Myers	26.5497	-81.7922	74
+FL	West Palm Beach Service Plaza	Florida's Turnpike	94	Lake Worth	26.634455	-80.174779	26
+FL	Weigh Station	I-75N	158	Punta Gorda	26.879157	-81.985993	33
+FL	Weigh Station	I-75S	158	Punta Gorda	26.8799	-81.985	33
+FL	NHS Rest Stop or Truck Facility 25	I-75S	161	Punta Gorda	26.8933	-81.998	32
+FL	Weigh Station	I-95N	92	Hobe Sound	27.0049	-80.2054	18
+FL	NHS Rest Stop or Truck Facility 46	I-95S	106	Palm City	27.1264	-80.341	82
+FL	NHS Rest Stop or Truck Facility 47	I-95N	106	Palm City	27.1274	-80.333	60
+FL	Weigh Station	I-95S	112	Palm City	27.1891	-80.4008	34
+FL	Port St. Lucie/Fort Pierce Service Plaza	Florida's Turnpike	144	Port St. Lucie	27.302214	-80.372992	50
+FL	NHS Rest Stop or Truck Facility 48	I-95S	133	Fort Pierce	27.4647	-80.4215	43
+FL	NHS Rest Stop or Truck Facility 41	I-95N	133	Fort Pierce	27.4663	-80.4176	44
+FL	NHS Rest Stop or Truck Facility 19	I-275N	7	Terra Ceia	27.5847	-82.6142	16
+FL	Fort Drum Service Plaza	Florida's Turnpike	184	Okeechobee	27.601403	-80.822712	50
+FL	NHS Rest Stop or Truck Facility 20	I-275N	13	St. Petersburg	27.6487	-82.6757	14
+FL	NHS Rest Stop or Truck Facility 34	I-75N	238	Ochopee	27.682603	-82.420645	36
+FL	NHS Rest Stop or Truck Facility 35	I-75S	238	Gulf City	27.6926	-82.4206	43
+FL	NHS Rest Stop or Truck Facility 42	I-95N	168	Palm Bay West	27.9339	-80.6037	60
+FL	NHS Rest Stop or Truck Facility 49	I-95S	168	Grant Valkaria	27.9481	-80.6089	67
+FL	Weigh Station	I-4E	12	Seffner	28.0155	-82.2652	15
+FL	Weigh Station	I-4W	12	Seffner	28.0185	-82.2727	15
+FL	Canoe Creek Service Plaza	Florida's Turnpike	230	St. Cloud	28.094693	-81.27424	35
+FL	NHS Rest Stop or Truck Facility 21	I-4E	46	Polk City	28.1691	-81.7715	23
+FL	NHS Rest Stop or Truck Facility 23	I-4W	46	Polk City	28.1742	-81.7669	23
+FL	NHS Rest Stop or Truck Facility 36	I-75N	278	Wesley Chapel	28.2137	-82.3736	51
+FL	NHS Rest Stop or Truck Facility 37	I-75S	278	Wesley Chapel	28.2164	-82.3685	51
+FL	Turkey Lake Service Plaza	Florida's Turnpike	263	Ocoee	28.51474	-81.4997	23
+FL	NHS Rest Stop or Truck Facility 28	I-75N	307	Ridge Manor Est	28.5848	-82.2128	43
+FL	NHS Rest Stop or Truck Facility 38	I-75S	307	Croom	28.5871	-82.211	33
+FL	NHS Rest Stop or Truck Facility 43	I-95N	225	Mims	28.6869	-80.8781	33
+FL	NHS Rest Stop or Truck Facility 24	I-4W	94	Wekiva Springs	28.7019	-81.3849	16
+FL	NHS Rest Stop or Truck Facility 50	I-95S	227	Mims	28.7088	-80.8878	35
+FL	NHS Rest Stop or Truck Facility 22	I-4E	96	Longwood	28.7255	-81.374	17
+FL	Okahumpka Service Plaza	Florida's Turnpike	299	Wildwood	28.78708	-81.98277	75
+FL	Weigh Station	I-75N	338	Wildwood	28.9929	-82.1439	29
+FL	Weigh Station	I-75S	338	Wildwood	28.9935	-82.1429	28
+FL	NHS Rest Stop or Truck Facility 29	I-75S	346	Ocala	29.0931	-82.1835	43
+FL	NHS Rest Stop or Truck Facility 39	I-75S	346	Ocala	29.096	-82.1851	43
+FL	Weigh Station	I-95N	286	Palm Coast	29.5108	-81.1971	41
+FL	Weigh Station	I-95S	286	Palm Coast	29.5108	-81.1971	41
+FL	NHS Rest Stop or Truck Facility 31	I-75N	383	Daysville	29.5895	-82.3647	7
+FL	NHS Rest Stop or Truck Facility 32	I-75S	382	Daysville	29.5903	-82.3627	13
+FL	NHS Rest Stop or Truck Facility 44	I-95N	302	Hastings	29.7022	-81.3272	15
+FL	NHS Rest Stop or Truck Facility 51	I-95S	302	Vermont Heights	29.7156	-81.3349	16
+FL	NHS Rest Stop or Truck Facility 30	I-75N	413	Ellisville	29.9775	-82.577	50
+FL	NHS Rest Stop or Truck Facility 40	I-75S	413	Ellisville	29.9792	-82.58	50
+FL	NHS Rest Stop or Truck Facility 45	I-95N	331	Sampson	30.0914	-81.4967	45
+FL	NHS Rest Stop or Truck Facility 52	I-95S	331	Sampson	30.0947	-81.4988	45
+FL	NHS Rest Stop or Truck Facility 53	US19/US27	n/a	Perry	30.1995	-83.6549	10
+FL	NHS Rest Stop or Truck Facility 8	I-10E	318	Olustee	30.253936	-82.40276	22
+FL	NHS Rest Stop or Truck Facility 9	I-10W	318	Olustee	30.255054	-82.400722	25
+FL	NHS Rest Stop or Truck Facility 17	I-10W	295	Wellborn	30.2748	-82.7998	15
+FL	NHS Rest Stop or Truck Facility 7	I-10E	294	Wellborn	30.274817	-82.799847	14
+FL	NHS Rest Stop or Truck Facility 6	I-10E	265	Lee	30.36795	-83.249233	26
+FL	NHS Rest Stop or Truck Facility 16	I-10W	265	Lee	30.3689	-83.2438	23
+FL	Weigh Station	I-10E	264	Lee	30.3734	-83.2726	27
+FL	Weigh Station	I-10W	264	Lee	30.3747	-83.2723	27
+FL	Weigh Station	I-75S	449	Jennings	30.4181	-82.8985	39
+FL	Weigh Station	I-75N	449	Jennings	30.4215	-82.9029	31
+FL	NHS Rest Stop or Truck Facility 5	I-10E	234	Aucilla	30.445454	-83.734041	10
+FL	NHS Rest Stop or Truck Facility 15	I-10W	234	Aucilla	30.447008	-83.730551	11
+FL	NHS Rest Stop or Truck Facility 4	I-10E	194	Tallahassee	30.483978	-84.388752	19
+FL	NHS Rest Stop or Truck Facility 14	I-10W	194	Tallahassee	30.484995	-84.384926	19
+FL	Welcome Center	I-10E	4	Pensacola	30.5441	-87.3502	34
+FL	Weigh Station	I-10E	4	Pensacola	30.5531	-87.3627	39
+FL	Weigh Station	I-10W	4	Pensacola	30.5539	-87.362	39
+FL	NHS Rest Stop or Truck Facility 1	I-10E	31	East Milton	30.610223	-86.977888	74
+FL	NHS Rest Stop or Truck Facility 10	I-10W	31	East Milton	30.612393	-86.978384	68
+FL	Welcome Center	I-75S	470	Jennings	30.6128	-83.1469	41
+FL	NHS Rest Stop or Truck Facility 13	I-10W	162	Hardin Heights	30.6256	-84.8918	43
+FL	Weigh Station	I-10E	155	Sneads	30.6388	-84.9825	39
+FL	Weigh Station	I-10W	155	Sneads	30.6398	-84.9829	39
+FL	Weigh Station	I-95S	376	Yulee	30.669239	-81.668729	30
+FL	Weigh Station	I-95N	376	Yulee	30.6696	-81.667	30
+FL	Welcome Center	I-95S	378	Yulee	30.697231	-81.678396	37
+FL	NHS Rest Stop or Truck Facility 18	I-10W	96	Ponce De Leon	30.713	-85.9303	17
+FL	NHS Rest Stop or Truck Facility 2	I-10E	58	Crestview	30.726386	-86.506766	53
+FL	NHS Rest Stop or Truck Facility 11	I-10W	60	Crestview	30.727028	-86.507996	53
+FL	NHS Rest Stop or Truck Facility 3	I-10E	133	Jacob	30.755395	-85.328503	12
+FL	NHS Rest Stop or Truck Facility 12	I-10W	133	Cottondale	30.757693	-85.322079	24
+FL	Welcome Center	US-231S	0	Cambellton	30.9947	-85.4091	37
+GA	Georgia Visitor Information Center - Valdosta	I-75N	3	Lake Park	30.665	-83.209	23
+GA	Georgia Visitor Information Center - Kingsland	I-95N	1	Kingsland	30.754	-81.649	29
+GA	Georgia Weigh Station Region 8 South(Lowndes)	I-75S	23	Valdosta	30.917	-83.365	30
+GA	Georgia Weigh Station Region 8 North (Lowndes)	I-75N	23	Valdosta	30.918	-83.364	30
+GA	GDOT Rest Area 5	I-75N	47	Wagon Wheel	31.243507	-83.465355	29
+GA	GDOT Rest Area 6	I-75S	48	Wagon Wheel	31.26118	-83.471182	37
+GA	GDOT Rest Area 105	I-95S	40	Broadfield	31.280127	-81.49037	50
+GA	Georgia Weigh Station Region 9 North (McIntosh)	I-95N	54	Darien	31.477	-81.446	56
+GA	Georgia Weigh Station Region 9 South (McIntosh)	I-95S	54	Darien	31.477	-81.448	58
+GA	GDOT Rest Area 9	I-75S	85	Sycamore	31.634428	-83.584359	52
+GA	GDOT Rest Area 10	I-75N	85	Ashburn	31.750841	-83.661864	62
+GA	GDOT Rest Area 13	I-75N	108	Vienna	32.0738	-83.763454	53
+GA	Georgia Weigh Station Region 7 East (Bryan)	I-16E	144	Blichton	32.167	-81.443	35
+GA	Georgia Weigh Station Region 7 West (Bryan)	I-16W	144	Blichton	32.170248	-81.444609	35
+GA	GDOT Rest Area 14	I-75S	118	Montezuma	32.209603	-83.746019	59
+GA	Georgia Weigh Station Region 7 (Chatham )	I-95S	110	Savannah	32.216	-81.174	18
+GA	Georgia Visitor Information Center - Savannah	I-95S	111	Savannah	32.217	-81.175	14
+GA	GDOT Rest Area 88	I-16W	46	Dudley	32.505232	-83.018039	14
+GA	GDOT Rest Area 87	I-16E	44	Dudley	32.508862	-83.048026	22
+GA	Georgia Visitor Information Center - Columbus	I-185N	12	Columbus	32.571	-84.963	9
+GA	Georgia Visitor Information Center - West Point	I-85N	1	West Point	32.859	-85.172	19
+GA	GDOT Rest Area 19	I-475	8	Macon	32.867945	-83.753972	38
+GA	GDOT Rest Area 22	I-75S	179	Smarr	32.972366	-83.827849	57
+GA	Georgia Weigh Station Region 6 South (Monroe)	I-75S	190	Forsyth	33.069	-83.973	14
+GA	Georgia Weigh Station Region 6 North(Monroe)	I-75N	190	Forsyth	33.07	-83.973	14
+GA	Georgia Weigh Station Region 5 North (Troup)	I-85N	22.5	LaGrange	33.083	-84.916	20
+GA	Georgia Weigh Station Region 5 South (Troup)	I-85S	22.5	LaGrange	33.087	-84.915	20
+GA	Georgia Weigh Station Region 4 East (Columbia)	I-20E	187	Groveton	33.487	-82.233	55
+GA	Georgia Weigh Station Region 4 West (Columbia)	I-20W	187	Groveton	33.487	-82.237	31
+GA	GDOT Rest Area 62	I-20E	182	Howell	33.498156	-82.335888	22
+GA	GDOT Rest Area 63	I-20W	182	Howell	33.499775	-82.327862	40
+GA	Georgia Visitor Information Center - Augusta	I-20W	200	Augusta	33.527	-82.023	46
+GA	GDOT Rest Area 53	I-20W	108	Rutledge	33.58041	-83.577353	39
+GA	GDOT Rest Area 52	I-20E	103	Rutledge	33.603325	-83.662343	44
+GA	Georgia Visitor Information Center - Tallapoosa	I-20E	1	Tallapoosa	33.677	-85.32	47
+GA	Georgia Weigh Station Region 3 West (Carroll)	I-20W	15	Bremen	33.696	-85.085	53
+GA	Georgia Weigh Station Region 3 East(Douglas)	I-20E	42	Lithia Springs	33.772	-84.63	13
+GA	GDOT Rest Area 34	I-75N	308	Adairsville	34.409361	-84.917374	51
+GA	Georgia Weigh Station Region 2 South(Franklin)	I-85S	170	Carnesville	34.415	-83.178	76
+GA	Georgia Weigh Station Region 2 North (Franklin)	I-85N	171	Carnesville	34.427	-83.156	76
+GA	Georgia Visitor Information Center - Lavonia	I-85S	177	Lavonia	34.472	-83.07	58
+GA	GDOT Rest Area 35	I-75S	319	Resaca	34.563501	-84.944229	50
+GA	Georgia Weigh Station Region 1 North (Catoosa )	I-75N	342	Ringgold	34.879	-85.048	35
+GA	Georgia Weigh Station Region 1 South (Catoosa)	I-75S	342	Ringgold	34.88	-85.052	35
+GA	Georgia Visitor Information Center - Ringgold	I-75S	372	Ringgold	34.948	-85.177	33
+IA	NHS Rest Stop or Truck Facility 8	I-35N	7	Lamoni	40.65563	-93.853797	16
+IA	NHS Rest Stop or Truck Facility 9	I-35N	33	Osceola	41.013745	-93.794628	13
+IA	NHS Rest Stop or Truck Facility 13	I-35S	33	Osceola	41.01411	-93.797342	12
+IA	NHS Rest Stop or Truck Facility 22	I-80E	19	Underwood	41.402023	-95.659145	15
+IA	NHS Rest Stop or Truck Facility 30	I-80W	19	Underwood	41.404142	-95.658903	16
+IA	NHS Rest Stop or Truck Facility 19	I-680E	16	Loveland	41.49421	-95.840729	6
+IA	NHS Rest Stop or Truck Facility 23	I-80E	81	Adair	41.496693	-94.561887	14
+IA	NHS Rest Stop or Truck Facility 31	I-80W	80	Adair	41.496887	-94.573462	12
+IA	NHS Rest Stop or Truck Facility 21	I-680W	NA	Loveland	41.498715	-95.795901	6
+IA	NHS Rest Stop or Truck Facility 1	I-29N	79	Missouri Valley	41.584011	-95.941674	13
+IA	NHS Rest Stop or Truck Facility 4	I-29S	79	Missouri Valley	41.591751	-95.953849	13
+IA	NHS Rest Stop or Truck Facility 39	I-80E	300	Davenport	41.596176	-90.491278	15
+IA	NHS Rest Stop or Truck Facility 38	I-80W	300	Davenport	41.597339	-90.479165	20
+IA	NHS Rest Stop or Truck Facility 29	I-80E	270	Wilton	41.640056	-91.054278	16
+IA	NHS Rest Stop or Truck Facility 37	I-80W	270	Wilton	41.640056	-91.054278	16
+IA	NHS Rest Stop or Truck Facility 25	I-80E	147	Mitchellville	41.680378	-93.395527	24
+IA	NHS Rest Stop or Truck Facility 33	I-80W	147	Mitchellville	41.681542	-93.390183	22
+IA	NHS Rest Stop or Truck Facility 28	I-80E	237	Tiffin	41.694278	-91.683283	24
+IA	NHS Rest Stop or Truck Facility 26	I-80E	180	Grinnell	41.695301	-92.773616	23
+IA	NHS Rest Stop or Truck Facility 36	I-80W	237	Tiffin	41.695435	-91.680318	24
+IA	NHS Rest Stop or Truck Facility 27	I-80E	208	Victor	41.69571	-92.231302	22
+IA	NHS Rest Stop or Truck Facility 34	I-80W	180	Grinnell	41.695968	-92.772822	10
+IA	NHS Rest Stop or Truck Facility 35	I-80W	206	Victor	41.696535	-92.231901	18
+IA	NHS Rest Stop or Truck Facility 10	I-35N	100	Elkhart	41.830637	-93.57062	20
+IA	NHS Rest Stop or Truck Facility 14	I-35S	100	Elkhart	41.830637	-93.57062	20
+IA	NHS Rest Stop or Truck Facility 18	I-380S	13	Cedar Rapids	41.867155	-91.671016	16
+IA	NHS Rest Stop or Truck Facility 17	I-380N	13	Cedar Rapids	41.868386	-91.66814	16
+IA	NHS Rest Stop or Truck Facility 5	I-29S	110	Onawa	41.99264	-96.111397	15
+IA	NHS Rest Stop or Truck Facility 2	I-29N	110	Onawa	41.993507	-96.109896	16
+IA	NHS Rest Stop or Truck Facility 15	I-35S	119	Roland	42.110082	-93.557274	15
+IA	NHS Rest Stop or Truck Facility 11	I-35N	120	Roland	42.128409	-93.553462	16
+IA	NHS Rest Stop or Truck Facility 3	I-29N	139	Sgt Bluff	42.374589	-96.352836	14
+IA	NHS Rest Stop or Truck Facility 6	I-29S	139	Sgt Bluff	42.375706	-96.354474	12
+IA	NHS Rest Stop or Truck Facility 7	I-35	159	Dows	42.673653	-93.460226	50
+IA	NHS Rest Stop or Truck Facility 16	I-35S	214	Northwood	43.445533	-93.354162	34
+ID	Cotterell E	I-84E	229	Idahome	42.504197	-113.409217	9
+ID	Cotterell W	I-84W	229	Idahome	42.50538	-113.4088	4
+ID	Coldwater E	I-86E	19	Heglar	42.613544	-113.147807	23
+ID	Massacre Rocks W	I-86W	31	Heglar	42.697221	-112.958528	20
+ID	Bliss E	I-84E	133	Mellon Valley	42.938878	-115.073281	47
+ID	Bliss W	I-84W	133	Mellon Valley	42.940512	-115.074126	49
+ID	Blacks Creek E	I-84E	62	Boise	43.477911	-116.107023	34
+ID	Blacks Creek W	I-84W	62	Boise	43.478784	-116.105564	28
+ID	Snake River View	I-84	1	Fruitland	44.016283	-116.94498	18
+ID	Lenore	US12	28	Lenore	46.50999	-116.561533	10
+ID	Huetter E	I-90E	8	Huetter	47.710238	-116.866765	22
+ID	Huetter W	I-90W	8	Huetter	47.710238	-116.866765	11
+IL	Coalfield NB	I-55NB	64	Waggoner	39.34696	-89.641058	28
+IL	Coalfield SB	I-55SB	64	Waggoner	39.351846	-89.64436	28
+IL	Cumberland Road WB	I-70WB	149	Mckeen	39.423049	-87.661736	39
+IL	Farm Land EB	I-74EB	156	Farmer City	40.273827	-88.675476	42
+IL	Farm Land WB	I-74WB	156	Farmer City	40.273827	-88.675476	42
+IL	Fort Massac	I-24	1	Metropolis	37.15925	-88.6801	18
+IL	Funks Grove NB	I-55NB	149	Mclean	40.361667	-89.106002	20
+IL	Funks Grove SB	I-55SB	149	Mclean	40.358783	-89.110171	20
+IL	Gateway EB	I-64EB	25	New Baden	38.549289	-89.763472	27
+IL	Gateway WB	I-64WB	25	New Baden	38.549289	-89.763472	26
+IL	Goshen Road EB	I-64EB	114	Marcoe	38.273922	-88.849972	20
+IL	Goshen Road WB	I-64WB	114	Opdyke	38.276883	-88.80131	20
+IL	Great Sauk Trail EB	I-80EB	51	Wyanet	41.394262	-89.564867	39
+IL	Great Sauk Trail WB	I-80WB	51	Wyanet	41.394262	-89.564867	47
+IL	Green Creek NB	I-57NB	165	Sigel	39.19004	-88.502876	15
+IL	Green Creek SB	I-57SB	165	Sigel	39.199402	-88.501975	16
+IL	Homestead NB	I-55NB	27	Hamel	38.865043	-89.853437	40
+IL	Homestead SB	I-55SB	28	Hamel	38.872408	-89.851223	48
+IL	Illini Prairie NB	I-57NB	222	Pesotum	39.921914	-88.298985	21
+IL	Illini Prairie SB	I-57SB	222	Pesotum	39.931443	-88.303219	21
+IL	Krisdala Baka EB	I-74EB	28	Opheim	41.233659	-90.332708	14
+IL	Krisdala Baka WB	I-74WB	30	Alpha	41.214303	-90.331325	15
+IL	Limestone NB	I-55NB	194	Rugby	40.82429	-88.689058	36
+IL	Limestone SB	I-55SB	194	Rugby	40.835681	-88.682661	29
+IL	Mackinaw Dells EB	I-74EB	114	Congerville	40.611655	-89.232856	25
+IL	Mackinaw Dells WB	I-74WB	114	Congerville	40.611655	-89.232856	18
+IL	Main Line Station NB	I-57NB	268	Loda	40.550871	-88.061044999999993	25
+IL	Main Line Station SB	I-57SB	268	Buckley	40.561343	-88.06147	27
+IL	National Trail EB	I-70EB	NA	Keptown	39.065768	-88.674795	60
+IL	National Trail WB	I-70WB	NA	Keptown	39.06833	-88.670611	18
+IL	Post Oak NB	I-57NB	114	Selmaville	38.596702	-88.964312	18
+IL	Post Oak SB	I-57SB	114	Selmaville	38.596681	-88.967714	18
+IL	Prairie View NB	I-57	333	Monee	41.39083	-87.774	20
+IL	Prairie View SB	I-57	333	Monee	41.39163	-87.7743	19
+IL	Pride of the Prairie EB	I-72EB	152	Newburg	39.99268	-88.783583	16
+IL	Pride of the Prairie WB	I-72WB	152	Newburg	39.99268	-88.783583	17
+IL	Railsplitter NB	I-55NB	102	Spaulding	39.864878	-89.595581	6
+IL	Railsplitter SB	I-55SB	104	Sherman	39.887444	-89.59754	6
+IL	Rend Lake NB	I-57NB	74	Steel City	38.031022	-88.924069	34
+IL	Rend Lake SB	I-57SB	79	Whittington	38.095239	-88.911877	34
+IL	Salt Kettle	I-74W	208	Bucktown	40.130148	-87.74512	20
+IL	Silver Lake EB	I-70EB	27	Highland	38.786062	-89.703556	21
+IL	Silver Lake WB	I-70WB	NA	Highland	38.788169	-89.688784	22
+IL	Skeeter Mountain WB	I-64WB	130	Calvin	38.232061	-87.988901	21
+IL	Spoon River EB	I-74EB	62	Williamsfield	40.880167	-90.093003	13
+IL	Spoon River WB	I-74WB	62	Williamsfield	40.880927	-90.089306	12
+IL	Three Rivers EB	I-80EB	117	Aux Sable	41.432156	-88.345885	31
+IL	Three Rivers WB	I-80WB	119	Minooka	41.446548	-88.327236	39
+IL	Trail of Tears NB	I-57	32	Anna	37.465764	-89.13356	20
+IL	Trail of Tears SB	I-57	32	Anna	37.46939	-89.1332	20
+IL	TW Belvidere Oasis	I-90WB	 	 	42.2336262	-88.83448129	12
+IL	TW Belvidere Oasis	I-90EB	 	 	42.2336262	-88.83448129	12
+IL	TW Chicago Southland Lincoln Oasis	(I-94/I-294/I-80)WB	 	 	41.5787547	-87.59943737	16
+IL	TW Chicago Southland Lincoln Oasis	(I-94/I-294/I-80)EB	 	 	41.5787547	-87.59943737	16
+IL	TW Dekalb Oasis	I-88 EB WB	 	 	41.9006	-88.7391	28
+IL	TW Des Plaines Oasis	I-90WB	 	 	42.0148419	-87.92633793	12
+IL	TW Des Plaines Oasis	I-90EB	 	 	42.0148419	-87.92633793	12
+IL	TW Hinsdale Oasis	(I-94/I-294/I-80)EB	 	 	41.7835089	-87.90790525	12
+IL	TW Hinsdale Oasis	(I-94/I-294/I-80)WB	 	 	41.7835089	-87.90790525	12
+IL	TW Lake Forest Oasis	(I-94/I-294/I-80)	 	 	42.2553	-87.9019	15
+IL	TW Lake Forest Oasis	(I-94/I-294/I-80)	 	 	42.2529273	-87.90136825	15
+IL	TW O'Hare Oasis	(I-94/I-294/I-80)WB	 	 	41.9504776	-87.88287142	12
+IL	TW O'Hare Oasis	(I-94/I-294/I-80)EB	 	 	41.9504776	-87.88287142	12
+IL	Weigh Station US 41	US 41	 	Rosecrans	42.46856	-87.9473	3
+IL	Willow Creek NB	I-39NB	 	Paw Paw	41.724056	-89.007309	42
+IL	Willow Creek SB	I-39SB	 	Paw Paw	41.727561	-89.011649	42
+IL	WS I-55 NB Bolingbrook	I-55	 	Bolingbrook	41.67266	-88.0902	20
+IL	WS I-55 SB Bolingbrook	I-55	 	Bolingbrook	41.67255	-88.093	20
+IN	Black River Welcome Center (I-64E MM7)	I-64E	7	Griffin	38.194431	-87.860035	16
+IN	Henryville Rest Area Northbound (I-65N, MM22)	I-65N	22	Underwood	38.584381	-85.776554	64
+IN	Henryville Rest Area Southbound (I-65S, MM22)	I-65S	22	Underwood	38.586718	-85.780862	64
+IN	Taylorsville Rest Area Northbound (I-65N, MM73)	I-65N	73	Taylorsville	39.259856	-85.952905	39
+IN	Taylorsville Rest Area Southbound (I-65N, MM71)	I-65S	71	Taylorsville	39.277179	-85.956712	44
+IN	Batesville Welcome Center Westbound (I-74W, MM 151)	I-74W	151	Batesville	39.289789	-85.168895	40
+IN	Clear Creek Welcome Center Eastbound (I-70E, MM 2)	I-70E	2	West Terre Haute	39.441702	-87.4992	50
+IN	Plainfield Rest Area Eastbound (I-70E, MM 64)	I-70E	64	Plainfield	39.651266	-86.39767	32
+IN	Plainfield Rest Area Westbound (I-70W, MM 64)	I-70W	64	Plainfield	39.654599	-86.40051	32
+IN	Greenfield Rest Area Eastbound (I-70E, MM 107)	I-70E	107	Greenfield	39.82329	-85.704133	201
+IN	Greenfield Rest Area Westbound (I-70W, MM 107)	I-70W	107	Greenfield	39.827088	-85.703918	101
+IN	Centerville Welcome Center Westbound (I-70W, MM 143)	I-70W	143	Centerville	39.861248	-85.025923	160
+IN	Lizton Rest Area Eastbound (I-74E, MM 57)	I-74E	57	Lizton	39.899966	-86.554668	31
+IN	Lizton Rest Area Westbound (I-74W, MM 57)	I-74E	57	Lizton	39.901112	-86.554422	30
+IN	Spring Creek Welcome Center (I-74E, MM 1)	I-74E	1	NA	40.115899	-87.505085	44
+IN	Lebanon Rest Area Northbound (I-65, MM148)	I-65N	148	Thorntown	40.158319	-86.538261	38
+IN	Lebanon Rest Area Southbound (I-65, MM149)	I-65S	149	Thorntown	40.171184	-86.552131	21
+IN	Pipe Creek Rest Area Northbound (I-69N, MM251)	I-69N	251	NA	40.353991	-85.556832	80
+IN	Pipe Creek Rest Area Southbound (I-69S, MM251)	I-69S	251	NA	40.356683	-85.560694	80
+IN	Wolcott Rest Area Southbound (I-65S, MM195)	I-65N	195	Wolcott	40.69825	-87.064843	13
+IN	Wolcott Rest Area Northbound (I-65N, MM195)	I-65N	195	Wolcott	40.699325	-87.062542	13
+IN	Kankakee Rest Area Northbound (I-65N, MM231)	I-65N	231	NA	41.164739	-87.271491	56
+IN	Kankakee Rest Area Southbound (I-65S, MM231)	I-65S	231	NA	41.16678	-87.274263	57
+IN	Auburn Rest Area Northbound (I-69N, MM 325)	I-69N	325	Auburn	41.296104	-85.085114	80
+IN	Pigeon Creek Welcome Center Southbound (I-69S, MM 345)	I-69S	345	Auburn	41.580292	-85.059454	18
+IN	Indiana Toll Road Travel Plaza One Eastbound (I-80E, MM 22)	I-80 E	22	Portage	41.586805	-87.217506	52
+IN	Indiana Toll Road Travel Plaza One Westbound (I-80W, MM 22)	I-80 W	22	Portage	41.588746	-87.216413	52
+IN	Indiana Toll Road Travel Plaza Three Eastbound (I-80E, MM 56)	I-80 E	56	Rolling Prairie	41.705753	-86.621208	40
+IN	Indiana Toll Road Travel Plaza Three Westbound (I-80W, MM 56)	I-80 W	56	Rolling Prairie	41.707069	-86.62342	70
+IN	Indiana Travel Center Eight Westbound (I-80W, MM 146)	I-80 W	146	Fremont	41.725654	-84.96518	45
+IN	Indiana Travel Center Eight Eastbound (I-80E, MM 146)	I-80 E	146	Fremont	41.725897	-84.968468	51
+IN	Indiana Travel Plaza Five Eastbound (I-80E, MM 90)	I-80 E	90	Elkhart	41.731184	-86.005874	61
+IN	Indiana Travel Plaza Five Westbound (I-80W, MM 90)	I-80 W	90	Elkhart	41.733136	-86.004013	60
+IN	Michigan City Welcome Center Westbound (I-94W, MM 43)	I-94W	43	Michigan City	41.735287	-86.793844	31
+IN	Indiana Travel Plaza Seven Eastbound (I-80E, MM 126)	I-80 E	126	Howe	41.745344	-85.330316	50
+IN	Indiana Travel Plaza Seven Westbound (I-80E, MM 126)	I-80 W	126	Howe	41.746409	-85.329048	45
+KS	NHS Rest Stop or Truck Facility 32	US 54W	18	Arkalon	37.15054	-100.748	5
+KS	NHS Rest Stop or Truck Facility 37	US 169	27	Jct. 169/400	37.34983	-95.528	9
+KS	NHS Rest Stop or Truck Facility 31	US 54E	74	Bloom	37.49165	-99.8856	3
+KS	NHS Rest Stop or Truck Facility 38	US 400	300	Beaumont	37.6624	-96.5129	9
+KS	NHS Rest Stop or Truck Facility 30	US 54	300	Greenwood	37.83686	-95.9884	3
+KS	NHS Rest Stop or Truck Facility 29	US 50E	91	Ingalls	37.85805	-100.522	5
+KS	NHS Rest Stop or Truck Facility 5	I135N	23	Harvey County	37.93045	-97.3279	12
+KS	NHS Rest Stop or Truck Facility 4	I-135S	23	Harvey County	37.93339	-97.3281	12
+KS	NHS Rest Stop or Truck Facility 28	US 50	196	Stafford County	37.95571	-98.7092	6
+KS	NHS Rest Stop or Truck Facility 36	US 75	80	Yates Center	37.96017	-95.7392	3
+KS	NHS Rest Stop or Truck Facility 1	Hwy156	24	Kalvesta	38.05895	-100.461	7
+KS	NHS Rest Stop or Truck Facility 35	US 69	96	Trading Post	38.258659	-94.671407	16
+KS	NHS Rest Stop or Truck Facility 2	I-135N	68	McPherson	38.481905	-97.620381	10
+KS	NHS Rest Stop or Truck Facility 3	I-135S	68	McPherson	38.486	-97.620735	10
+KS	NHS Rest Stop or Truck Facility 6	I-35N	175	Homewood	38.524977	-95.405992	13
+KS	NHS Rest Stop or Truck Facility 7	I-35S	175	Homewood	38.527562	-95.405906	13
+KS	NHS Rest Stop or Truck Facility 25	I-70W	224	Ellsworth	38.85645	-98.1332	10
+KS	NHS Rest Stop or Truck Facility 24	I-70E	224	Ellsworth	38.85659	-98.1224	8
+KS	NHS Rest Stop or Truck Facility 14	I-70E	187	Russell	38.858339	-98.814917	10
+KS	NHS Rest Stop or Truck Facility 15	I-70W	187	Russell	38.859451	-98.815251	10
+KS	NHS Rest Stop or Truck Facility 20	I-70W	265	Solomon	38.926495	-97.394742	12
+KS	NHS Rest Stop or Truck Facility 21	I-70W	265	Solomon	38.927741	-97.394646	12
+KS	NHS Rest Stop or Truck Facility 33	US 81S	161	Bennington	38.95989	-97.6411	5
+KS	NHS Rest Stop or Truck Facility 34	US 81N	161	Bennington	38.96296	-97.6412	5
+KS	NHS Rest Stop or Truck Facility 13	I-70W	133	Wakeeny	38.996673	-99.78899	10
+KS	NHS Rest Stop or Truck Facility 12	I-70E	132	Wakeeny	38.998989	-99.804942	10
+KS	NHS Rest Stop or Truck Facility 17	I-70E	336	Paxico	39.059341	-96.120983	12
+KS	NHS Rest Stop or Truck Facility 18	I-70W	336	Paxico	39.060191	-96.121412	14
+KS	NHS Rest Stop or Truck Facility 27	I-70W	310	Geary	39.0656	-96.6143	10
+KS	NHS Rest Stop or Truck Facility 26	I-70E	309	Geary	39.06638	-96.6227	14
+KS	NHS Rest Stop or Truck Facility 10	I-70E	97	Grainfield	39.099511	-100.428334	10
+KS	NHS Rest Stop or Truck Facility 11	I-70W	97	Grainfield	39.100117	-100.426164	10
+KS	NHS Rest Stop or Truck Facility 39	I-70E	8	Goodland	39.3283	-101.9031	10
+KS	NHS Rest Stop or Truck Facility 19	I-70W	7	Goodland	39.330314	-101.916067	10
+KS	NHS Rest Stop or Truck Facility 8	I-70E	49	Colby	39.365614	-101.15585	10
+KS	NHS Rest Stop or Truck Facility 9	I-70W	48	Colby	39.366686	-101.150093	10
+KY	US-51/Julian Carroll Pkwy Weigh Station	KY-9003 Carroll Pkwy	1	Fulton	36.507	-88.897	3
+KY	I-75 North Whitley County Welcome Center	I-75N	2	NA	36.616	-84.105	20
+KY	I-65 North Simpson County Welcome Center	I-65N	2	Franklin	36.643	-86.569	43
+KY	I-24 Westbound Christian CountyWelcome Center	I-24W	93	NA	36.650276	-87.352166	29
+KY	I-65 North Simpson County Weigh Station	I-65N	4	Franklin	36.687	-86.538	50
+KY	I-75 North Laurel County Weigh Station/Rest Haven	I-75N	33	NA	37.043	-84.097	50
+KY	I-75 South Laurel County Weigh Station/Rest Haven	I-75S	33	NA	37.047	-84.099	50
+KY	I-24 East Paducah Welcome Center	I-24E	7	Paducah	37.052	-88.653	15
+KY	I-24 East Lyon County Weigh Station	I-24E	36	NA	37.061	-88.184	46
+KY	I-24 West Lyon County Weigh Station	I-24W	36	NA	37.061	-88.184	46
+KY	I-65 North Hart County Rest Area	I-65N	60	NA	37.238692	-85.92821	135
+KY	I-65 South Hart County Rest Area	I-65S	60	NA	37.239062	-85.929105	135
+KY	Western Ky Pkwy Beaver Dam Rest Area	KY-9001 W Ky Pkwy	76	Beaver Dam	37.376	-86.828	30
+KY	I-65 South Hardin County Weigh Station	I-65S	90	Elizabethtown	37.654	-85.857	8
+KY	Mountain Pkwy Rest Area	KY-9000 Mtn Pkwy	33	Slade	37.796	-83.702	6
+KY	US41 Southbound Weigh Station	US-41	21	Henderson	37.919	-87.549	35
+KY	I-65 South Shepherdsville Welcome Center	I-65S	113	Shepherdsville	37.946	-85.691	26
+KY	I-64 East Clark County Rest Area	I-64E	98	NA	38.021311	-84.141191	12
+KY	I-64 East Franklin/Woodford Rest Area	I-64E	60	NA	38.169257	-84.765974	14
+KY	I-64 West Franklin/Woodford Rest Area	I-64W	60	NA	38.170021	-84.766608	13
+KY	I-64 East Shelby County Weigh Station	I-64E	38	Shelbyville	38.171	-85.155	6
+KY	I-64 East Simpsonville Welcome Center	I-64E	29	Simpsonville	38.203	-85.329	24
+KY	I-64 West Rowan County Rest Area	I-64W	141	NA	38.231025	-83.443876	10
+KY	I-64 East Rowan County Rest Area	I-64E	141	NA	38.236677	-83.438787	15
+KY	I-75 North Georgetown Rest Area	I-75N	127	NA	38.248266	-84.54606	46
+KY	I-75 South Georgetown Rest Area	I-75S	127	NA	38.250086	-84.548123	47
+KY	I-64 West Rowan County Weigh Station	I-64W	148	NA	38.277	-83.343	6
+KY	I-75 North Scott County Weigh Station	I-75N	130	NA	38.294	-84.558	4
+KY	I-71 North Oldham County Rest Area	I-71N	13	NA	38.338528	-85.516114	13
+KY	I-71 South Oldham County Rest Area	I-71S	13	NA	38.339321	-85.517903	15
+KY	I-64 West Carter County Welcome Center	I-64W	173	NA	38.352	-82.91	12
+KY	I-64 East Carter County Rest Area	I-64E	174	NA	38.356953	-82.89868	8
+KY	I-75 Kenton County Weigh Station/Rest Haven	I-75S	168	Verona	38.819199	-84.60081	50
+KY	I-71 South Boone County Weigh Station/Rest Haven	I-71S	75	NA	38.86465	-84.647474	45
+KY	I-75 North Boone County Rest Area	I-75N	177	NA	38.937	-84.63	53
+KY	I-75 South Boone County Rest Area	I-75S	177	NA	38.94	-84.634	69
+LA	LaPlace Weigh Scale	I-10E	270	LaPlace	30.100128	-90.482427	10
+LA	LaPlace Weigh Scale	I-10W	207	LaPlace	30.100455	-90.480762	10
+LA	Toomey Rest Area	1-10E	1.4	Toomey	30.1373	-93.676875	15
+LA	Starks Weigh Scale	I-10W	3	Toomey	30.143621	-93.664537	10
+LA	Breaux Bridge Weigh Scale	I-10E	108	Breaux Bridge	30.285332	-91.93861	10
+LA	Breaux Bridge Weigh Scale	I-10W	107	Breaux Bridge	30.286336	-91.938289	10
+LA	Slidell I-10 Rest Area	I-10W	1	Slidell	30.299032	-89.711598	32
+LA	Slidell I-59 Rest Area	I-59S	2	Slidell	30.322347	-89.738273	9
+LA	Butte Larose (Atchafalaya) Rest Area	I-10	121	Butte Larose	30.343267	-91.722268	43
+LA	Baptist Weigh Scale	I-12E	36	Hammond	30.47903	-90.521217	10
+LA	Baptist Weigh Scale	I-12W	35	Hammond	30.479778	-90.521505	10
+LA	Grand Prairie Rest Area	I-49	34	Grand Prairie	30.724258	-92.12035	30
+LA	Kentwood Rest Area	I-55S	1	Kentwood	30.983121	-90.510206	20
+LA	Delta Weigh Scale	I-20E	186	Delta	32.319566	-90.947757	10
+LA	Delta Weigh Scale	I-20W	186	Delta	32.320296	-90.947871	10
+LA	Mound Rest Area	I-20W	185	Mound	32.325525	-90.98968	13
+LA	Greenwood Rest Area	I-20E	2	Greenwood	32.450663	-94.001297	25
+LA	Greenwood Weigh Scale	I-20E	1	Greenwood	32.452101	-94.023184	10
+LA	Greenwood Weigh Scale	I-20W	1	Greenwood	32.452528	-94.02112	10
+LA	Tremont EB Rest Area	I-20W	97	Tremont	32.529096	-92.44871	46
+LA	Tremont WB Rest Area	I-20E	95	Tremont	32.532088	-92.473897	47
+MA	Cape Cod Visitor Center EB	US 6	70.6	Barnstable	41.686562	-70.288287	11
+MA	Rest Area EB/WB	US 6	68.2	Barnstable	41.688198	-70.337797	9
+MA	Rest Area WB	US 6	75.6	Yarmouth	41.69159	-70.194119	3
+MA	Rest Area WB	US 6	59.4	Sandwich	41.739097	-70.485227	4
+MA	Rest Area EB	I-195	37.2	Wareham	41.751233	-70.748954	23
+MA	Rest Area EB	I-195	6	Swansea	41.763997	-71.235934	8
+MA	Rest Area WB	I-195	6.2	Swansea	41.767558	-71.239354	6
+MA	Rest Area EB	SR 25	6.4	Plymouth	41.7801	-70.610482	30
+MA	Rest Area SB	SR 140	17	Taunton	41.84886	-71.02187	3
+MA	Rest Area NB	SR 140	17	Taunton	41.851733	-71.024547	3
+MA	Rest Area SB	I-495	11.4	Middleboro	41.876936	-70.90827	3
+MA	Service Plaza SB	SR 3	13.4	Plymouth	41.935948	-70.661604	14
+MA	Service Plaza NB	SR 24	23.4	Bridgewater	41.956365	-71.025728	8
+MA	Service Plaza SB	SR 24	23.6	Bridgewater	41.956365	-71.025728	8
+MA	Rest Area SB	I-95	9.2	North Attleboro	42.002038	-71.289737	12
+MA	Rest Area NB	I-95	9.6	Mansfield	42.009425	-71.279426	27
+MA	Rest Area EB	I-84	1	Sturbridge	42.043132	-72.122857	17
+MA	Rest Area EB	SR 146	5.2	Uxbridge	42.061476999999996	-71.655359	16
+MA	Rest Area WB	SR 146	4.8	Uxbridge	42.06254	-71.654034	16
+MA	Rest Area WB	I-84	4.4	Sturbridge	42.082817	-72.098399	15
+MA	Service Plaza EB	I-90	80.39	Charlton	42.139478	-72.026646	13
+MA	Service Plaza WB	I-90	83.78	Charlton	42.156727	-71.962568	20
+MA	Rest Area SB	I-95	NA	Westwood	42.217546	-71.158484	5
+MA	Service Plaza WB	I-90	104.8	Westborough	42.246187	-71.590739	38
+MA	Service Plaza EB	I-90	117.63	Natick	42.311769	-71.365329	6
+MA	Service Plaza WB	I-90	114.28	Framingham	42.31266	-71.428422	12
+MA	Rest Area WB	SR 2	103	Lancaster	42.521436	-71.701348	8
+MA	Rest Area NB	I-495	87	Chelmsford	42.596018	-71.368241	12
+MA	Rest Area SB	I-495	87	Chelmsford	42.596834	-71.369097	12
+MA	Rest Area SB	I-495	114	Merrimac	42.823349	-71.013087	7
+MA	Service Plaza SB	I-95	0.2	Salisbury	42.879745	-70.884693	24
+MD	NHS Rest Stop or Truck Facility 6	US 13	1	At stateline	38.004763	-75.543199	14
+MD	NHS Rest Stop or Truck Facility 20	US 50	98	Vienna	38.471432	-75.797467	12
+MD	NHS Rest Stop or Truck Facility 24	US 301	16	Upper Marlboro	38.84549	-76.72665	10
+MD	NHS Rest Stop or Truck Facility 19	I-95/I-495	27	College Park	39.017917	-76.952426	18
+MD	NHS Rest Stop or Truck Facility 7	US 301	96	Near Price	39.079641	-75.97784	25
+MD	NHS Rest Stop or Truck Facility 3	I-95 S	37	Savage	39.140929	-76.84546	46
+MD	NHS Rest Stop or Truck Facility 2	I-95 N	37	Savage	39.145424	-76.845935	21
+MD	NHS Rest Stop or Truck Facility 16	I-270 N	21	Hyattstown	39.262962	-77.309718	12
+MD	NHS Rest Stop or Truck Facility 17	I-270 S	21	Hyattstown	39.262962	-77.309718	12
+MD	NHS Rest Stop or Truck Facility 12	I-70 W	79	West Friendship	39.318653	-76.979324	18
+MD	NHS Rest Stop or Truck Facility 10	I-70 E	67	Frederick	39.365028	-77.188396	9
+MD	NHS Rest Stop or Truck Facility 13	I-70 E	64	New Market	39.376473	-77.237749	15
+MD	NHS Rest Stop or Truck Facility 18	US 301	121	Cecilton	39.384401	-75.80133	25
+MD	NHS Rest Stop or Truck Facility 4	I-95	81	Aberdeen	39.497617	-76.231899	55
+MD	NHS Rest Stop or Truck Facility 8	I-70 W	39	Frederick	39.525461	-77.60092	23
+MD	NHS Rest Stop or Truck Facility 9	I-70 E	39	Frederick	39.528316	-77.603881	26
+MD	NHS Rest Stop or Truck Facility 23	US 40	4	North East	39.58339	-76.01801	10
+MD	NHS Rest Stop or Truck Facility 14	I-95N	92	Perryville	39.586244	-76.072876	59
+MD	NHS Rest Stop or Truck Facility 15	I-95S	92	Perryville	39.587831	-76.078176	52
+MD	NHS Rest Stop or Truck Facility 5	I-95	99	North East	39.611342	-76.009598	73
+MD	NHS Rest Stop or Truck Facility 21	US 1	18	Darlington	39.64933	-76.20186	7
+MD	NHS Rest Stop or Truck Facility 11	I-68 E	30	Finzel	39.664154	-78.960543	12
+MD	NHS Rest Stop or Truck Facility 1	I-68 E	6	Friendsville	39.677264	-79.375196	22
+MD	NHS Rest Stop or Truck Facility 22	US 15	37	Emmitsburg	39.70822	-77.31372	15
+MD	NHS Rest Stop or Truck Facility 25	I-68 W	74	Hancock	39.71811	-78.28012	5
+ME	NHS Rest Stop or Truck Facility 9	I-95 N	NA	Kittery	43.12856423	-70.71764498	75
+ME	NHS Rest Stop or Truck Facility 18	I-95 S	NA	Kennebunk	43.41002153	-70.56099238	40
+ME	NHS Rest Stop or Truck Facility 17	I-95 N	NA	Kennebunk	43.41037851	-70.55823999	37
+ME	NHS Rest Stop or Truck Facility 12	I-295 N	NA	Yarmouth	43.80992602	-70.16181124	8
+ME	NHS Rest Stop or Truck Facility 16	I-95 S	NA	Gray	43.81756	-70.320008	6
+ME	NHS Rest Stop or Truck Facility 15	I-95 N	NA	Gray	43.82456425	-70.31996526	6
+ME	NHS Rest Stop or Truck Facility 13	I-95, I-295	NA	West Gardiner	44.20732845	-69.82777543	45
+ME	NHS Rest Stop or Truck Facility 14	I-95 S	NA	Sidney	44.40324304	-69.75201667	6
+ME	NHS Rest Stop or Truck Facility 10	US 1	NA	Sullivan	44.5156761	-68.18642591	1
+ME	NHS Rest Stop or Truck Facility 8	I-95 N	NA	Hampden	44.76541993	-68.93692444	8
+ME	NHS Rest Stop or Truck Facility 7	I-95 S	NA	Hampden	44.7674926	-68.88711981	8
+ME	NHS Rest Stop or Truck Facility 6	US Rt. 1	NA	Calais	45.16155424	-67.22168267	20
+ME	NHS Rest Stop or Truck Facility 11	State Rt. 6	NA	Topsfield	45.40262209	-67.79085423	2
+ME	NHS Rest Stop or Truck Facility 3	I-95 N	NA	Medway	45.59579966	-68.53566169	10
+ME	NHS Rest Stop or Truck Facility 5	I-95 S	NA	Medway	45.59674979	-68.53801224	10
+MI	NHS Rest Stop or Truck Facility 70	I94E	1	NA	41.764918	-86.740225	35
+MI	NHS Rest Stop or Truck Facility 64	US23N	7	NA	41.831377	-83.677213	22
+MI	NHS Rest Stop or Truck Facility 6	I-69N	6	Sans Souci Beach	41.849216	-84.994665	26
+MI	NHS Rest Stop or Truck Facility 68	I75N	11	NA	41.86362	-83.405414	25
+MI	NHS Rest Stop or Truck Facility 5	I-275S	5	Carleton	42.043022	-83.355331	22
+MI	NHS Rest Stop or Truck Facility 79	I69N	29	NA	42.157352	-84.991695	17
+MI	NHS Rest Stop or Truck Facility 33	I-94W	42	Paw Paw Lake	42.18123	-86.239875	52
+MI	NHS Rest Stop or Truck Facility 37	I-94W	188	Belleville	42.220544	-83.519715	33
+MI	NHS Rest Stop or Truck Facility 30	I-94E	96	Springfield	42.264212	-85.21963	24
+MI	NHS Rest Stop or Truck Facility 31	I-94E	135	Jackson	42.268934	-84.49286	24
+MI	NHS Rest Stop or Truck Facility 34	I-94W	85	Galesburg	42.271934	-85.442846	38
+MI	NHS Rest Stop or Truck Facility 35	I-94W	113	Marshall	42.283766	-84.913922	21
+MI	NHS Rest Stop or Truck Facility 36	I-94W	149	Grass Lake	42.292265	-84.215099	19
+MI	NHS Rest Stop or Truck Facility 32	I-94E	167.5	Delhi Mills	42.298167	-83.863567	37
+MI	NHS Rest Stop or Truck Facility 4	I-275N	23	Canton Township	42.30088	-83.441623	29
+MI	NHS Rest Stop or Truck Facility 72	I75N	47	Detroit	42.324429	-83.080765	6
+MI	NHS Rest Stop or Truck Facility 10	I-69S	41	Marshall	42.328361	-84.992181	28
+MI	NHS Rest Stop or Truck Facility 59	US23S	48	Whitmore Lake	42.354771	-83.749091	30
+MI	NHS Rest Stop or Truck Facility 54	US131S	43	Alamo	42.355864	-85.658608	21
+MI	NHS Rest Stop or Truck Facility 47	US127S	51	Rives Junction	42.364941	-84.429931	22
+MI	NHS Rest Stop or Truck Facility 1	I-196E	25	Glenn	42.503977	-86.21789	17
+MI	NHS Rest Stop or Truck Facility 42	I-96E	135	Oak Grove	42.605016	-83.957484	21
+MI	NHS Rest Stop or Truck Facility 7	I-69N	68	Whaley Drain	42.634673	-84.716225	25
+MI	NHS Rest Stop or Truck Facility 48	US127N	72	East Lansing	42.663109	-84.472138	19
+MI	NHS Rest Stop or Truck Facility 45	I-96W	111	Okemos	42.677947	-84.406006	47
+MI	NHS Rest Stop or Truck Facility 3	I-196W	43	Oxbow	42.705839	-86.168088	21
+MI	NHS Rest Stop or Truck Facility 20	I-75S	95	Andersonville	42.742946	-83.485987	22
+MI	NHS Rest Stop or Truck Facility 38	I-94W	251	Muttonville	42.743112	-82.72013	21
+MI	NHS Rest Stop or Truck Facility 13	I-75N	96	Andersonville	42.763328	-83.510054	22
+MI	NHS Rest Stop or Truck Facility 41	I-96E	87	Wacousta	42.798194	-84.715037	23
+MI	NHS Rest Stop or Truck Facility 11	I-69S	101	Shaftsburg	42.812435	-84.307115	25
+MI	NHS Rest Stop or Truck Facility 2	I-196E	58	Vriesland	42.824672	-85.927492	41
+MI	NHS Rest Stop or Truck Facility 58	US23N	81	Bayport Park	42.835889	-83.73247	22
+MI	NHS Rest Stop or Truck Facility 44	I-96W	79	Frost Corners	42.849312	-84.855115	39
+MI	NHS Rest Stop or Truck Facility 40	I-96E	63	Saranac	42.879067	-85.159565	37
+MI	NHS Rest Stop or Truck Facility 78	US127S	89	NA	42.89934167	-84.51939833	28
+MI	NHS Rest Stop or Truck Facility 8	I-69N	126	Rankin	42.96346	-83.866272	28
+MI	NHS Rest Stop or Truck Facility 81	I94W	 	 	42.99222977	-82.45193353	39
+MI	NHS Rest Stop or Truck Facility 12	I-69W	174	Mussey	42.993748	-82.958439	23
+MI	NHS Rest Stop or Truck Facility 9	I-69N	160	Hunters Creek	43.005408	-83.219021	19
+MI	NHS Rest Stop or Truck Facility 39	I-96E	25	Bristol	43.025541	-85.780201	9
+MI	NHS Rest Stop or Truck Facility 43	I-96W	8	Spring Lake	43.093485	-86.09842	18
+MI	NHS Rest Stop or Truck Facility 55	US131S	99	Paris	43.138529	-85.59159	26
+MI	NHS Rest Stop or Truck Facility 14	I-75N	129	Clio	43.156311	-83.762405	41
+MI	NHS Rest Stop or Truck Facility 21	I-75S	129	Clio	43.158016	-83.767719	21
+MI	NHS Rest Stop or Truck Facility 49	US127N	121	Ithaca	43.352839	-84.600166	14
+MI	NHS Rest Stop or Truck Facility 63	US31S	124	NA	43.35342	-86.255202	14
+MI	NHS Rest Stop or Truck Facility 52	US131	122	Amble	43.459577	-85.476186	19
+MI	NHS Rest Stop or Truck Facility 61	US31N	135	Montague	43.484415	-86.360113	20
+MI	NHS Rest Stop or Truck Facility 22	I-75S	158	Kochville	43.528256	-83.943765	33
+MI	NHS Rest Stop or Truck Facility 80	US131S	136	NA	43.648823	-85.520156	24
+MI	NHS Rest Stop or Truck Facility 62	US31S	147	Mears	43.651197	-86.39686	12
+MI	NHS Rest Stop or Truck Facility 15	I-75N	175	Linwood	43.761811	-84.017584	21
+MI	NHS Rest Stop or Truck Facility 69	US127NS	160	NA	43.850784	-84.776944	48
+MI	NHS Rest Stop or Truck Facility 60	US31N	163	NA	43.868422	-86.415345	10
+MI	NHS Rest Stop or Truck Facility 23	I-75S	201	Alger	44.11224	-84.119357	26
+MI	NHS Rest Stop or Truck Facility 56	US131S	169	Tustin	44.123848	-85.471074	6
+MI	NHS Rest Stop or Truck Facility 53	US131N	174	Cadillac	44.18625	-85.42061	9
+MI	NHS Rest Stop or Truck Facility 16	I-75N	210	West Branch	44.231314	-84.211426	11
+MI	NHS Rest Stop or Truck Facility 50	US127N	187	Nellsville	44.232044	-84.799847	17
+MI	NHS Rest Stop or Truck Facility 24	I-75S	235	Roscommon	44.394463	-84.600644	11
+MI	NHS Rest Stop or Truck Facility 17	I-75N	251	Lake Margrethe	44.612492	-84.705183	23
+MI	NHS Rest Stop or Truck Facility 25	I-75S	262	Frederic	44.750331	-84.709908	21
+MI	NHS Rest Stop or Truck Facility 18	I-75N	277	Eyedylwild Beach	44.968134	-84.67094	14
+MI	NHS Rest Stop or Truck Facility 26	I-75S	287	Vanderbilt	45.106628	-84.689487	16
+MI	NHS Rest Stop or Truck Facility 19	I-75N	317	Giauque Beach	45.503587	-84.614832	9
+MI	NHS Rest Stop or Truck Facility 77	I75	NA	NA	45.77415	-84.733225	11
+MI	NHS Rest Stop or Truck Facility 75	US2	NA	NA	45.81723167	-88.06543167	5
+MI	NHS Rest Stop or Truck Facility 71	I75S	344	NA	45.849935	-84.722402	15
+MI	NHS Rest Stop or Truck Facility 28	I-75S	346	Saint Ignace	45.883286	-84.745284	12
+MI	NHS Rest Stop or Truck Facility 65	US2	NA	NA	45.888666	-86.519	5
+MI	NHS Rest Stop or Truck Facility 57	US2	NA	Naubinway	46.095894	-85.391464	6
+MI	NHS Rest Stop or Truck Facility 66	I75N	389	NA	46.424231	-84.391593	16
+MI	NHS Rest Stop or Truck Facility 73	US2	NA	NA	46.463203	-90.188484	7
+MI	NHS Rest Stop or Truck Facility 67	I75S	394	Sault Ste. Marie	46.492629	-84.37137	11
+MN	Albert Lea Travel Information Center	I-35N	1	Albert Lea	43.516192	-93.352803	29
+MN	Worthington Travel Information Center	MN60	5	Worthington	43.566835	-95.651951	8
+MN	Clear Lake	I-90E	69	Jackson	43.635329	-95.083204	7
+MN	Adrian EB	I-90E	24	Adrian	43.637418	-95.981535	6
+MN	Adrian WB	I-90W	25	Adrian	43.638653	-95.966906	6
+MN	Des Moines River	I-90W	72	Jackson	43.640632	-95.020183	9
+MN	Blue Earth EB	I-90E	119	Blue Earth	43.659784	-94.112265	11
+MN	Oakland Woods	I-90W	171	Oakland	43.661266	-93.114087	10
+MN	Blue Earth WB	I-90W	119	Blue Earth	43.663672	-94.117813	10
+MN	Hayward	I-90E	162	Hayward	43.669474	-93.284127	14
+MN	High Forest	I-90E	202	Stewartville	43.811293	-92.581379	18
+MN	Dresbach Travel Information Center	I-90E	275	Dresbach	43.859489	-91.304756	6
+MN	Enterprise	I-90E	244	Lewiston	43.933604	-91.852312	14
+MN	Marion	I-90W	222	Marion	43.956479	-92.284973	20
+MN	Watonwan River	MN60	73	St James	43.978487	-94.517612	11
+MN	Straight River SB	I-35S	35	Hope	43.986492	-93.257605	13
+MN	Straight River NB	I-35N	35	Hope	43.987615	-93.252644	31
+MN	Heath Creek	I-35N	68	Dundas	44.450807	-93.2896	20
+MN	Minnesota Valley	US169	80	Le Sueur	44.488301	-93.875942	16
+MN	Lake Pepin Rest Area	US61	76	Lake City	44.49357	-92.312762	6
+MN	New Market	I-35S	75	Elko	44.550969	-93.301163	15
+MN	St Croix Travel Information Center	I-94W	256	Lakeland	44.950889	-92.821125	52
+MN	Elm Creek	I-94E	215	Maple Grove	45.111786	-93.473911	15
+MN	Daytonport	US10	218	Dayton	45.246008	-93.504639	4
+MN	Forest Lake	I-35S	131	Forest Lake	45.270313	-93.009739	15
+MN	Enfield	I-94E	187	Enfield	45.350082	-93.90717	18
+MN	Central Minnesota Travel Information Center	US10	181	St Cloud	45.532086	-94.095669	18
+MN	Goose Creek	I-35N	154	Harris	45.599096	-92.99351	12
+MN	Big Spunk	I-94E	152	Avon	45.604154	-94.48377	17
+MN	Middle Spunk	I-94W	152	Avon	45.604621	-94.477137	18
+MN	Fuller Lake	I-94W	177	Clearwater	45.605136	-94.476779	17
+MN	Burgen Lake	I-94W	105	Alexandria	45.837683	-95.345378	12
+MN	Lake Latoka	I-94E	100	Alexandria	45.868897	-95.450493	18
+MN	Rum River	US169	203	Onamia	45.924528	-93.66497	9
+MN	Hansel Lake	I-94W	69	Dalton	46.13279	-95.92248	8
+MN	Kettle River	I-35N	198	Askov	46.211516	-92.838293	10
+MN	Brainerd Lakes Area Welcome Center	MN371	20	Baxter	46.26032	-94.319462	33
+MN	General Andrews	I-35S	208	Sturgeon Lake	46.356929	-92.806563	10
+MN	Culkin	I-35N	226	Mahtowa	46.559284	-92.596708	11
+MN	Frazee	US10	55	Frazee	46.715386	-95.705338	6
+MN	Thompson Hill Travel Information Center	I-35N	250	Duluth	46.729468	-92.205372	10
+MN	Moorhead Travel Information Center	I-94E	2	Moorhead	46.845428	-96.741272	10
+MN	Park Rapids Visitor Center	US71	259	Park Rapids	46.910743	-95.057327	5
+MN	Floodwood Rest Area	US2	220	Floodwood	46.926077	-92.917294	8
+MN	Gooseberry Falls Visitor Center	MN61	39	Two Harbors	47.140461	-91.469593	4
+MN	Anchor Lake	US53	50	Cotton	47.319945	-92.47025	8
+MN	Tettegouche Visitor Center	MN61	39	Silver Bay	47.338634	-91.196179	12
+MN	Cass Lake Area Welcome Center	US2	131	Cass Lake	47.382573	-94.591599	10
+MN	Oak Lake	US2	59	Erskine	47.657562	-95.969042	7
+MN	Fishers Landing Travel Information Center	US2	12	Fisher	47.845884	-96.849976	9
+MN	Grand Portage Visitor Center	MN61	146	Grand Portage	48.000203	-89.592465	12
+MO	Steele NB (TPF)	I-55N	2	Steele	36.035296	-89.860839	11
+MO	Steele SB (TPF)	I-55S	2	Steele	36.037066	-89.861512	11
+MO	Hayti NB (WC)	I-55N	20	Hayti	36.251087	-89.727285	60
+MO	Marston NB (TPF)	I-55N	41	Marston	36.537409	-89.592213	27
+MO	Marston SB (WC)	I-55S	41	Marston	36.539518	-89.594447	64
+MO	Charleston NB (TPF)	I-57N	18	Charleston	36.981493	-89.248311	16
+MO	Joplin EB (WC)	I-44E	2	Joplin	37.00249	-94.583832	42
+MO	Joplin WB (TPF)	I-44W	2	Joplin	37.003573	-94.585645	29
+MO	Halltown EB (TPF)	I-44E	51	Halltown	37.138803	-93.722951	17
+MO	Halltown WB (TPF)	I-44W	51	Halltown	37.141315	-93.720953	20
+MO	Strafford EB Truck Parking Facility (TPF)	I-44E	89	Strafford	37.270607	-93.102124	17
+MO	Conway EB (WC)	I-44E	109	Conway	37.471957	-92.855658	78
+MO	Conway WB (WC)	I-44W	109	Conway	37.47452	-92.859398	78
+MO	Fruitland SB (RA)	I-55S	108	Fruitland	37.49111	-89.673939	19
+MO	Fruitland NB (RA)	I-55N	108	Fruitland	37.492549	-89.672234	12
+MO	Doolittle EB (TPF)	I-44E	177	Doolittle	37.945256	-91.909796	14
+MO	Doolittle WB (TPF)	I-44W	177	Doolittle	37.946464	-91.909765	14
+MO	Bloomsdale SB (TPF)	I-55S	160	Bloomsdale	38.030132	-90.250098	28
+MO	Bloomsdale NB (RA)	I-55N	160	Bloomsdale	38.031461	-90.248449	29
+MO	St. Clair EB (RA)	I-44E	235	St. Clair	38.316172	-91.04867	13
+MO	St. Clair WB (RA)	I-44W	235	St. Clair	38.317137	-91.044751	30
+MO	Wright City EB (RA)	I-70E	199	Wright City	38.827513	-91.055465	20
+MO	Wright City WB (RA)	I-70W	199	Wright City	38.829452	-91.050862	18
+MO	Mineola EB (TPF)	I-70E	168	Mineola	38.897243	-91.598946	29
+MO	Mineola WB (TPF)	I-70W	169	Mineola	38.904412	-91.557846	64
+MO	Booneville EB (RA)	I-70E	104	Booneville	38.93676	-92.726245	21
+MO	Boonville WB (RA)	I-70W	104	Booneville	38.936876	-92.729581	21
+MO	Concordia EB (RA)	I-70E	57	Concordia	38.992654	-93.586703	25
+MO	Concordia WB (RA)	I-70W	57	Concordia	38.994856	-93.586864	19
+MO	Odessa EB (TPF)	I-70E	35	Odessa	39.008912	-93.996011	15
+MO	Odessa WB (TPF)	I-70W	35	Odessa	39.00976	-93.996293	15
+MO	Kearney SB (TPF)	I-35S	22	Kearney	39.317278	-94.400156	15
+MO	Platte City SB (TPF)	I-29S	24	Platte City	39.430493	-94.790325	15
+MO	Lathrop NB Rest Area (RA)	I-35N	34	Lathrop	39.474962	-94.311181	9
+MO	Dearborn SB (RA)	I-29S	27	Dearborn	39.476427	-94.788279	25
+MO	Dearborn NB (RA)	I-29N	27	Dearborn	39.476585	-94.787097	21
+MO	Lathrop SB (RA)	I-35S	34	Lathrop	39.482635	-94.30672	12
+MO	St. Joesph WB (TPF)	US-36W	112	St. Joseph	39.748058	-94.695207	8
+MO	Mound City NB (TPF)	I-29N	83	Mound City	40.100434	-95.213762	7
+MO	Mound City SB (TPF)	I-29S	83	Mound City	40.103335	-95.216027	7
+MO	Coffey NB (TPF)	I-35N	81	Coffey	40.116801	-94.06268	15
+MO	Coffey SB (TPF)	I-35S	81	Coffey	40.116801	-94.06268	15
+MO	Rockport SB Welcome Center (WC)	I-29S	109	Rockport	40.393802	-95.549718	42
+MO	Eagleville NB (TPF)	I-35N	110	Eagleville	40.522075	-93.960581	30
+MO	Eagleville SB (WC)	I-35S	112	Eagleville	40.549812	-93.95429	42
+MO	Watson NB (TPF)	I-29N	121	Watson	40.550978	-95.627866	35
+MS	NHS Welcome Center Hancock County Welcome Center	I-10 @ MS 607	2	Pearlington	30.312954	-89.599627	20
+MS	NHS Rest Area Jackson County I-10 EB	I-10 EB	63	Gautier	30.436974	-88.622181	18
+MS	NHS Rest Area Jackson County I-10 WB	I-10 WB	63	Gautier	30.438635	-88.619266	18
+MS	NHS Welcome Center Jackson County Welcome Center	I-10 WB	74	Moss Point	30.462394	-88.434293	10
+MS	NHS Welcome Center Pearl River County Welcome Center	I-59 NB	3	Picayune	30.497173	-89.669262	13
+MS	NHS Rest Area Dizzy Dean Rest Area	US 49	NA	Wiggins	30.866456	-89.165873	8
+MS	NHS Welcome Center Pike County Welcome Center	I-55 NB	3	Magnolia	31.047451	-90.495506	16
+MS	NHS Welcome Center Woodville Hospitality Station	US 61 NB	NA	Woodville	31.091137	-91.293632	6
+MS	NHS Parking Area Forrest County I-59 SB	I-59 SB	56	NA	31.200544	-89.338732	10
+MS	NHS Parking Area Forrest County I-59 NB	I-59 NB	56	NA	31.201247	-89.336063	10
+MS	NHS Rest Area Copiah County I-55 NB	I-55 NB	53	NA	31.769083	-90.433222	10
+MS	NHS Rest Area Copiah County I-55 SB	I-55 SB	53	NA	31.771106	-90.43514	10
+MS	NHS Parking Area Jones County I-59 NB	I-59 NB	105	Sandersville	31.805582	-89.052727	20
+MS	NHS Parking Area Jones County I-59 SB	I-59 SB	108	NA	31.850773	-89.049677	20
+MS	NHS Rest Area Scott County I-20 WB	I-20 WB	79	Morton	32.305563	-89.699134	23
+MS	NHS Welcome Center Warren County Welcome Center	I-20 @ Old US 61	1	Vicksburg	32.311611	-90.900442	8
+MS	NHS Rest Area Scott County I-20 EB	I-20 EB	91	Forest	32.323757	-89.441722	16
+MS	NHS Welcome Center Lauderdale County Welcome Center	I-20/I-59 WB	163	Toomsuba	32.410898	-88.534441	15
+MS	NHS Rest Area Holmes County I-55 NB	I-55 NB	163	NA	33.18639	-89.837013	21
+MS	NHS Rest Area Carroll County I-55 SB	I-55 SB	172	Vaiden	33.305302	-89.784463	10
+MS	NHS Welcome Center Itawamba County Welcome Center	US 78 WB	114	Tremont	34.221812	-88.23287	14
+MS	NHS Rest Area Panola County I-55 NB	I-55 NB	239	Courtland	34.248453	-89.924984	10
+MS	NHS Rest Area Panola County I-55 SB	I-55 SB	239	Courtland	34.253738	-89.928417	10
+MS	NHS Welcome Center Delma Furniss Hospitality Station	US 49 SB	NA	Lula	34.423377	-90.468088	10
+MS	NHS Rest Area Desoto County I-55 NB	I-55 NB	276	NA	34.770908	-89.963152	13
+MS	NHS Welcome Center Desoto County Welcome Center	I-55 SB	279	Hernando	34.806633	-89.970877	12
+MS	NHS Welcome Center Alcorn County Welcome Center	US 45 @ MS 145	NA	Corinth	34.910596	-88.542525	15
+MT	Lima	I-15N	15	Lima	44.631203	-112.589463	19
+MT	Red Rocks SB	I-15S	34	Red Rocks	44.852278	-112.796417	7
+MT	Red Rocks NB	I-15N	34	Red Rocks	44.85332	-112.795344	9
+MT	Emigrant	US-89	23	Emigrant	45.295493	-110.835056	7
+MT	Bridger	US-310	29	Bridger	45.337927	-108.916164	5
+MT	Broadus	US-212	81	Broadus	45.42179	-105.397038	15
+MT	Twin Bridges	MT-41	27	Twin Bridges	45.54486	-112.334916	4
+MT	Columbus EB	I-90E	419	Joliet	45.598238	-109.065061	28
+MT	Columbus WB	I-90W	419	Joliet	45.600492	-109.066466	40
+MT	Livingston	I-90E	326	Livingston	45.660903	-110.700433	13
+MT	Lost Trail	US-93	0	Lost Trail	45.693668	-113.949973	6
+MT	Bozeman	I-90E	305	Bozeman	45.71215	-111.063722	10
+MT	Greycliff EB	I-90E	381	Greycliff	45.734601	-109.75778	22
+MT	Greycliff WB	I-90W	381	Greycliff	45.736018	-109.757397	19
+MT	Hardin EB	I-90E	476	Pompey Pillar	45.780349	-108.000411	12
+MT	Hardin WB	I-90W	475	Pompey Pillar	45.782359	-108.002777	13
+MT	Divide NB	I-15N	109	Divide	45.835205	-112.683548	16
+MT	Divide SB	I-15S	109	Divide	45.836558	-112.68608	10
+MT	Homestake Pass EB	I-90E	235	Homestake Pass	45.914841	-112.377107	10
+MT	Homestake Pass WB	I-90W	235	Homestake Pass	45.915483	-112.377145	10
+MT	Custer EB	I-94E	38	Custer	46.063491	-107.710321	10
+MT	Custer WB	I-94W	41	Custer	46.08994	-107.660155	11
+MT	Anaconda	I-90E	208	Anaconda	46.092956	-112.807652	15
+MT	Hysham EB	I-94E	65	Hysham	46.218138	-107.250061	21
+MT	Hysham WB	I-94W	65	Hysham	46.219491	-107.250791	22
+MT	Hathaway EB	I-94E	114	Hathaway	46.261189	-106.279593	11
+MT	Hathaway WB	I-94W	112	Hathaway	46.268988	-106.30615	11
+MT	Jefferson City NB	I-15N	177	Jefferson City	46.406735	-112.013168	8
+MT	Jefferson City SB	I-15S	178	Jefferson City	46.415896	-112.006356	4
+MT	Harlowton	US-12	100	Harlowton	46.435799	-109.814331	16
+MT	Gold Creek EB	I-90E	169	Gold Creek	46.561641	-112.885405	11
+MT	Gold Creek WB	I-90W	167	Gold Creek	46.585492	-112.906183	10
+MT	Bearmouth WB	I-90W	143	Drummond	46.702827	-113.346065	21
+MT	Bearmouth EB	I-90E	143	Drummond	46.703755	-113.338418	17
+MT	Rock Creek EB	I-90E	127	Rock Creek	46.726458	-113.637989	6
+MT	Rock Creek WB	I-90W	127	Rock Creek	46.727112	-113.635988	6
+MT	Bad Route	I-94E	192	Fallon	46.899284	-105.018488	16
+MT	Lyons Creek NB	I-15N	222	Lyons Creek	46.952238	-112.109274	2
+MT	Lyons Creek SB	I-15S	222	Lyons Creek	46.954519	-112.10704	2
+MT	Mosby	MT-200	159	Mosby	46.989999	-107.860685	6
+MT	Wibaux WB	I-94W	242	Wibaux	46.990414	-104.178353	8
+MT	Clearwater	MT-200	31	Clearwater	47.002649	-113.369483	5
+MT	Alberton EB	I-90E	72	Alberton	47.012578	-114.542681	5
+MT	Alberton WB	I-90W	73	Alberton	47.020745	-114.520055	2
+MT	Quartz Flats WB	I-90W	58	Lozeau	47.074273	-114.765644	10
+MT	Quartz Flat EB	I-90E	58	Lozeau	47.076295	-114.767064	11
+MT	Dearborn NB	I-15N	239	Wolf Creek	47.131161	-111.901253	25
+MT	Dearborn SB	I-15S	239	Wolf Creek	47.131934	-111.900903	25
+MT	Flowing Wells	MT-200	248	Jordan	47.325356	-106.170927	6
+MT	Armington Jct	US-87	71	Belt	47.349643	-110.896205	6
+MT	Dena Mora WB	I-90W	4	Dena Mora	47.41956	-115.625026	16
+MT	Dena Mora EB	I-90E	4	Saltese	47.419696	-115.629279	15
+MT	Teton SB	I-15S	319	Collins	47.92484	-111.735076	10
+MT	Teton NB	I-15N	319	Collins	47.925188	-111.73057	9
+MT	Culbertson	US-2	645	Culbertson	48.14818	-104.504808	12
+MT	Big Sandy	US-87	79	Big Sandy	48.179433	-110.111865	4
+MT	Conrad	I-15N	339	Conrad	48.181483	-111.931095	18
+MT	Vandalia	US-2	527	Vandalia	48.370513	-106.793506	3
+MT	Troy	US-2	17	Troy	48.436505	-115.850609	5
+MT	Sweetgrass	I-15N	398	Sweetgrass	48.993057	-111.961014	7
+NC	Brunswick County Rest Area	US-17	NA	Shallotte	33.97525	-78.40539	8
+NC	Robeson County Rest Area NBL	I-95N	5	Rowland	34.538308	-79.235436	18
+NC	Sampson County Rest Area	US-421	NA	Clinton	34.85269	-78.26276	6
+NC	Duplin County Rest Area	I-40	364	Warsaw	34.990204	-78.131761	10
+NC	Cumberland County Rest Area SBL	I-95S	48	Fayetteville	34.992819	-78.835019	16
+NC	Cumberland County Rest Area NBL	I-95N	48	Fayetteville	34.997196	-78.828855	16
+NC	Macon County Rest Area	US 23/441	NA	Franklin	35.11258	-83.39075	3
+NC	Mecklenburg County Rest Area	I-77N	1	Charlotte	35.12281	-80.91669	17
+NC	Craven County Rest Area	US70	NA	Clarks	35.136493	-77.169379	10
+NC	Cleveland County Rest Area NBL	I-85N	2	Kings Mountain	35.185326	-81.4062	18
+NC	Cherokee County Rest Area	US19/US74/US129	NA	Andrews	35.205724	-83.83006	6
+NC	Polk County Rest Area WBL	I-26W	69	Columbus	35.23505	-82.20208	7
+NC	Buncombe County Rest Area, EBL	I-26E	41	Fletcher	35.426467	-82.529527	9
+NC	Buncombe County Rest Area, WBL	I-26W	41	Fletcher	35.427182	-82.528277	9
+NC	Johnston County Rest Area,EBL	I-40E	325	Benson	35.435764	-78.533499	15
+NC	Johnston County Rest Area,WBL	I-40W	325	Benson	35.439594	-78.531683	15
+NC	Haywood County Rest Area	US-23/74	Northbound	Balsam	35.44511	-83.066861	3
+NC	Cabarrus County Rest Area NBL	I-85N	59	Concord	35.451327	-80.594297	21
+NC	Haywood County Rest Area	US-23/74	Southbound	Balsam	35.454728	-83.053459	11
+NC	Cabarrus County Rest Area SBL	I-85S	59	Concord	35.456702	-80.59449	21
+NC	Beaufort County Rest Area	US17	NA	Chocowinity	35.49034	-77.1061	18
+NC	Randolph County Rest Area SBL	I-73/74S	44	Seagrove	35.51412	-79.78381	34
+NC	Randolph County Rest Area NBL	I-73/74N	44	Seagrove	35.51534	-79.77994	27
+NC	Johnston County Rest Area NBL	I-95N	99	Selma	35.536368	-78.252341	7
+NC	Johnston County Rest Area SBL	I-95S	99	Selma	35.53803	-78.250898	7
+NC	McDowell County Rest Area EBL	I-40E	82	Marion	35.640077	-82.019072	12
+NC	McDowell County Rest Area WBL	I-40W	82	Marion	35.640201	-82.018846	11
+NC	Haywood County Rest Area, EBL	I-40E	10	Fines Creek	35.70278	-83.0415	10
+NC	Haywood County Rest Area, WBL	I-40W	10	Fines Creek	35.703019	-83.041613	16
+NC	Catawba County Rest Area EBL	I-40E	136	Claremont	35.72717	-81.129515	15
+NC	Catawba County Rest Area WBL	I-40W	136	Claremont	35.730418	-81.127541	14
+NC	Davidson County Rest Area NBL	I-85N	99	Thomasville	35.84049	-80.134288	19
+NC	Davidson County Rest Area SBL	I-85S	99	Thomasville	35.844482	-80.129846	19
+NC	Madison County Rest Area EBL	1-26E	6	Mars Hill	35.873779999999996	-82.54428	30
+NC	Iredell County Rest Area NBL &SBL	I-77N/S	58	Statesville	35.90054	-80.85735	54
+NC	Davie County Rest Area, EBL	I-40E	177	Hillsdale	35.988958	-80.488323	17
+NC	Davie County Rest Area, WBL	I-40W	177	Hillsdale	35.989821	-80.489058	17
+NC	Nash County Rest Area NBL	I-95N	142	Gold Rock	36.026146	-77.848354	17
+NC	Nash County Rest Area SBL	I-95S	142	Gold Rock	36.03173	-77.84263	17
+NC	Alamance County Rest Area NBL	I-85N	139	Burlington	36.06288	-79.53421	22
+NC	Alamance County Rest Area SBL	I-85S	139	Burlington	36.06498	-79.53402	22
+NC	Wilkes County Rest Area	US-421	NA	North Wilkesboro	36.1355	-81.12178	17
+NC	Granville County Rest Area NBL	I-85N	199	Oxford	36.236801	-78.639133	18
+NC	Granville County Rest Area SBL	I-85S	199	Oxford	36.2378	-78.639653	17
+NC	Camden County Rest Area	US-17	NA	South Mills	36.50719	-76.35558	6
+NC	Warren County Rest Area SBL	I-85S	231	Wise	36.51532	-78.20743	16
+NC	Caswell County Rest Area	US-29	NA	Pelham	36.52156	-79.47475	10
+NC	Northampton County Rest Area	I-95S	181	Roanoke Rapids	36.54164	-77.58089	20
+NC	Surry County Rest Area,SBL	I-77S	105	Mount Airy	36.55812	-80.74471	10
+ND	Lake Agassiz	I-29N	3	Lake Agassiz	45.978149	-96.83496	7
+ND	Apple Creek EB	I-94E	169	Bismarck	46.835934	-100.584465	15
+ND	Apple Creek WB	I-94W	168	Bismarck	46.83768	-100.584033	13
+ND	Hailstone EB	I-94E	119	New Salem	46.86024	-101.603362	10
+ND	Hailstone WB	I-94W	120	New Salem	46.86024	-101.603362	8
+ND	Medina WB	I-94W	223	Medina	46.87423	-99.439842	6
+ND	Lynchburg	I-94	NA	Fargo	46.875064	-97.297734	5
+ND	Mapleton	I-94	NA	Fargo	46.877859	-97.087643	7
+ND	Crystal Springs EB	I-94E	221	Medina	46.879942	-99.491643	6
+ND	Jamestown EB	I-94E	255	Jamestown	46.891863	-98.799081	11
+ND	Jamestown WB	I-94W	254	Jamestown	46.892912	-98.804324	12
+ND	Oriska WB	I-94W	304	Oriska	46.919699	-97.750414	11
+ND	Oriska EB	I-94E	304	Oriska	46.9197	-97.750834	11
+ND	Elm River SB	I-29S	100	Kelso	47.331838	-97.050677	10
+ND	Elm River NB	I-29N	99	Kelso	47.333051	-97.048503	11
+ND	Alexander Henry-NB	I-29N	178	Grafton	48.458668	-97.194135	23
+ND	Alexander Henry SB	I-29S	178	Grafton	48.458668	-97.194135	23
+NE	Kearney Rest Area Eastbound	I-80E	269	Kearney	40.670776	-99.157312	7
+NE	Kearney Rest Area Westbound	I-80W	270.94	Kearney	40.67078	-99.12224	7
+NE	Cozad Rest Area Westbound	I-80W	227.46	Cozad	40.8115	-99.9008	7
+NE	Cozad Rest Area Eastbound	I-80E	226.73	Cozad	40.815733	-99.91409	7
+NE	York Rest Area Eastbound	I-80E	350.8	York	40.82074	-97.642582	8
+NE	Blue River Rest Area Eastbound	I-80E	381	Milford	40.821565	-97.061032	7
+NE	Grand Island Rest Area Westbound	I-80W	316.52	Grand Island	40.8216	-98.2954	7
+NE	York Rest Area Westbound	I-80W	355.23	York	40.8226	-97.557	9
+NE	Grand Island Rest Area Eastbound	I-80E	314.93	Grand Island	40.823348	-98.326626	7
+NE	Goehner Rest Area Westbound	I-80W	375>50	Goehner	40.82344	-97.1708	56
+NE	Platte River Rest Area Eastbound	I-80E	425	NA	41.003691	-96.31923	16
+NE	Brady Rest Area Westbound	I-80W	194	Brady	41.029927	-100.456385	22
+NE	Brady Rest Area Eastbound	I-80E	194.35	Brady	41.03	-100.457	18
+NE	Interch. 101 EB & WB Truck Parking no services	I-80E/W	101	US138 Interch.	41.0303	-102.1854	60
+NE	Ogallala Rest Area Eastbound	I-80E	124.66	Ogallala	41.107922	-101.757848	7
+NE	Sidney Rest Area Westbound	I-80W	61.37	Sidney	41.1137	-102.9247	7
+NE	Ogallala Rest Area Westbound	I-80W	132.55	Ogallala	41.1198	-101.6038	7
+NE	Sutherland Rest Area Eastbound	I-80E	159.6	Sutherland	41.139845	-101.097217	7
+NE	Sutherland Rest Area Westbound	I-80W	159.94	Sutherland	41.1413	-101.0901	7
+NE	Sidney Rest Area Eastbound	I-80E	51	Sidney	41.155247	-103.090467	34
+NE	Melia Hill Rest Area Westbound	I-80W	431.6	Grenta	41.223084	-103.577041	26
+NH	Salem Rest Area	I-93N	1	Salem	42.7552	-71.2206	32
+NH	Seabrook Rest Area	I-95N	0.5	Seabrook	42.884737	-70.880677	70
+NH	Hooksett Welcome Center South	I-93S	31	Hooksett	43.1088	-71.476964	12
+NH	Hooksett Welcome Center North	I-93N	31	Hooksett	43.110439	-71.475698	6
+NH	Sutton Rest Area	I-89S	26	Sutton	43.339671	-71.910059	16
+NH	Canterbury Rest Area	I-93N	51	Canterbury	43.372262	-71.608028	15
+NH	Springfield Rest Area	I-89N	39	Springfield	43.4679	-72.1018	10
+NH	Sanbornton Rest Area	I-93S	61	Sanbornton	43.491553	-71.598801	9
+NH	Lebanon Rest Area	I-89S	57	Lebanon	43.6488	-72.2612	8
+NH	North Conway Rest Area	Rt. 16E	NA	North Conway	44.0785	-71.1395	4
+NH	Littleton Rest Area	I-93	Exit 44	Littleton	44.3268	-71.8725	10
+NH	Colebrook Rest Area	Rt. 3N	NA	Colebrook	44.9246	-71.508	2
+NJ	Ocean View	Garden State Pkwy	18.3	Dennis	39.181283	-74.723221	12
+NJ	Atlantic City Service Area	Garden State Pkwy	40.8	Galloway	39.470862	-74.52897	10
+NJ	Farley Service Plaza	Atlantic City Expwy	21.2	Hamilton	39.55026	-74.735064	14
+NJ	John Fenwick	NJ Turnpike NB "to I-95"	5.4	Oldmans	39.696423	-75.394648	18
+NJ	Clara Barton	NJ Turnpike NB "to I-95"	5.4	Oldmans	39.697859	-75.396667	18
+NJ	Walt Whitman	I-95 SB	30.2	Cherry Hill	39.8859	-74.9977	31
+NJ	James Fenimore Cooper	I-95 NB	39.4	Mt. Laurel	39.9802	-74.8888	47
+NJ	Woodrow Wilson	I-95 NB	58.7	Hamilton	40.1792	-74.6299	42
+NJ	Richard Stockton	I-95 SB	58.7	Hamilton	40.1831	-74.6307	42
+NJ	Molly Pitcher	I-95 SB	71.7	Cranbury	40.32106	-74.488199	80
+NJ	Joyce Kilmer	I-95 NB	78.7	East Brunswick	40.416714	-74.443831	53
+NJ	Grover Cleveland	I-95 NB	92.9	Woodbridge	40.556981	-74.263189	46
+NJ	Thomas Edison	I-95 SB	92.9	Woodbridge	40.560003	-74.264556	40
+NJ	UNKNOWN	I-78 EB	8	Greenwich	40.6588533	-75.0604919	7
+NJ	UNKNOWN	I-78 WB	8	Greenwich	40.659765	-75.059537	7
+NJ	Harding Township (I-287 NB) Rest Area	I-287 NB	33	Harding	40.76126	-74.511959	20
+NJ	Alexander Hamilton	I-95 SB	111.6	Secaucus	40.769953	-74.065152	33
+NJ	Vince Lombardi	I-95 NB/SB	115.9	Ridgefield	40.822703	-74.029722	164
+NJ	UNKNOWN	I-80 WB	32	Roxbury	40.906122	-74.606887	10
+NJ	UNKNOWN	I-80 EB	21.5	Allamuchy	40.924186	-74.789509	9
+NJ	UNKNOWN	I-80 WB	21.5	Allamuchy	40.924186	-74.789509	9
+NJ	UNKNOWN	I-80 EB	7.2	Knowlton	40.926985	-75.039847	23
+NM	NHS Rest Stop 6: Anthony Welcome Center	I-10N	164	Anthony	32.00654	-106.5813	17
+NM	NHS Rest Stop 2: Yucca	I-10E	54	Deming	32.203017	-108.248603	10
+NM	NHS Rest Stop 3: Gage	I-10W	61	Gage	32.224401	-108.122806	13
+NM	NHS Rest Stop 5: Fairacres (scenic view/overlook)	I-10E	135	Las Cruces	32.28144	-106.86675	10
+NM	NHS Rest Stop 1: Road Forks (name from original survey)	I-10E	21	Lordsburg (Welcome Center)	32.352485	-108.742815	10
+NM	NHS Rest Stop 4: Butterfield Trail	US 180S	145	Deming	32.495574	-107.978868	4
+NM	NHS Rest Stop 7: Ft. Selden	I-25N	23	Radium Springs	32.550997	-106.921422	4
+NM	NHS Rest Stop 8: Ft. Selden	I-25S	23	Radium Springs	32.5526	-106.9234	3
+NM	NHS Rest Stop 18: City of Hobbs/K.L. Towle	US 62/180N&S	108	Hobbs	32.72657	-103.089802	9
+NM	NHS Rest Stop 19: Maljamar	US 82S	143	Maljamar	32.85695	-103.793297	2
+NM	NHS Rest Stop 20: Waldrop	US 380E	196	Roswell	33.417965	-103.814675	4
+NM	NHS Rest Stop 9: Ft. Craig	I-25N	114	Magdalena	33.621416	-107.137374	4
+NM	NHS Rest Stop 10: Ft. Craig	I-25S	114	Magdalena	33.622589	-107.138311	11
+NM	NHS Rest Stop 21: Mesa	US 285N	150	Roswell	33.953132	-104.641074	5
+NM	NHS Rest Stop 11: Walking Sands	I-25N	167	La Joya	34.303262	-106.88943	8
+NM	NHS Rest Stop 12: Walking Sands	I-25S	167	La Joya	34.305584	-106.890385	8
+NM	NHS Rest Stop 28: Anton Chico	I-40W	251	Santa Rosa	34.980388	-105.086278	17
+NM	NHS Rest Stop 27: Anton Chico	I-40E	251	Santa Rosa	34.981786	-105.079808	14
+NM	NHS Rest Stop 26: Rattlesnake Draw	I-40W	207	Moriarty	35.004638	-105.851212	12
+NM	NHS Rest Stop 25: Rattlesnake Draw	I-40E	207	Moriarty	35.006114	-105.844302	10
+NM	NHS Rest Stop 30: Pajarito (Newkirk)	I-40W	302	Cuervo	35.06801	-104.238582	16
+NM	NHS Rest Stop 29: Pajarito (Newkirk)	I-40E	302	Cuervo	35.069371	-104.238979	10
+NM	NHS Rest Stop 24: Acomita	I-40E&W	102	Acoma Pueblo	35.072967	-107.555219	8
+NM	NHS Rest Stop 31: Llano Estacado/Glen Rio (Welcome Center)	I-40W	373	San Jon	35.183805	-103.049612	52
+NM	NHS Rest Stop 23: Manuelito Welcome Center	I-40E	3	Mentmore	35.397411	-109.005049	22
+NM	NHS Rest Stop 13: La Bajada (Welcome Center)	I-25N	269	Santa Fe	35.527687	-106.156532	14
+NM	NHS Rest Stop 14: Ft. Union	I-25N	376	Watrous	35.865887	-104.879753	8
+NM	NHS Rest Stop 15: Ft. Union	I-25S	376	Watrous	35.877729	-104.858481	7
+NM	NHS Rest Stop 16: Thaxton	I-25N	435	Maxwell	36.645727	-104.499532	3
+NM	NHS Rest Stop 17: Thaxton	I-25S	435	Maxwell	36.649888	-104.500612	3
+NM	NHS Rest Stop 33: Sierra Grande	US-64N	392	Des Moines	36.683728	-103.786735	26
+NV	Southern Nv Rest Stop	US95	3	Cal Nev Ari	35.222603	-114.8596	30
+NV	NB Mile Post-88 Truck Turnout	I-15N	MP 88	Moapa	36.627297	-114.609413	8
+NV	SB Mile Post-88 Truck Turnout	I-15S	MP 88	Moapa	36.628331	-114.610174	8
+NV	Amargosa Valley Rest Area	US95	MP 30	Amaragosa Valley	36.6431	-116.399777	15
+NV	SB MP 96 Truck Parking	I-15S	MP 96	Logandale	36.693454	-114.502026	10
+NV	NB MP 96 Truck Parking	I-15N	MP 96	Logandale	36.697489	-114.495532	10
+NV	NB Exit 110 Truck Parking - Mormon Mesa	I-15N	MP 110	Bunkerville	36.777572	-114.266617	10
+NV	SB Exit 110 Truck Parking - Mormon Mesa	I-15S	MP 110	Bunkerville	36.779172	-114.267053	10
+NV	Pahranagat Lake Rest Area	US93	MP 28-29	Lincoln	37.232664	-115.090246	3
+NV	Crystal Springs Rest Ares	US93	MP 51	Lincoln	37.532299	-115.231126	5
+NV	Millers Rest Stop	US95/US6	46	Tonopah	38.140817	-117.453932	5
+NV	Pony Springs Rest Area	US93	MP 148	Lincoln	38.319495	-114.607689	4
+NV	Sunny Side Rest Area	SR318	MP21	NA	38.451209	-115.011872	13
+NV	Luning Rest Stop	US95	25	Hawthorne	38.5059	-118.1786	6
+NV	Bean Flat Rest Area	US50	MP 51	Eureka	39.497871	-116.506335	15
+NV	Eureka Rest Area	US 50	MP 38	Eureka	39.499928	-115.958429	4
+NV	Verdi Truck Parking Turn Out EB	I80E	5	Verdi	39.5094	-119.937	6
+NV	Verdi Truck Parking Turn Out WB	I80W	5	Verdi	39.5103	-119.937	8
+NV	WadsWorth Rest Stop or Truck Facility 8	I-80W	42	Olinghouse	39.603249	-119.336746	8
+NV	Schellbourne Public Rest Stop	US93	93	White Pine	39.7979	-114.7414	10
+NV	Trinity Rest Stop	I-80	83	Toy	39.939574	-118.748948	13
+NV	Valley of the Moon	SR305	MP 39	Battle Mountain	40.129562	-117.126426	10
+NV	Emigrant Pass EB Parking	I-80E	271	Carlin	40.655509	-116.273215	10
+NV	Emigrant Pass WB Parking	I-80W	271	Carlin	40.656749	-116.271988	10
+NV	Beowawe West Rest Stop	I-80W	258	Shoshone	40.67997	-116.473134	10
+NV	Beowawe East Rest Stop	I-80E	258	Shoshone	40.682082	-116.479126	10
+NV	Valmy Rest Stop	I-80	216	Valmy	40.788823	-117.12949	23
+NV	Cosgrave Rest Stop	I-80	158	Mill City	40.789379	-117.995696	20
+NV	Golconda Truck Turnout EB	I-80E	MP 200	Golconda	40.920747	-117.391704	5
+NV	Golconda Truck Turnout WB	I-80W	MP 200	Golconda	40.921269	-117.3927	5
+NV	Pequop Rest Stop	I-80	373	Oasis	41.0785	-114.5693	24
+NV	Orovada Rest Stop	US95N	41	Rebel Creek	41.542525	-117.787147	12
+NV	Leonard Creek Rest Area	SR140	MP 35	Winnemucca	41.561964	-118.397185	8
+NV	Thousand Springs Rest Area	SR 140	NA	Winnemucca	41.87707	-119.042356	2
+NY	Truck Rest Area on Long Island	I-495W	By Exit 56	Islip	40.809049	-73.223622	22
+NY	Truck Rest Area on Long Island	I-495E	By Exit 66	Brookhaven	40.826282	-72.9507776	16
+NY	Bedford	I-684S	16	Lake Katonah	41.231145	-73.681837	15
+NY	Brewster	I-684N	25	Purdys	41.361695	-73.630961	18
+NY	Middletown	I-84E	3	New Hampton	41.425143	-74.395618	15
+NY	Wallkill	I-84W	5	Montgomery	41.478919	-74.296209	15
+NY	East Fishkill	I-84E	17	East Fishkill	41.546938	-73.722165	42
+NY	Stormville	I-84W	17	East Fishkill	41.547612	-73.723281	48
+NY	Roscoe	I-86E	313	Hazel	41.92618	-74.864423	7
+NY	East Branch	I-86W	295	Town of Hancock	41.993419	-75.160605	7
+NY	Southern Tier Welcome Center	1-81N	NA	Kirkwood	42.020349	-75.78052	16
+NY	Nichols	I-86E	212	Nichols	42.023106	-76.419496	14
+NY	Owego	I-86W	199	Nichols	42.086537	-76.279781	13
+NY	Allegany River	I-86W	72	Saint Bonaventure	42.096383	-78.535788	26
+NY	Chautauqua lake	1-86E	NA	NA	42.141374	-79.352365	28
+NY	Friendship	I-86E	101	Higgins	42.224195	-78.101119	12
+NY	Campbell	I-86E	160	Savona	42.243761	-77.198347	12
+NY	Unadilla	I-88E	39	Sidney	42.326348	-75.290697	20
+NY	Wells Bridge	I-88W	40	Sidney	42.358583	-75.257452	15
+NY	Kanona	I-86W	147	Haverling Heights	42.371884	-77.354012	10
+NY	Whitney Point	I-81S	9	Lisle	42.375074	-75.994444	29
+NY	Worcester (Eastbound)	I-88E	74	Worcester	42.571253	-74.768247	15
+NY	East Worcester (Westbound)	I-88W	79	Worcester	42.608774	-74.685145	9
+NY	Preble	I-81N	14	Preble	42.715402	-76.145746	59
+NY	Mount Morris	I-390E	38	Mount Morris	42.727847	-77.829272	20
+NY	Geneseo	I-390W	38	Mount Morris	42.727887	-77.829229	20
+NY	Clifton Park	I-87N	14	Clifton Park	42.877269	-73.776755	28
+NY	Adirondacks Welcome Center	I-87N	43	Queensbury	43.272607	-73.674793	15
+NY	Glens Falls (South)	I-87S	43	Queensbury	43.2744	-73.67656	16
+NY	Watertown	I-81S	43	Honeyville	43.90209	-75.984621	8
+NY	High Peaks (North)	I-87N	99	North Hudson	44.013789	-73.705183	20
+NY	High Peaks (South)	I-87S	99	North Hudson	44.016874	-73.704474	25
+NY	Orleans	I-81N	49	Calcium	44.082065	-75.915284	11
+NY	Valcour	I-87N	NA	Harkness	44.604446	-73.491827	27
+NY	Point Au Roche	I-87N	162	West Chazy	44.805371	-73.44402	14
+NY	Beekmantown	I-87S	40	Beekmantown	44.807039	-73.446228	14
+OH	Gallia SR7 SB	Hwy7S	NA	Gallipolis	38.864463	-82.142445	10
+OH	Gallia US35EB	US35EB	NA	Rio Grande	38.881606	-82.33327	14
+OH	Gallia US35WB	US35WB	NA	Rio Grande	38.883924	-82.333558	14
+OH	Scioto US23 SB	US23S	NA	Lucasville	38.950052	-83.024945	14
+OH	Brown SR32 EB	Hwy32E	NA	Sardinia	39.018286	-83.824861	13
+OH	Pike SR32 EB	Hwy32E	NA	Latham	39.041539	-83.228096	11
+OH	Meigs US33 WB	US33W	NA	Darwin	39.118539	-82.015815	12
+OH	Meigs US33 EB	US33E	NA	Darwin	39.125732	-82.019566	12
+OH	Jackson US35 WB	US35W	NA	Jackson	39.166029	-82.737182	22
+OH	Athens US50EB	US50E	NA	Torch	39.235669	-81.763054	14
+OH	Athens US50 WB	US50W	NA	Albany	39.247336	-82.183753	11
+OH	Warren I71 NB	I-71N	NA	Lebanon	39.414172	-84.124258	20
+OH	Warren I71 SB	I-71S	NA	alebanon	39.415856	-84.122651	20
+OH	Butler I75 NB	I-75N	NA	Monroe	39.417008	-84.348567	20
+OH	Butler I75 SB	I-75S	NA	Monroe	39.420112	-84.349124	20
+OH	Washington I77 NB	I-77N	3	Harmar	39.451882	-81.438117	20
+OH	Monroe SR7 NB	Hwy7N	NA	Matamoras	39.560833	-81.012212	10
+OH	Hocking US33 EB	US33E	NA	Enterprise	39.56374	-82.509602	10
+OH	Hocking US33 WB	US33W	NA	Enterprise	39.564416	-82.50794	10
+OH	Fayette I71 SB	I-71S	68	Jeffersonville	39.636973	-83.574005	13
+OH	Fayette I71 NB	I-71N	68	Jeffersonville	39.637531	-83.566742	12
+OH	Pickaway US23 SB	US23S	NA	South Bloomfield	39.737253	-82.987597	10
+OH	Preble I70 EB	I-70E	NA	New Oaris	39.827875	-84.760903	59
+OH	Guernsey I77 SB	I-77S	36	Pleasant City	39.905709	-81.52888	10
+OH	Madison I70 EB	I-70E	71	Brighton	39.939757	-83.531773	19
+OH	Guernsey I77 NB	I-77N	39	Pleasant City	39.940845	-81.53226	10
+OH	Madison I70 WB	I-70W	71	Brighton	39.941781	-83.532783	19
+OH	Licking I70 EB	I-70E	131	Firemans Park	39.945233	-82.452421	60
+OH	Licking I70 WB	I-70W	131	Firemans Park	39.948151	-82.452785	60
+OH	Muskingum I70 WB	I-70W	163	Bridgeville	39.973844	-81.859442	10
+OH	Guernsey I70 EB	I-70E	189	NA	40.038937	-81.393383	19
+OH	Belmont I70 EB	I-70E	211	Morristown	40.063236	-81.014003	19
+OH	Belmont I-70W	I-70W	211	Morristown	40.064786	-81.01139	24
+OH	Miami I75NB	I-75N	81	Piqua	40.128056	-84.214775	29
+OH	Miami I75 SB	I-75S	81	Piqua	40.132872	-84.216609	29
+OH	Harrison US22 SB	US22S	85	Piedmont	40.192112	-81.219863	1
+OH	Union US33 NB	US33N	NA	Dipple	40.200973	-83.285558	10
+OH	Union US33 SB	US33S	NA	Dipple	40.202707	-83.28518	10
+OH	Delaware I71 NB	I-71N	128	Berkshire	40.221762	-82.928579	13
+OH	Delaware I71 SB	I-71S	128	Berkshire	40.226648	-82.929836	12
+OH	Harrison US250 WB	US250W	85	Uhrichsville	40.358814	-81.216983	1
+OH	Logan US33 WB	US33W	NA	Bellefontaine	40.405237	-83.788673	10
+OH	Logan US33 EB	US33E	NA	Bellefontaine	40.405752	-83.786891	10
+OH	Morrow I71 NB	I-71N	NA	Marengo	40.481033	-82.739864	18
+OH	Morrow I71 SB	I-71S	NA	Marengo	40.48125	-82.742719	18
+OH	Marion US23 SB	US23S	NA	Waldo	40.526964	-83.075739	10
+OH	Marion US23 NB	US23N	NA	Waldo	40.528272	-83.073683	10
+OH	Auglaize US33 EB	US33E	NA	Moulton	40.557033	-84.32968	20
+OH	Auglaize US33 WB	US33W	NA	Moulton	40.558465	-84.327816	20
+OH	Jefferson SR213 EB	Hwy213E	NA	Hammondsville	40.569251	-80.666048	10
+OH	Auglaize I75 NB	I-75N	NA	Wapakoneta	40.598556	-84.157544	20
+OH	Auglaize I75 SB	I-75S	NA	Wapakoneta	40.600055	-84.158558	20
+OH	Richland US30 EB	US30E	NA	Mansfield	40.779308	-82.419758	10
+OH	Richland US30 WB	US30W	NA	Mansfield	40.780636	-82.420883	10
+OH	Wyandot US30 EB	US30E	NA	Edenville	40.806561	-83.171361	42
+OH	Wyandot US30 WB	US30W	NA	Edenville	40.809089	-83.176308	40
+OH	Allen US30 EB	US30E	NA	Cairo	40.823518	-84.062151	10
+OH	Allen US30 WB	US30W	NA	Cairo	40.825325	-84.062001	10
+OH	Wyandot US23 SB	US23S	NA	Carey	40.880728	-83.334669	10
+OH	Van Wert US30 EB	US30E	8	Convoy	40.908915	-84.661801	10
+OH	Van Wert US30 WB	US30W	8	Convoy	40.910604	-84.661049	10
+OH	Wyandot US23 NB	US23N	NA	Carey	40.921947	-83.356722	10
+OH	Wayne I71 NB	I-71N	196	Pleasant Home	40.937044	-82.103178	28
+OH	Wayne I71 SB	I-71S	196	Pleasant Home	40.940161	-82.100589	26
+OH	Hancock I75 NB	I-75N	153	Findlay	40.984821	-83.711979	20
+OH	Hancock I75 SB	I-75S	153	Findlay	40.986557	-83.713673	20
+OH	Portage I76 EB	I-76E	NA	Diamond	41.104583	-81.113089	10
+OH	Portage I76 WB	I-76W	NA	Diamond	41.105775	-81.113317	10
+OH	Summit I77 NB	I-77N	141	Bath	41.194675	-81.624425	10
+OH	Summit I77 SB	I-77S	141	Bath	41.195564	-81.626958	10
+OH	Summit 271 NB	I-271N	8	Richfield Heights	41.207969	-81.668214	10
+OH	Medina I71 SB	I-71S	224	Weymouth	41.210144	-81.794739	20
+OH	Summit 271 SB	I-271S	8	Richfield Heights	41.210444	-81.667694	10
+OH	Medina I71 NB	I-71N	225	Weymouth	41.222664	-81.792514	10
+OH	Ohio Turnpike Plaza	I-80E/I-90E	NA	Freedom	41.24257	-81.177239	95
+OH	Ohio Turnpike Plaza	I-80W/I-90W	NA	Freedom	41.244619	-81.176198	78
+OH	Ohio Turnpike Plaza	I-80E/I-90E	NA	Broadway Heights	41.291631	-81.675675	78
+OH	Ohio Turnpike Plaza	I-80W-90W	NA	Broadway Heights	41.292558	-81.67177	78
+OH	Wood I75 SB	I-75S	179	Portage	41.335656	-83.627217	30
+OH	Wood I75 NB	I-75N	179	Portage	41.340547	-83.623831	29
+OH	Ohio Turnpike Plaza	I-80W-90W	NA	Amherst	41.379715	-82.223263	150
+OH	Ohio Turnpike Plaza	I-80E/I-90E	NA	Amherst	41.37972	-82.223037	115
+OH	Lorain 2 EB	Hwy2E	NA	Vermilion	41.402006	-82.336378	26
+OH	Lorain 2 WB	Hwy2	NA	Vermilion	41.403958	-82.336044	26
+OH	Ottawa SR2 WB	Hwy2W	NA	Lacarne	41.5295	-83.01605	13
+OH	Ashtabula 11 SB	Hwy11	NA	Colebrook	41.563656	-80.714169	10
+OH	Ohio Turnpike Plaza	I-80W-90W	NA	Swanton	41.59931	-83.870908	50
+OH	Ohio Turnpike Plaza	I-80E/I-90E	NA	Swanton	41.600833	-83.871667	50
+OH	Ohio Turnpike Plaza	I-80E/I-90E	21	West Unity	41.604375	-84.407984	140
+OH	Ohio Turnpike Plaza	I-80W-90W	21	West Unity	41.605784	-84.407787	115
+OH	Lake I90EB	I-90E	198	Mentor	41.649992	-81.289944	10
+OH	Lake I90WB	I-90W	198	Mentor	41.655164	-81.283425	10
+OH	Ashtabula I90WB	I-90W	NA	Conneaut	41.924531	-80.549203	38
+OK	Love Visitor Center NB	I-35N	4	Thackerville	33.773277	-97.134825	18
+OK	Love Rest Area SB	I-35S	4	Thackerville	33.773277	-97.134825	15
+OK	Murray Scenic Turnout NB	I-35N	48	Davis	34.399342	-97.141454	4
+OK	Garvin Rest Area SB	I-35S	59	Joy	34.548923	-97.191937	18
+OK	Garvin Rest Area NB	I-35N	59	Joy	34.551594	-97.189467	18
+OK	Beckham Visitor Center EB	I-40E	10	Erick	35.2276	-99.8286	24
+OK	Beckham Rest Area WB	I-40W	10	Erick	35.229633	-99.828172	27
+OK	Seminole Rest Area EB	I-40E	197	Centerview	35.382759	-96.726588	20
+OK	Seminole Rest Area WB	I-40W	197	Centerview	35.385809	-96.729031	20
+OK	Sequoyah Rest Area WB	I-40W	316	Gans	35.407225	-94.680042	20
+OK	McIntosh Rest Area EB	I-40E	251	Henryetta	35.436903	-95.790204	10
+OK	McIntosh Rest Area WB	I-40W	251	Henryetta	35.436903	-95.790204	10
+OK	Muskogee Rest Area EB	I-40E	283	Muskogee	35.482075	-95.225733	3
+OK	Muskogee Rest Area WB	I-40W	283	Muskogee	35.482075	-95.225733	3
+OK	Canadian Rest Area EB	I-40W	111	Calumet	35.528825	-98.188951	4
+OK	Logan Turnout NB	I-35N	149	Edmond	35.760126	-97.416328	17
+OK	Logan Turnout SB	I-35S	149	Edmond	35.760126	-97.416328	17
+OK	Wagoner Rest Area SB	US-69SB	NA	Porter	35.871935	-95.403552	6
+OK	Payne Turnout NB	I-35N	171	Mulhall	36.06697	-97.344813	6
+OK	Payne Turnout SB	I-35S	173	Orlando	36.095773	-97.34533	5
+OK	Noble Turnout NB	I-35S	195	Perry	36.412881	-97.327058	4
+OK	Noble Turnout SB	I-35N	196	Perry	36.427548	-97.327217	6
+OK	Kay Turnout NB	I-35N	209	Tonkawa	36.615758	-97.345596	12
+OK	Kay Turnout SB	I-35S	209	Tonkawa	36.615758	-97.345596	10
+OK	Kay Rest Area NB	I-35N	225	Braman	36.849869	-97.343351	10
+OK	Kay Rest Area SB	I-35S	225	Braman	36.85	-97.3458	24
+OR	Midland	US 097	282.26	NA	42.125898	-121.824801	23
+OR	Suncrest	I-5	22.22	NA	42.256268	-122.786989	10
+OR	Manzanita	NA	NA	NA	42.51737	-123.365972	15
+OR	Manzanita	I-5	62.78	NA	42.517689	-123.364409	15
+OR	Beaver Marsh	US 097	206.5	NA	43.172368	-121.786268	6
+OR	Beaver Marsh	NA	NA	NA	43.177495	-121.785984	6
+OR	Cabin Creek	I-5	142.83	NA	43.469647	-123.315585	9
+OR	Cabin Creek	NA	NA	NA	43.476513	-123.320846	9
+OR	Sage Hen	US 020	114.11	NA	43.532691	-119.320481	8
+OR	Buchanan Springs	US 020	155.89	NA	43.648252	-118.612348	2
+OR	Brothers Oasis	US 020	42.82	NA	43.813439	-120.599073	7
+OR	Gettings Creek	I-5	178.07	NA	43.850056	-123.020601	13
+OR	Gettings Creek	NA	NA	NA	43.852205	-123.021131	13
+OR	Ontario	I-84	377.36	NA	44.047166	-116.974246	24
+OR	Oak Grove	I-5	206.06	NA	44.235759	-123.060537	23
+OR	Oak Grove	NA	NA	NA	44.237739	-123.061006	23
+OR	Weatherby	I-84	335.97	NA	44.495593	-117.365825	31
+OR	Santiam River	I-5	240.95	NA	44.739513	-123.051095	11
+OR	Santiam River	NA	NA	NA	44.740645	-123.053267	11
+OR	The Maples	OR 022	34.64	NA	44.75529	-122.38733	12
+OR	Cow Canyon	US 097	68.69	NA	44.894402	-120.935925	16
+OR	Baker Valley	NA	NA	NA	44.914158	-117.81912	12
+OR	Baker Valley	I-84	295.06	NA	44.914766	-117.821545	12
+OR	Charles Reynolds	I-84	269.22	NA	45.235116	-118.014243	12
+OR	Charles Reynolds	NA	NA	NA	45.235666	-118.012304	12
+OR	French Prairie (Baldock)	NA	NA	NA	45.270974	-122.775635	56
+OR	French Prairie (Baldock)	I-5	281.63	NA	45.273677	-122.775045	57
+OR	Deadman Pass	NA	NA	NA	45.598538	-118.504543	11
+OR	Deadman Pass	I-84	228.94	NA	45.601931	-118.508266	11
+OR	Memaloose	I-84	72.92	NA	45.695341	-121.338382	12
+OR	Memaloose	NA	NA	NA	45.695341	-121.338382	12
+OR	Stanfield	I-84	186.49	NA	45.77123	-119.251273	22
+OR	Stanfield	NA	NA	NA	45.77123	-119.251273	22
+OR	Sunset	US 026	28.65	NA	45.795889	-123.459246	18
+OR	Boardman	I-84	160.9	NA	45.83138	-119.768843	10
+OR	Boardman	NA	NA	NA	45.833032	-119.768471	10
+PA	NHS Rest Stop or Truck Facility 47	I-81N	1	Antrim	39.736298	-77.725845	14
+PA	NHS Rest Stop or Truck Facility 45	I-70W	156	Bethel	39.737175	-78.180555	22
+PA	NHS Rest Stop or Truck Facility 41	I-83N	2	Shrewsbury	39.752773	-76.661561	12
+PA	NHS Rest Stop or Truck Facility 2	I-79N	6	Whiteley	39.796625	-80.075976	16
+PA	NHS Rest Stop or Truck Facility 34	I-95N	1	Lower Chichester	39.823894	-75.437405	11
+PA	NHS PSP Weight Enforcement Station S26	I-81 S	NA	Guilford Twp	39.8681	-77.68254	6
+PA	NHS Rest Stop or Truck Facility 1	I-70E	172	Brush Creek	39.921075	-78.235011	9
+PA	NHS Rest Stop or Truck Facility 64	I-76 E - PTC Mainline	MP 112.3	Somerset Twp	39.999125	-79.046518	75
+PA	NHS Rest Stop or Truck Facility 58	I-70 & I-76 W - PTC Mainline	MP 112.3	Somerset Twp	40.000185	-79.044714	89
+PA	NHS Rest Stop or Truck Facility 63	I-76 E - PTC Mainline	MP 147.3	Bedford Twp	40.03007	-78.493016	36
+PA	NHS Rest Stop or Truck Facility 57	I-70 & I-76 W - PTC Mainline	MP 147.3	Bedford Twp	40.030773	-78.492329	20
+PA	NHS Rest Stop or Truck Facility 62	I-76 E & W - PTC Mainline	MP 172.3	Taylor Twp	40.058639	-78.081776	66
+PA	NHS Rest Stop or Truck Facility 65	I-76 E - PTC Mainline	MP 324.6	Tredyffrin Twp	40.083108	-75.440092	9
+PA	NHS Rest Stop or Truck Facility 54	I-276 W - PTC Mainline	MP 328.4	Upper Merion Twp	40.090061	-75.370596	26
+PA	NHS Rest Stop or Truck Facility 35	I-70E	5	Donegal	40.115862	-80.441085	16
+PA	NHS Rest Stop or Truck Facility 60	I-76 W - PTC Mainline	MP 304.8	Wallace Twp	40.121916	-75.77636	25
+PA	NHS Rest Stop or Truck Facility 23	I-81N	38	Penn	40.132711	-77.342433	23
+PA	NHS PSP Weight Enforcement Station S5	I-83 N	NA	Newberry Twp	40.13883	-76.80547	12
+PA	NHS Rest Stop or Truck Facility 27	I-81S	38	Penn	40.147776	-77.316315	23
+PA	NHS PSP Weight Enforcement Station S4	I-83 S	NA	Newberry Twp	40.155983	-76.822881	14
+PA	NHS Rest Stop or Truck Facility 50	I-76 W - PTC Mainline	MP 202.5	Hopewell Twp	40.165888	-77.597128	40
+PA	NHS Rest Stop or Truck Facility 51	I-76 E - PTC Mainline	MP 289.9	Brecknock Twp	40.202281	-76.015685	13
+PA	NHS Rest Stop or Truck Facility 61	I-76 E - PTC Mainline	MP 219.1	West Pennsboro Twp	40.205216	-77.2877	38
+PA	NHS Rest Stop or Truck Facility 56	I-70 & I-76 W - PTC Mainline	MP 77.6	Hempfield Twp	40.20627	-79.566159	82
+PA	NHS Rest Stop or Truck Facility 55	I-76 W - PTC Mainline	MP 258.8	Conewago & South Londonderry Twps	40.208311	-76.57426	15
+PA	NHS Rest Stop or Truck Facility 53	I-76 E - PTC Mainline	MP 249.7	Lower Swatara Twp	40.209808	-76.743221	10
+PA	NHS Rest Stop or Truck Facility 31	I-95S	50	Lower Makefield	40.252607	-74.867212	8
+PA	NHS Rest Stop or Truck Facility 7	I-79S	50	South Fayette	40.329324	-80.140886	17
+PA	NHS Rest Stop or Truck Facility 3	I-79N	50	South Fayette	40.331575	-80.137243	17
+PA	NHS Rest Stop or Truck Facility 24	I-81N	79	East Hanover	40.373285	-76.67647	15
+PA	NHS Rest Stop or Truck Facility 28	I-81S	79	East Hanover	40.375259	-76.677129	20
+PA	NHS Rest Stop or Truck Facility 59	I-76 E - PTC Mainline	MP 49.3	Plum Borough	40.521021	-79.814026	12
+PA	NHS Rest Stop or Truck Facility 49	I-476 N & S - PTC NE Ext.	MP 55.9	Upper & Lower Macungie Twp	40.57438	-75.557858	114
+PA	NHS Rest Stop or Truck Facility 48	I-78W	75	Williams	40.675336	-75.200739	15
+PA	NHS PSP Weight Enforcement Station S9	I-79 N	NA	Cranberry Twp	40.709414	-80.101218	13
+PA	NHS PSP Weight Enforcement Station S10	I-79 S	NA	Cranberry Twp	40.71976	-80.102389	14
+PA	NHS Rest Stop or Truck Facility 52	I-476 N & S - PTC NE Ext.	MP 86.1	Penn Forest Twp	40.970347	-75.631341	109
+PA	NHS Rest Stop or Truck Facility 42	I-80W	310	Smithfield	40.990453	-75.141668	9
+PA	NHS Rest Stop or Truck Facility 21	I-80W	220	Liberty	40.990637	-76.726123	27
+PA	NHS Rest Stop or Truck Facility 14	I-80E	219	Liberty	40.99148	-76.739166	28
+PA	NHS Rest Stop or Truck Facility 15	I-80E	246	Mifflin	41.008396	-76.252001	28
+PA	NHS Rest Stop or Truck Facility 22	I-80W	246	Mifflin	41.010038	-76.248583	44
+PA	NHS Rest Stop or Truck Facility 12	I-80E	146	Snow Shoe	41.014873	-77.956197	20
+PA	NHS Rest Stop or Truck Facility 19	I-80W	146	Snow Shoe	41.019784	-77.953448	19
+PA	NHS Rest Stop or Truck Facility 13	I-80E	194	Greene	41.049657	-77.152447	10
+PA	NHS Rest Stop or Truck Facility 20	I-80W	194	Greene	41.052689	-77.158763	20
+PA	NHS Rest Stop or Truck Facility 16	I-80E	270	Foster	41.056038	-75.822488	6
+PA	NHS Rest Stop or Truck Facility 17	I-80E	295	Pocono	41.064669	-75.360429	18
+PA	NHS Rest Stop or Truck Facility 4	I-79N	107	Plain Grove	41.070488	-80.124305	18
+PA	NHS Rest Stop or Truck Facility 8	I-79S	110	Plain Grove	41.101688	-80.143861	19
+PA	NHS Rest Stop or Truck Facility 25	I-81N	156	Dorrance	41.10217	-75.960891	15
+PA	NHS Rest Stop or Truck Facility 29	I-81S	157	Rice	41.130807	-75.963774	15
+PA	NHS Rest Stop or Truck Facility 11	I-80E	87	Pine Creek	41.140495	-78.955317	20
+PA	NHS Rest Stop or Truck Facility 18	I-80W	88	Washington	41.149358	-78.941745	19
+PA	NHS Rest Stop or Truck Facility 10	I-80E	1	Shenango	41.181181	-80.502104	10
+PA	NHS PSP Weight Enforcement Station S6	I-80 W	NA	Beaver Twp	41.19757	-79.50007	8
+PA	NHS Rest Stop or Truck Facility 37	I-80W	30	Irwin	41.20195	-79.9563	19
+PA	NHS Rest Stop or Truck Facility 38	I-80E	30	Irwin	41.202617	-79.945617	19
+PA	NHS Rest Stop or Truck Facility 36	I-84E	26	Palmyra	41.356297	-75.221363	12
+PA	NHS Rest Stop or Truck Facility 32	US 6/209E&W	1	Westfall Townsinhp	41.35878	-74.71042	12
+PA	NHS Rest Stop or Truck Facility 30	I-84W	26	Palmyra	41.359247	-75.220395	12
+PA	NHS Rest Stop or Truck Facility 5	I-79N	135	Deer Creek	41.455373	-80.16271	20
+PA	NHS Rest Stop or Truck Facility 9	I-79S	135	Deer Creek	41.467895	-80.168092	20
+PA	NHS Rest Stop or Truck Facility 26	I-81N	203	Greenfield	41.603743	-75.647213	6
+PA	NHS Rest Stop or Truck Facility 43	I-81S	208	Lenox	41.673992	-75.682218	6
+PA	NHS Rest Stop or Truck Facility 6	I-79N	163	Cussewago	41.842349	-80.174823	22
+PA	NHS Rest Stop or Truck Facility 33	I-79S	163	Cussewago	41.846633	-80.1772	24
+PA	NHS Rest Stop or Truck Facility 46	US 15S	7	Tioga	41.9005	-77.1256	21
+PA	NHS Rest Stop or Truck Facility 40	I-90E	1	Springfield	41.941833	-80.472976	18
+PA	NHS Rest Stop or Truck Facility 44	I-81S	232	Great Bend	41.983735	-75.748497	16
+PA	NHS Rest Stop or Truck Facility 39	I-90W	46	North East	42.248524	-79.767919	14
+RI	Rhode Island Visitor Center	I-95 N	MP 6.3	Richmond	41.5024	-71.7027	16
+RI	Weigh Station Not In Operation Parking Avalible	I-95 N	MP 10.7	Richmond	41.5585	-71.6671	8
+RI	Route 24 Truck Pull-Off	RI-24 S	MP 2.8	Portsmouth	41.634	-71.2374	12
+RI	Route 24 Truck Pull-Off	RI-24 N	MP 5.0	Tiverton	41.6421	-71.1931	24
+RI	BlackStone River Visitors Center	I-295 N	MP 19.7	Lincoln	41.9401	-71.4459	13
+RI	Route 146 Truck Pull-Off	RI-146 S	MP 11.4	North Smithfield	41.9719	-71.5166	12
+RI	Route 146 Truck Pull-Off	RI-146 N	MP 14.8	North Smithfield	42.0065	-71.5668	12
+SC	Hardeeville Welcome Center	I-95N	4.3	Hardeeville	32.2665248	-81.0868268	36
+SC	JASPER TRUCK PARKING AREA	I-95N	18	RIDGEVILLE	32.4298929	-81.002576	28
+SC	JASPER TRUCK PARKING AREA	I-95S	18	RIDGEVILLE	32.4307238	-81.0023726	28
+SC	COLLETON REST AREA	I-95S	47	Hendersonville	32.7997398	-80.7738253	57
+SC	COLLETON REST AREA	I-95N	47	Hendersonville	32.8011676	-80.7708769	57
+SC	CHARLESTON REST AREA	I-26E	204	Ladson	32.9894306	-80.0857727	17
+SC	DORCHESTER TRUCK PARKING AREA	I-95S	73	ST GEORGE	33.1600569	-80.6222762	25
+SC	ORANGEBURG REST AREA	I-26W	152	Fersners	33.480817	-80.756254	46
+SC	ORANGEBURG REST AREA	I-95N	99	Santee	33.4961814	-80.4636529	18
+SC	SANTEE WELCOME CENTER	I-95S	99	Santee	33.496243	-80.46406	18
+SC	ORANGEBURG REST AREA	I-26E	150	Orangeburg	33.501354	-80.770936	20
+SC	North Augusta Welcome Center	I-20E	0.05	North Augusta	33.5354996	-82.0039008	22
+SC	AIKEN TRUCK PARKING AREA	I-20W	21	AIKEN	33.651729	-81.7120662	7
+SC	AIKEN TRUCK PARKING AREA	I-20E	21	AIKEN	33.6519551	-81.7095051	7
+SC	CALHOUN REST AREA	I-26W	123	Sandy Run	33.839155	-81.022944	5
+SC	CALHOUN REST AREA	I-26E	123	Gaston	33.839243	-81.0241869	5
+SC	Little River Welcome Center	US-17S	35	Little River	33.8846896	-78.5996869	7
+SC	SUMTER REST AREA	I-95N	139	South Lynchburg	33.9474786	-80.0566953	13
+SC	SUMTER REST AREA	I-95S	139	Lynchburg	33.9485679	-80.0582777	13
+SC	KERSHAW REST AREA	I-20E	93	Lugoff	34.1993113	-80.6665167	42
+SC	KERSHAW REST AREA	I-20W	93	Lugoff	34.1993113	-80.6665167	25
+SC	DARLINGTON TRUCK PARKING AREA	I-20E	129	Lamar	34.2030745	-80.0558514	11
+SC	DARLINGTON TRUCK PARKING AREA	I-20W	129	Lamar	34.2042	-80.0557275	11
+SC	NEWBERRY REST AREA	I-26E	63	Kinards	34.41325	-81.706755	45
+SC	NEWBERRY REST AREA	I-26W	63	Kinards	34.413636	-81.705633	47
+SC	DILLON WELCOME CENTER	I-95S	195	Hamner	34.4661379	-79.3504827	33
+SC	OCONEE WELCOME CENTER	I-85N	0	FAIR PLAY	34.4874949	-83.0239069	38
+SC	LAURENS REST AREA	I-385N&S	6	Laurens	34.542984	-81.968694	20
+SC	ANDERSON REST AREA	I-85N	18	Anderson	34.566246	-82.741077	23
+SC	ANDERSON REST AREA	I-85S	22	Anderson	34.6003945	-82.6554286	28
+SC	CHESTER REST AREA	I-77N	66	Richburg	34.763498	-81.035269	14
+SC	CHESTER REST AREA	I-77S	66	Richburg	34.763498	-81.035269	14
+SC	Fort Mill Welcome Center	I-77S	89	Fort Mill	35.080559	-80.9434478	16
+SC	BLACKSBURG WELCOME CENTER	I-85S	103.3	Blacksburg	35.1490079	-81.4963525	24
+SC	Landrum Welcome Center	I-26E	3	LANDRUM	35.1656286	-82.1328169	22
+SD	NHS Rest Stop or Truck Facility 15	I-90E	412	Valley Springs	43.607376	-96.462518	21
+MN	Beavercreek Travel Information Center	I-90E	412	Valley Springs, SD	43.607464	-96.462086	22
+SD	NHS Rest Stop or Truck Facility 14	I-90E	362	Salem	43.665869	-97.422004	16
+SD	NHS Rest Stop or Truck Facility 22	I-90W	362	Salem	43.66711	-97.415241	16
+SD	NHS Rest Stop or Truck Facility 13	I-90E	300	White Lake	43.708135	-98.626344	9
+SD	NHS Rest Stop or Truck Facility 21	I-90W	301	White Lake	43.708795	-98.616303	9
+SD	NHS Rest Stop or Truck Facility 12	I-90E	264	Chamberlain	43.786067	-99.339279	16
+SD	NHS Rest Stop or Truck Facility 10	I-90E	165	Belvidere	43.842553	-101.231946	12
+SD	NHS Rest Stop or Truck Facility 19	I-90W	166	Belvidere	43.853763	-101.204327	12
+SD	NHS Rest Stop or Truck Facility 20	I-90W	221	Presho	43.899152	-100.147708	13
+SD	NHS Rest Stop or Truck Facility 11	I-90E	218	Presho	43.911605	-100.200215	16
+SD	NHS Rest Stop or Truck Facility 9	I-90E	98	Wasta	44.062716	-102.440247	7
+SD	NHS Rest Stop or Truck Facility 17	I-90W	99	Wasta	44.064453	-102.434843	7
+SD	NHS Rest Stop or Truck Facility 4	I-29N	121	Ward	44.155015	-96.756302	16
+SD	NHS Rest Stop or Truck Facility 16	I-90W	41	Tilford	44.282432	-103.423171	9
+SD	NHS Rest Stop or Truck Facility 8	I-90E	41	Tilford	44.283766	-103.426001	9
+SD	NHS Rest Stop or Truck Facility 7	I-90E	1	Spearfish	44.545494	-104.034212	25
+SD	NHS Rest Stop or Truck Facility 6	I-29S	250	Glacial Lakes	45.907802	-96.863554	10
+TN	NHS Welcome Center, I-24	I-24 EB	171	NA	34.993249	-85.399216	16
+TN	NHS Welcome Center, I-75, Chattannoga	I-75N	0.7	Chattanooga	34.996152	-85.20675	13
+TN	NHS Welcome Center, I-24	I-24W	160	NA	35.02684	-85.55749	14
+TN	NHS Welcome Center, I-65	I-65N	3	NA	35.035371	-86.878113	15
+TN	NHS Welcome Center, I-55	I-55N	3.1	NA	35.041734	-90.004102	14
+TN	Weigh Scale Complex, No Facilities	I65 NB	5	NA	35.065583	-86.880686	38
+TN	NHS Parking Area, No Facilities	I-75S	12.5	NA	35.099962	-85.054768	5
+TN	NHS Parking Area, No Facilities	I-75N	23.5	NA	35.182898	-84.908035	25
+TN	NHS Parking Area, No Facilities	I24 EB	136.2	NA	35.218823	-85.820972	36
+TN	NHS Rest Stop or Truck Facility 1	I-24E	133	Monteagle	35.242965	-85.858385	20
+TN	NHS Rest Stop or Truck Facility 2	I-24W	133	Monteagle	35.242965	-85.858385	16
+TN	NHS Parking Area, No Facilities	I-65N	23	NA	35.329269	-86.880883	12
+TN	NHS Parking Area, No Facilities	I-65S	24	NA	35.343133	-86.879056	12
+TN	NHS Parking Area, No Facilities	I-24E	119	NA	35.3925	-85.990278	20
+TN	NHS Parking Area, No Facilities	I-24W	119	NA	35.392763	-85.990833	20
+TN	NHS Welcome Center, I-40	I-40W	43	NA	35.409276	-89.389093	16
+TN	NHS Rest Stop or Truck Facility 18	I-75N	45	Athens	35.427356	-84.687287	44
+TN	NHS Rest Stop or Truck Facility 17	I-75S	45	Athens	35.429454	-84.688768	41
+TN	NHS Parking Area, No Facilities	I24 WB	115	NA	35.433061	-86.031291	13
+TN	Weigh Scale Complex, No Facilities	I40 EB	50	NA	35.455813	-89.30891	17
+TN	Weigh Scale Complex, No Facilities	I40 WB	50	NA	35.461246	-89.302681	19
+TN	NHS Rest Stop or Truck Facility 3	I-40E	73	Huntersville	35.623795	-88.976701	11
+TN	NHS Rest Stop or Truck Facility 8	I-40W	73	Huntersville	35.628361	-88.968463	11
+TN	NHS Rest Stop or Truck Facility 16	US-51	NA	Henning	35.653672	-89.595972	14
+TN	NHS Parking Area, No Facilities	I-65N	51	NA	35.679223	-86.888017	12
+TN	NHS Parking Area, No Facilities	I-40E	103	NA	35.76398	-88.47248	20
+TN	NHS Parking Area, No Facilities	I-40W	103	NA	35.76398	-88.47248	20
+TN	NHS Welcome Center, I-40	I-40W	446	NA	35.819189	-83.159182	10
+TN	NHS Rest Stop or Truck Facility 9	I-40W	130	Sugar Tree	35.870259	-88.004069	9
+TN	NHS Rest Stop or Truck Facility 4	I-40E	130	Sugar Tree	35.870341	-88.021676	10
+TN	Weigh Scale Complex, No Facilities	I40 EB	372	NA	35.89309	-84.196533	16
+TN	Weigh Scale Complex, No Facilities	I40 EB	372	NA	35.89309	-84.196533	16
+TN	NHS Parking Area, No Facilities	I-40E	335	NA	35.900211	-84.78072	24
+TN	NHS Rest Stop or Truck Facility 11	I-40W	327	Dorton	35.928139	-84.914273	14
+TN	NHS Rest Stop or Truck Facility 6	I-40E	324	Dorton	35.946657	-84.944715	13
+TN	Weigh Scale Complex, No Facilities	I26 WB	54.3	NA	35.955488	-82.559344	10
+TN	NHS Rest Stop or Truck Facility 5	I-40E	170	Tidwell	36.010859	-87.37884	14
+TN	NHS Rest Stop or Truck Facility 10	I-40W	170	Tidwell	36.010859	-87.37884	13
+TN	NHS Rest Stop or Truck Facility 14	I-40W	425	Dandridge	36.034476	-83.322156	21
+TN	NHS Rest Stop or Truck Facility 7	I-40E	420	Lake View Park	36.051746	-83.410899	34
+TN	NHS Welcome Center, I-26	I-26	46	NA	36.052607	-82.509991	30
+TN	NHS Welcome Center, I-155	I-155	8	NA	36.070556	-89.471111	9
+TN	NHS Parking Area, No Facilities	I-40W	306	NA	36.081218	-85.209179	30
+TN	NHS Rest Stop or Truck Facility 15	I-81S	2	Dandridge	36.092591	-83.354486	30
+TN	NHS Welcome Center, I-40	I-40	267	NA	36.140047	-85.806222	30
+TN	NHS Parking Area, No Facilities	I-40E	253	NA	36.168272	-86.054813	15
+TN	NHS Parking Area, No Facilities	I-40W	253	NA	36.169861	-86.049454	15
+TN	NHS Parking Area, No Facilities	I40 WB	228	NA	36.176515	-86.476587	20
+TN	Weigh Scale Complex, No Facilities	I81 SB	21	NA	36.214622	-83.071921	32
+TN	NHS Rest Stop or Truck Facility 12	I-81N	38	Pine Grove	36.337344	-82.805664	27
+TN	NHS Rest Stop or Truck Facility 13	I-81S	41	Pine Grove	36.351158	-82.769343	24
+TN	NHS Welcome Center, I-26	I-26	6	NA	36.483796	-82.549697	17
+TN	NHS Welcome Center, I-75	I-75S	161	NA	36.58856	-84.105878	12
+TN	NHS Welcome Center, I-81	I-81	75	NA	36.594831	-82.247832	22
+TN	Weigh Scale Complex, No Facilities	I65 NB	119	NA	36.609428	-86.580499	11
+TN	Weigh Scale Complex, No Facilities	I65 SB	119	NA	36.609505	-86.582216	11
+TN	NHS Welcome Center, I-65	I-65S	121	NA	36.636095	-86.572967	17
+TN	NHS Welcome Center, I-24	I-24E	0.4	Clarksville	36.636229	-87.334247	14
+TX	NHS Rest Stop or Truck Facility 83	US77N	NB	Sarita	27.133581	-97.79312	20
+TX	NHS Rest Stop or Truck Facility 60	I-37N	78	Whitsett	28.605114	-98.221161	9
+TX	NHS Rest Stop or Truck Facility 61	I-37S	83	Whitsett	28.605114	-98.221161	9
+TX	NHS Rest Stop or Truck Facility 78	US59N	NA	Inez	28.887707	-96.825387	15
+TX	NHS Rest Stop or Truck Facility 80	US59S	NA	Inez	28.889265	-96.825556	16
+TX	NHS Rest Stop or Truck Facility 52	I-35N	129	Natalia	29.197285	-98.826131	12
+TX	NHS Rest Stop or Truck Facility 55	I-35S	129	Coal Mine	29.198986	-98.824686	12
+TX	NHS Rest Stop or Truck Facility 93	US90E	EB	Sabinal	29.314509	-99.385582	28
+TX	NHS Rest Stop or Truck Facility 11	I-10E	619	Kingsbury	29.615692	-97.799861	28
+TX	NHS Rest Stop or Truck Facility 24	I-10W	619	Kingsbury	29.616212	-97.806236	28
+TX	NHS Rest Stop or Truck Facility 13	I-10E	692	Glidden	29.693273	-96.609983	23
+TX	NHS Rest Stop or Truck Facility 26	I-10W	692	Glidden	29.69426	-96.610443	23
+TX	NHS Rest Stop or Truck Facility 9	I-10E	514	Legion	30.052641	-99.027419	7
+TX	NHS Rest Stop or Truck Facility 21	I-10W	514	Legion	30.054301	-99.026317	8
+TX	NHS Rest Stop or Truck Facility 7	I-10E	394	Sonora	30.61541	-100.746399	6
+TX	NHS Rest Stop or Truck Facility 8	I-10E	394	Sonora	30.615682	-100.745309	6
+TX	NHS Rest Stop or Truck Facility 79	US59N	NA	Leggett	30.838278	-94.860216	21
+TX	NHS Rest Stop or Truck Facility 81	US59S	NA	Leggett	30.839051	-94.86249	30
+TX	NHS Rest Stop or Truck Facility 6	I-10W	308	Sher	30.855579	-102.070247	10
+TX	NHS Rest Stop or Truck Facility 5	I-10E	308	Sher	30.861954	-102.082838	12
+TX	NHS Rest Stop or Truck Facility 54	I-35N	281	Salado	30.902886	-97.558856	28
+TX	NHS Rest Stop or Truck Facility 57	I-35S	282	Salado	30.91211	-97.552117	28
+TX	NHS Rest Stop or Truck Facility 4	I-10E	233	Belding	30.938383	-103.310783	33
+TX	NHS Rest Stop or Truck Facility 17	I-10W	233	Belding	30.938774	-103.308745	34
+TX	NHS Rest Stop or Truck Facility 3	I-10E	144	Lobo	31.04285	-104.754034	16
+TX	NHS Rest Stop or Truck Facility 16	I-10W	144	Lobo	31.043607	-104.753092	18
+TX	NHS Rest Stop or Truck Facility 91	US87N	NA	Eden	31.218084	-99.96208	5
+TX	NHS Rest Stop or Truck Facility 15	I-10W	51	Fabens	31.503964	-106.116959	7
+TX	NHS Rest Stop or Truck Facility 2	I-10E	51	Fabens	31.507028	-106.121611	5
+TX	UNKNOWN	I-20E	69	Monahans	31.538086	-103.071687	26
+TX	NHS Rest Stop or Truck Facility 28	I-20E	69	Pyote	31.539133	-103.067798	25
+TX	NHS Rest Stop or Truck Facility 35	I-20W	69	Pyote	31.53974	-103.067922	25
+TX	UNKNOWN	I-20W	69	Monahans	31.540771	-103.063924	26
+TX	NHS Rest Stop or Truck Facility 89	US87	NA	Water Valley	31.703037	-100.781489	5
+TX	NHS Rest Stop or Truck Facility 65	I-45S	216	Richland	31.911722	-96.395358	28
+TX	UNKNOWN	I-35N	362A	Abbott	31.911817	-97.095124	60
+TX	NHS Rest Stop or Truck Facility 64	I-45N	216	Richland	31.911962	-96.394031	28
+TX	UNKNOWN	I-35S	362A	Abbott	31.930221	-97.103916	60
+TX	NHS Rest Stop or Truck Facility 29	I-20E	191	Coahoma	32.300635	-101.260137	9
+TX	NHS Rest Stop or Truck Facility 36	I-20W	204	Westbrook	32.343249	-101.063071	10
+TX	NHS Rest Stop or Truck Facility 39	I-20W	297	Clyde	32.427487	-99.573561	8
+TX	NHS Rest Stop or Truck Facility 31	I-20E	296	Clyde	32.427746	-99.581477	10
+TX	UNKNOWN	IH20E	353	Ranger	32.4569	-98.6483	28
+TX	NHS Rest Stop or Truck Facility 30	I-20E	256	Trent	32.486959	-100.209537	8
+TX	NHS Rest Stop or Truck Facility 38	I-20W	257	Trent	32.487429	-100.208616	5
+TX	NHS Rest Stop or Truck Facility 41	I-20W	538	Trent	32.487429	-100.208616	5
+TX	UNKNOWN	IH20W	359	Ranger	32.4906	-98.5492	28
+TX	NHS Rest Stop or Truck Facility 34	I-20E	NA	Van	32.514028	-95.686326	15
+TX	NHS Rest Stop or Truck Facility 42	I-20W	538	Van	32.515266	-95.686997	15
+TX	NHS Rest Stop or Truck Facility 77	US385N	NA	Andrews	32.520126	-102.61248	6
+TX	NHS Rest Stop or Truck Facility 66	US277S	257	Stamford	33.025371	-99.780162	5
+TX	UNKNOWN	IH30E	110	Cumby	33.1308	-95.8178	26
+TX	UNKNOWN	IH30W	112	Cumby	33.1312	-95.8186	26
+TX	NHS Rest Stop or Truck Facility 68	US287	NA	Decatur	33.286077	-97.633395	8
+TX	NHS Rest Stop or Truck Facility 86	US82E	NA	Crosbyton	33.666648	-101.157589	3
+TX	NHS Rest Stop or Truck Facility 45	I-27S	28	Abernathy	33.934085	-101.855514	10
+TX	NHS Rest Stop or Truck Facility 44	I-27N	28	Abernathy	33.935418	-101.853182	20
+TX	NHS Rest Stop or Truck Facility 74	US287S	NA	Iowa Park	33.965436	-98.717803	6
+TX	NHS Rest Stop or Truck Facility 71	US287N	NA	Iowa Park	33.966951	-98.710677	10
+TX	NHS Rest Stop or Truck Facility 75	US287S	NA	Medicine Mound	34.267442	-99.630992	20
+TX	NHS Rest Stop or Truck Facility 72	US287N	NA	Medicine Mound	34.270516	-99.633396	20
+TX	NHS Rest Stop or Truck Facility 70	US287N	NA	Hedley	34.829625	-100.611829	26
+TX	NHS Rest Stop or Truck Facility 73	US287S	NA	Hedley	34.829696	-100.618263	25
+TX	NHS Rest Stop or Truck Facility 88	US83S	NA	Lutie	34.958654	-100.222595	6
+TX	NHS Rest Stop or Truck Facility 62	I-40E	129	Alanreed	35.179465	-100.83029	52
+TX	NHS Rest Stop or Truck Facility 63	I-40W	131	Alanreed	35.19686	-100.802382	47
+UT	St. George (NB)	I-15	1	St. George	37.012086	-113.613588	54
+UT	St. George (SB)	I-15	1	St. George	37.013297	-113.616001	54
+UT	Kanarraville (NB)	I-15	44	Kanarraville	37.513222	-113.211552	14
+UT	Kanarraville (SB)	I-15	44	Kanarraville	37.516549	-113.212639	13
+UT	Lunt Park (NB)	I-15	87	Paragonah	37.980227	-112.736613	20
+UT	Lunt Park (SB)	I-15	87	Paragonah	37.982488	-112.738528	20
+UT	Ivie Creek (EB & WB)	I-70	86	Freemont Jct	38.755074	-111.418272	10
+UT	Salt Wash (EB)	I-70	104	N/A	38.829235	-111.117923	10
+UT	Salt Wash (WB)	I-70	104	N/A	38.832946	-111.111236	6
+UT	Devils Canyon (EB)	I-70	115	N/A	38.84909	-110.9258	5
+UT	Eagle Canyon (EB & WB)	I-70	116	N/A	38.85534	-110.908285	5
+UT	Ghost Rock (EB)	I-70	122	N/A	38.862399	-110.812433	12
+UT	Ghost Rock (WB)	I-70	122	N/A	38.863753	-110.813684	8
+UT	Reef (WB)	I-70	146	N/A	38.920886	-110.430959	10
+UT	Spotted Wolf (EB)	I-70	142	N/A	38.935508	-110.477291	4
+UT	Crescent Jct (EB)	I-70	181	Crescent Jct	38.936891	-109.833	10
+UT	Black Dragon (WB)	I-70	142	N/A	38.9386	-110.48088	2
+UT	Thompson (WB)	I-70	189	Thompson	38.951405	-109.683943	9
+UT	Harely Dome (WB)	I-70	229	N/A	39.188579	-109.117001	7
+UT	Jeremy Ranch (WB)	I-80	146	N/A	40.724714	-111.513864	10
+UT	Salt Flats (EB)	I-80	10	N/A	40.737875	-113.856994	12
+UT	Jeremy Ranch (EB)	I-80	144	N/A	40.74009	-111.559376	10
+UT	Salt Flats (WB)	I-80	10	N/A	40.740246	-113.852009	8
+UT	Wendover (EB)	I-80	3	Wendover	40.744587	-113.990374	6
+UT	Wendover (WB)	I-80	3	Wendover	40.745557	-113.990017	6
+UT	Grassy Mountain (EB)	I-80	54	N/A	40.755343	-113.018307	15
+UT	Grassy Mountain (WB)	I-80	55	N/A	40.762357	-113.010375	17
+UT	Echo Reservoir(WB)	I-80	166	N/A	40.989335	-111.405879	4
+UT	Echo Canyon (WB)	I-80	169	Echo	40.989335	-111.405879	22
+UT	Echo Reservoir (EB)	I-80	165	N/A	40.989673	-111.402778	3
+UT	Echo Canyon (EB)	I-80	169	Echo	40.989711	-111.402793	5
+UT	Kaysville (SB)	I-15	326	Kaysville	41.008152	-111.935367	10
+UT	Kaysville (NB)	I-15	326	Kaysville	41.008864	-111.93356	10
+UT	Mountain Green (WB)	I-84	94	Mountain Green	41.137905	-111.79689	8
+UT	Weber Canyon (EB)	I-84	91	Mountain Green	41.139148	-111.847806	8
+UT	Perry (NB)	I-15	359	Perry	41.439717	-112.056049	13
+UT	Perry (SB)	I-15	359	Perry	41.440216	-112.057558	10
+UT	Perry (NB)	I-15	361	Perry	41.467093	-112.053678	10
+UT	Brigham (SB)	I-15	367	Brigham City	41.552343	-112.069869	12
+VA	Bracey Safety Rest Area/Welcome Center	I-85N	0.5	Bracey	36.554477	-78.179058	22
+VA	Lambsburg Safety Rest Area/Welcome Center	I-77N	1	Lamsburg	36.564023	-80.743447	13
+VA	Abingdon Truck-Only Safety Rest Area North	I-81N	13	Abingdon	36.684062	-82.029558	48
+VA	Alberta Safety Rest Area North	I-85N	32	Alberta	36.863142	-77.838313	13
+VA	Alberta Safety Rest Area South	I-85S	32	Alberta	36.866503	-77.837229	13
+VA	Smyth Safety Rest Area South	I-81S	53	Smyth	36.883911	-81.385924	6
+VA	Carson Safety Rest Area North	I-95N	37	Carson	37.015498	-77.389948	35
+VA	Radford Safety Rest Area North	I-81N	108	Radford	37.09852	-80.523613	14
+VA	Radford Safety Rest Area South	I-81S	108	Radford	37.098936	-80.52114	14
+VA	Dinwiddie Safety Rest Area North	I-85N	55	Dinwiddie	37.101068	-77.544205	13
+VA	Dinwiddie Safety Rest Area South	I-85S	55	Dinwiddie	37.103216	-77.544186	20
+VA	Rocky Gap Safety Rest Area North	I-77N	59	Rocky Gap	37.185381	-81.129344	26
+VA	Rocky Gap Safety Rest Area/Welcome Center	I-77S	61	Rocky Gap	37.206478	-81.104486	24
+VA	Ironto Safety Rest Area North	I-81N	129	Ironto	37.239716	-80.225025	22
+VA	Troutville Safety Rest Area South	I-81S	158	Troutville	37.468652	-79.811815	7
+VA	New Kent Safety Rest Area East/Welcome Center	I-64E	213	New Kent	37.496926	-77.043765	70
+VA	New Kent Safety Rest Area West	I-64W	213	New Kent	37.49935	-77.044104	29
+VA	Goochland Safety Rest Area East	I-64E	169	Goochland	37.700483	-77.749113	9
+VA	Goochland Safety Rest Area West	I-64W	168	Goochland	37.705214	-77.763586	9
+VA	Fairfield Safety Rest Area South	I-81S/I-64	199	Fairfield	37.87521	-79.309059	6
+VA	Ladysmith Safety Rest Area North	I-95N	107	Ladysmith	37.981259	-77.49256	39
+VA	Ladysmith Safety Rest Area South	I-95S	107	Ladysmith	37.982058	-77.493782	20
+VA	Charlottesville Safety Rest Area West	I-64W	113	Charlottesville	38.035053	-78.628914	14
+VA	Charlottesville Safety Rest Area East	I-64E	105	Charlottesville	38.045448	-78.764686	13
+VA	Mount Sydney Safety Rest Area North	I-81N	232	Mount Sidney	38.24998	-78.954318	12
+VA	Mount Sydney Safety Rest Area South	I-81S	232	Mount Sidney	38.251621	-78.955273	9
+VA	Fredericksburg Safety Rest Area/Welcome Center	I-95S	131	Fredericksburg	38.316376	-77.505147	21
+VA	Dale City Truck-Only Safety Rest Area North	I-95N	154	Dale City	38.596337	-77.314816	59
+VA	Dale City Truck-Only Safety Rest Area South	I-95S	154	Dale City	38.596395	-77.315482	62
+VA	New Market Safety Rest Area North	I-81N	262	New Market	38.614002	-78.705893	15
+VA	New Market Safety Rest Area South	I-81S	262	New Market	38.616814	-78.705737	7
+VA	Manassas Safety Rest Area East	I-66E	48	Manassas	38.807972	-77.493976	9
+VA	Manassas Safety Rest Area/Welcome Center	I-66W	48	Manassas	38.80915	-77.4943	9
+VA	Front Royal Truck Rest Area East	I-66E	4	Front Royal	38.98289	-78.233674	12
+VA	Winchester Safety Rest Area/Welcome Center	I-81S	320	Wincester	39.242869	-78.115876	13
+VT	Guilford North Parking Area	I-91N	1	Guilford	42.74828295	-72.56590623	8
+VT	Vernon Rest Area	I-91S	3	Vernon	42.77473429	-72.56170926	4
+VT	Guilford Welcome Center	I-91N	5	Guilford	42.81201702	-72.56620015	19
+VT	Wilmington Chain-Up/Down Site	VT9	1	Wilmington	42.869443	-72.906549	5
+VT	Bennington Chain-Up/Down Site	VT9	6	Bennington	42.88325	-73.160544	7
+VT	Bennington Welcome Center	VT279	3	Bennington	42.90423195	-73.20399413	12
+VT	Putney North Weight Station	I-91N	20	Putney	42.97852072	-72.4821735	7
+VT	Putney South Weight Station	I-91S	21	Putney	42.99834634	-72.47089963	7
+VT	Putney North Parking Area	I-91N	23	Putney	43.01554376	-72.47227832	3
+VT	Westminster South Parking Area	I-91S	23	Westminster	43.02400629	-72.47247774	4
+VT	Springfield North Parking Area	I-91N	39	Springfield	43.23324323	-72.44738308	8
+VT	Springfield South Parking Area	I-91S	39	Springfield	43.23498047	-72.44825399	8
+VT	Clarendon North Parking Area	US7S	2	Clarendon	43.52903236	-72.96085483	3
+VT	Clarendon South Parking Area	U007-S	2	Clarendon	43.52994807	-72.96147938	3
+VT	Fair Haven Welcome Center	US4	0	Fair Haven	43.58617101	-73.29215173	2
+VT	Ira Parking Area	US4W	11	Ira	43.61387284	-73.09865256	2
+VT	Hartford South Rest Area	I-91S	68	Hartford	43.62153653	-72.34868004	10
+VT	Sharon Rest Area	I-89N	8	Sharon	43.72725763	-72.4257883	7
+VT	Randolph South Parking Area	I-89S	29	Randolph	43.92675361	-72.61781983	12
+VT	Randolph South Rest Area	I-89S	33	Randolph	43.98306823	-72.62915686	5
+VT	Bradford North Rest Area	I-91N	100	Bradford	44.01577067	-72.12007849	4
+VT	Bradford South Parking Area	I-91S	100	Bradford	44.01803853	-72.12071297	4
+VT	Ryegate North Parking Area	I-91N	113	Ryegate	44.20156591	-72.06915545	4
+VT	Ryegate South Parking Area	I-91S	115	Ryegate	44.23048709	-72.07023301	8
+VT	Waterbury North Parking Area	I-89N	65	Waterbury	44.35551372	-72.78695814	3
+VT	Waterford North Rest Area	I-93N	1	Waterford	44.36104357	-71.89777732	4
+VT	Waterbury South Parking Area	I-89S	66	Waterbury	44.36106926	-72.80916757	3
+VT	Williston South Rest Area	I-89S	82	Williston	44.43470972	-73.0787176	11
+VT	Williston North Rest Area	I-89N	82	Williston	44.43615164	-73.07866453	11
+VT	Colchester North Weight Station	I-89N	95	Colchester	44.55708781	-73.18232172	12
+VT	Lyndon South Rest Area	I-91S	140	Lyndon	44.56533798	-72.03408826	4
+VT	Barton North Scenic Turnout	I-91N	153	Barton	44.71196164	-72.16748405	4
+VT	Georgia North Rest Area	I-89N	110	Georgia	44.74654054	-73.07775482	7
+VT	Georgia South Rest Area	I-89S	110	Georgia	44.75538403	-73.07851702	8
+VT	Coventry North Parking Area	I-91N	166	Coventry	44.87547678	-72.17296389	4
+VT	Coventry South Parking Area	I-91S	166	Coventry	44.87753324	-72.17479686	4
+VT	Alburgh Welcome Center	US2N	0	Alburgh	44.9862243	-73.29554947	1
+VT	Derby South Welcome Center	I-91S	176	Derby	44.9953441	-72.10315877	4
+WA	Chamberlain Lake MD	SR 14	74	NA	45.70582	-121.32464	6
+WA	Gee Creek NB	I-5	11	NA	45.77708	-122.66954	22
+WA	Gee Creek SB	I-5	13	NA	45.79915	-122.68061	11
+WA	Ridgefield (POE) Weigh Station	I-5	15	Ridgefield	45.833394	-122.693211	32
+WA	Plymouth (POE) Weigh Station	I-82	131	Plymouth	45.959305	-119.341188	10
+WA	Prosser MD	I-82	80	NA	46.22098	-119.78995	7
+WA	Grandview Weigh Station	I-82	76	Grandview	46.24724556	-119.8579533	12
+WA	Dismal Nitch MD	SR 401	1	NA	46.24979	-123.8588	6
+WA	Forest Learning Ctr. MD	SR 504	33	NA	46.30875	-122.39573	7
+WA	Toutle River NB	I-5	54	NA	46.35091	-122.90432	26
+WA	Toutle River SB	I-5	55	NA	46.35233	-122.90798	25
+WA	Alpowa Summit EB	US 12	413	NA	46.435621	-117.424145	4
+WA	Alpowa Summit WB	US 12	413	NA	46.436279	-117.424694	4
+WA	Bevin Lake MD	US 12	126	NA	46.552853	-121.736423	5
+WA	Vernita MD	SR 24	43	NA	46.63805	-119.73153	6
+WA	Selah Creek WB	I-82	24	NA	46.6977	-120.44337	11
+WA	Selah Creek EB	I-82	22	NA	46.71138	-120.41593	12
+WA	Hatton Coulee	SR 26	67	NA	46.79404	-118.7431	9
+WA	Scatter Creek NB	I-5	91	NA	46.83535	-122.98525	37
+WA	Maytown SB	I-5	93	NA	46.8711	-122.97036	13
+WA	Ryegrass EB	I-90	126	NA	46.94151	-120.20349	12
+WA	Ryegrass WB	I-90	126	NA	46.94725	-120.20863	12
+WA	Elma EB	SR 8	2	NA	47.016431	-123.353303	37
+WA	Schrag EB	I-90	199	NA	47.08509	-118.84474	19
+WA	Ft. Lewis Weigh Station	I-5	117	Ft. Lewis	47.085428	-122.653829	12
+WA	Schrag WB	I-90	199	NA	47.08711	-118.84527	19
+WA	Winchester EB	I-90	161	NA	47.10325	-119.62723	12
+WA	Winchester WB	I-90	162	NA	47.104552	-119.614924	12
+WA	Indian John Hill EB	I-90	89	NA	47.16108	-120.84936	30
+WA	Indian John Hill WB	I-90	89	NA	47.1613	-120.84252	20
+WA	Horn School	US 195	61	NA	47.18246	-117.37691	5
+WA	Cle Elum (POE) Weigh Station	I-90	80	Cle Elum	47.183155	-121.02803	7
+WA	Qunicy Valley MD	SR 28	28	NA	47.23268	-119.95561	12
+WA	Sea Tac Weigh Station	I-5	141	Sea Tac	47.270612	-122.315825	22
+WA	Sprague Lake EB	I-90	242	NA	47.28955	-118.03432	20
+WA	Sprague Lake WB	I-90	243	NA	47.2957	-118.03256	13
+WA	Rock Island Weigh Station	SR 28	13	Rock Island	47.319536	-120.072805	11
+WA	Spokane (POE) Weigh Station	I-90	299	Spokane	47.68791	-117.071057	21
+WA	Telford	US 2	238	NA	47.69475	-118.39777	9
+WA	Nason Creek MD	US 2	82	NA	47.76644	-120.79314	18
+WA	Everett Weigh Station	I-5	188	Everett	47.901507	-122.214755	14
+WA	Lake Stevens Weigh Station	SR 9	17	Lake Stevens	48.023323	-122.109843	2
+WA	Brewster Weigh Station	US 97	265	Brewster	48.103285	-119.685567	4
+WA	Smokey Point NB	I-5	207	NA	48.16885	-122.18887	11
+WA	Smokey Point SB	I-5	207	NA	48.169108	-122.194278	12
+WA	Stanwood/Bryant Weigh Station	I-5	214	Stanwood/Bryant	48.257008	-122.256512	13
+WA	Bow Hill (POE) Weigh Station	I-5	235	Bow Hill	48.538809	-122.354422	20
+WA	Bow Hill NB	I-5	235	NA	48.58233	-122.34431	12
+WA	Bow Hill SB	I-5	235	NA	48.58467	-122.34653	11
+WA	Custer NB	I-5	268	NA	48.90913	-122.62203	18
+WA	Custer SB	I-5	269	NA	48.92667	-122.64618	11
+WI	Safety & Weight Enforcment Facility #21	I-94W	1	Kenosha	42.50037	-87.95073	26
+WI	Rest Area #22	I-39N/I-90W	187	Beloit	42.5025	-88.9895	30
+WI	Rest Area #26	I-94W	347	Kenosha	42.5187	-87.9516	27
+WI	Safety & Weight Enforcement Facility #11	US61/151 NB	1	Dickeyville	42.52025	-90.607433	10
+WI	Rest Area #106	US51/161	1	Kieler	42.52102	-90.61715	18
+WI	Safety & Weight Enforcment Facility #19	I-39N/I-90W	180	Beloit	42.59873	-88.98119	16
+WI	Rest Area #35	I-43N	32	Elkhorn	42.722307	-88.462858	15
+WI	Rest Area #36	I-43S	32	East Troy	42.733522	-88.46113	14
+WI	Rest Area #17	I-39S/I-90E	168	Janesville	42.768793	-89.006896	44
+WI	Safety & Weight Enforcement Facility #22	I41/94EB	327.3	Racine	42.79495	-87.953933	8
+WI	Safety & Weight Enforcment Facility #16	I-39S/I-90E	145	Madison	43.00864	-89.22373	17
+WI	Rest Area #13	I-94E	261	Lake Mills	43.086285	-88.874931	28
+WI	Rest Area #14	I-94W	263	Johnson Creek	43.086497	-88.823433	30
+WI	Rest Area #12	I-39N	113	Poynette	43.425679	-89.477863	63
+WI	Rest Area #11	I-39S/I-90/I-94	113	Portage	43.429215	-89.482026	68
+WI	Rest Area #64	US41N	82	Theresa	43.55756	-88.427324	12
+WI	Rest Area #63	US41S	83	Lomira	43.561408	-88.431712	22
+WI	Rest Area #10	I-90W/I-94	75	Mauston	43.751032	-89.948941	25
+WI	Rest Area #9	I-90/I-94E	74	Lyndon Station	43.76153	-89.97402	23
+WI	Rest Area #31	I-90E	1	La Crosse	43.85948	-91.27815	19
+WI	Safety & Weight Enforcement Facility #54	I90/EB	16	Sparta	43.886137	-91.106535	20
+WI	Rest Area #15	I-90E	20	Bangor	43.89878	-90.9197	16
+WI	Rest Area #16	I-90W	21	Sparta	43.9107	-90.87253	16
+WI	Rest Area #82	I-39N	117	Westfield	43.94437	-89.48425	30
+WI	Safety & Weight Enforcement Facility #35	I43/SB	141	Newton	43.97065	-87.73635	10
+WI	Rest Area #81	I-39S	120	Coloma	43.9821	-89.49773	20
+WI	Safety & Weight Enforcement Facility #44	I39/NB/SB	127	Coloma	44.077306	-89.535493	12
+WI	Rest Area #53	I-94E	124	Millston	44.227491	-90.706636	41
+WI	Rest Area #54	I-94W	121	Jackson	44.243899999999996	-90.7322	43
+WI	Rest Area #51	I-43S	168	Maribel	44.318244	-87.815319	20
+WI	Rest Area #52	I-43N	168	Denmark	44.3187	-87.80733	20
+WI	Safety & Weight Enforcement Facility #34	I41/NB	153	Wrightstown	44.340883	-88.200367	8
+WI	Safety & Weight Enforcement Facility #41	US41NB/SB	183	Abrams	44.742229	-88.051827	20
+WI	Safety & Weight Enforcement Facility #63	I94/WB	48	Menominie	44.904548	-91.799446	10
+WI	Rest Area #61	I-94E	43	Menomonie EB	44.907242	-91.906718	25
+WI	Rest Area #62	I-94W	43	Menomonie WB	44.908649	-91.908928	25
+WI	Safety & Weight Enforcement Facility #61	I-94EB	8	Hudson	44.95994	-92.61088	18
+WI	Rest Area #33	US53S	122	New Auburn	45.238165	-91.593021	14
+WI	Rest Area #34	US53N	125	Chetek	45.284081	-91.637027	12
+WI	Rest Area #103	US51	NA	Hurley	46.46255	-90.19507	8
+WI	Safety & Weight Enforcement Facility #72	US2/53-	225	Superior	46.614144	-91.933616	14
+WI	Rest Area #23	US2E/53S	229	Superior	46.6702	-92.00167	21
+WV	WV Tourist Information Center	177S	9	Princeton	37.362936	-81.045271	7
+WV	Morton Travel Plaza	I-77	18	Summersville	37.474675	-81.067583	104
+WV	White Sulpher Springs Welcome Center WB	I-64W	179	Dickson	37.786232	-80.300627	8
+WV	Tamarack	I77	45	Beckley	37.801794	-81.214327	142
+WV	Elkridge Rest Stop SB	I-64	69	Elkridge	38.068487	-81.38096	18
+WV	Bluestone Travel Plaza	I-77	72	Morton	38.102107	-81.383618	30
+WV	Huntington Welcome Center EB	I-64E	10	Huntington	38.392032	-82.422197	20
+WV	Teays Valley Rest Area WB	I-64W	35	Teays Valley	38.449438	-82.001513	14
+WV	Teays Valley Rest Area EB	I-64E	35	Teays Valley	38.449524	-81.998268	18
+WV	Servia Rest Area NB	I-79N	49	Servia	38.619164	-80.900307	15
+WV	Servia Rest Area SB	I-79S	49	Servia	38.620175	-80.900081	15
+WV	Burnsville Rest Area SB	I-79S	85	Orlando	38.911931	-80.592334	30
+WV	Burnsville Rest Area NB	I-79N	85	Orlando	38.91345	-80.595896	12
+WV	Mineral Wells Rest Area NB	I-77N	166	Chesterville	39.1314	-81.5472	10
+WV	Mineral Wells Rest Area SB	I-77N	166	Chesterville	39.132149	-81.549625	10
+WV	Maple Lake Rest Area SB	I-79S	123	Maple Lake	39.313932	-80.250316	18
+WV	Maple Lake Rest Area NB	I-79N	123	Maple Lake	39.313964	-80.250186	17
+WV	Inwood Welcome Center NB	I-81N	2	Ridgeway	39.320836	-78.070672	19
+WV	Williamstown Welcome Center	I77	185	Williamstown	39.389833	-81.44266	23
+WV	Falling Waters Welcome Center SB	I-81S	25	Marlowe	39.58702	-77.848069	18
+WV	Cheat Lake Weigh Station WB	I-68W	15	Cheat Lake	39.657251	-79.776426	9
+WV	Hazelton Welcome Center WB	I-68W	31	Hazelton	39.663956	-79.495145	46
+WV	Morgantown Welcome Center SB	I-79S	159	Morgantown	39.697405	-80.047127	19
+WV	Wheeling Welcome Center WB	I-70W	13	Valley Grove	40.091968	-80.536082	19
+WY	High Plains Road SE Wyoming Info Center and Rest Area	I-25	Exit 4	NA	41.058254	-104.879352	20
+WY	Truck parking area	I-80	MM 345	NA	41.098889	-105.115556	41
+WY	Pine Bluffs Rest Area	I-80	Exit 401	NA	41.175	-104.075556	8
+WY	Summit Rest Area	I-80	Exit 323	NA	41.237094	-105.435799	18
+WY	Turnout eastbound	I-80	MM 8	NA	41.26489	-110.914215	56
+WY	Turnout westbound	I-80	MM 8	NA	41.26489	-110.914215	12
+WY	Turnout westbound	I-80	MM 28	NA	41.302778	-110.537778	12
+WY	Turnout eastbound	I-80	MM 33	NA	41.329167	-110.444167	15
+WY	Fort Bridger Truck parking area	I-80	MM 34	NA	41.332222	-110.430556	93
+WY	Turnout eastbound	I-80	MM 307	NA	41.350556	-105.663889	10
+WY	Turnout westbound	I-80	MM 307	NA	41.350556	-105.663889	12
+WY	North Lyman Rest area	I-80	Exit 41	NA	41.365238	-110.297509	8
+WY	Turnout westbound	I-80	MM 48	NA	41.398056	-110.173889	14
+WY	Turnout eastbound	I-80	MM 60	NA	41.4925	-110.014722	18
+WY	Turnout westbound	I-80	MM 60	NA	41.4925	-110.014722	12
+WY	Turnout westbound	I-80	MM 69	NA	41.542778	-109.826667	12
+WY	Turnout eastbound	I-80	MM 70	NA	41.542778	-109.826667	12
+WY	Wagonhound rest area	I-80	Exit 267	NA	41.630369	-106.286721	25
+WY	Bitter Creek eastbound rest area	I-80	Exit 144	NA	41.64262	-108.531925	14
+WY	turnout eastbound	I-80	MM 142	NA	41.644604	-108.568197	11
+WY	Turnout westbound	I-80	MM 142	NA	41.644652	-108.568573	10
+WY	bitter creak westbound rest area	I-80	Exit 144	NA	41.644832	-108.547872	20
+WY	Turnout Westbound	I-80	MM 133	NA	41.66992	-108.732513	20
+WY	Turnout eastbound	I-80	MM 133	NA	41.671583	-108.736622	15
+WY	Turnout eastbound	I-80	MM 188	NA	41.7345	-107.6994	25
+WY	Turnout westbound	I-80	MM 190	NA	41.739167	-107.682778	16
+WY	Ft. Steele Rest Area	I-80	Exit 228	NA	41.753913	-106.950337	25
+WY	Chugwater Rest Area	I-25	Exit 54	NA	41.757435	-104.828656	5
+WY	I-25 MM 65 Turnout westbound	I-25	MM 64	NA	41.875556	-104.877222	5
+WY	I-25 MM 65 Turnout eastbound	I-25	MM 65	NA	41.875556	-104.877222	5
+WY	Dwyer Junction Rest Area	I-25	Exit 92	NA	42.234205	-105.019491	20
+WY	I-25 MM 129 Turnout Northbound	I-25	MM 129	NA	42.686111	-105.235278	10
+WY	I-25 MM 129 Turnout Southbound	I-25	MM 129	NA	42.686111	-105.235278	12
+WY	I-25 MM 152 Turnout Northbound	I-25	MM 152	NA	42.798056	-105.634167	10
+WY	I-25 MM 152Turnout Southbound	I-25	MM 152	NA	42.798056	-105.634167	12
+WY	I-25 MM 171 Turnout Northbound	I-25	MM 171	NA	42.835833	-105.9975	10
+WY	I-25 MM 171 Turnout Southbound	I-25	MM 171	NA	42.835833	-105.9975	12
+WY	I-25 MM 218 Turnout eastbound	I-24	MM 217	NA	43.275556	-106.391111	15
+WY	I-25 MM 218 Turnout westbound	I-25	MM 218	NA	43.275556	-106.391111	15
+WY	I25 MM 274 Turnout eastbound	I-25	MM 274	NA	43.995278	-106.645833	10
+WY	I25 MM 274 Turnout westbound	I-25	MM 274	NA	43.995278	-106.645833	10
+WY	Powder River Rest Area	I-90	Exit 88	NA	44.214343	-106.157707	6
+WY	I-90 MM 68 Turnout Westbound	I-90	MM 68	NA	44.271461	-106.517039	5
+WY	I-90 MM 163 Turnout eastbound	I-90	MM 162	NA	44.278415	-104.773977	4
+WY	I-90 MM 163 Turnout westbound	I-90	MM 163	NA	44.278415	-104.773977	4
+WY	I-90 MM 138 Turnout eastbound	I-90	MM 138	NA	44.296976	-105.269203	10
+WY	I-90 MM 138 Turnoutwestbound	I-90	MM 138	NA	44.296976	-105.269203	10
+WY	I-90 MM 171 Turnout eastbound	I-90	MM 171	NA	44.300287	-104.624022	4
+WY	I-90 MM 171 Turnout westbound	I-90	MM 171	NA	44.300287	-104.624022	4
+WY	I-90 MM 175 Turnout eastbound	I-90	MM 175	NA	44.319721	-104.519672	5
+WY	I-90 MM 175 Turnout westbound	I-90	MM 175	NA	44.319721	-104.519672	5
+WY	I-90 MM 60 Turnout eastbound	I-90	MM 60	NA	44.339175	-106.631005	5
+WY	I-90 MM 60 Turnout westbound	I-90	MM 60	NA	44.339175	-106.631005	5
+WY	East Sundance Rest Area	I-90	Exit 189	NA	44.414066	-104.340801	6
+WY	Aladdin NE Wyoming Info Center and Rest Area	I-90	Exit 199	NA	44.52792	-104.205751	12
+WY	I-90 MM 39 Turnout Westbound	I-90	MM 39	NA	44.597089	-106.840723	5
+WY	I-90 MM 30 Turnout Eastbound	I-90	MM 30	NA	44.701301	-106.908856	5
+WY	Fifth Street Rest Area	I-90	Exit 23	NA	44.805497	-106.932324	15
+WY	I-90 MM 0 Turnout Eastbound	I-90	MM 0	NA	44.998611	-107.298611	5
+MI	NHS Rest Stop or Truck Facility 74	US41	NA	NA	46.50429333	-87.362705	6
+WV	Rest Area	I-77S	 	 	37.486458	-81.080887	13
+OK	Welcome Center WB	I-44W	 	 	36.8763	-94.8451	15
+OK	Kum & Go 891	I-44W	 	 	36.6227	-95.1475	15
+OK	WB KUM & GO	I-44W	 	 	36.6242	-95.1479	15
+OK	EZ Go WB EB	I-44 EB WB	 	 	35.752	-96.6888	95
+OK	E-Z Go	I-44E	 	 	35.7194	-96.8804	18
+OK	EZ Go Foods #43	I-44 EB WB	 	 	35.0814	-97.8898	30
+OK	EZ Go NB SB	I-44 EB WB	 	 	34.37	-98.4096	8
+OH	Ohio Turnpike Mahoning Valley Service Plaza	I-76W	 	 	40.9406	-80.5861	101
+OH	Ohio Turnpike Glacier Hills Service Plaza	I-76E	 	 	40.9386	-80.5871	108
+NY	Clarence Travel Plaza	I-90W	 	 	42.9528	-78.6007	51
+NY	Rest Area EB	I-90E	 	 	43.0121	-78.3324	20
+NY	Angola Travel Plaza EB	I-90E	 	 	42.6336	-78.9915	40
+NY	Angola Travel Plaza WB	I-90W	 	 	42.6379	-78.9869	26
+NY	Clarence Travel Plaza	I-90W	 	 	42.9528	-78.6007	39
+NY	Pembroke Travel Plaza	I-90E	 	 	43.01187	-78.32903	48
+NY	Ontario Travel Plaza	I-90W	 	 	43.03087	-77.90665	31
+NY	Scottsville Travel Plaza EB	I-90E	 	 	43.0412	-77.7171	35
+NY	Parking/Rest Area	I-90W	 	 	42.688	-78.9378	5
+NY	Parking/Rest Area	I-90E	 	 	42.6877	-78.9364	5
+NY	Parking/Rest Area	I-90E	 	 	43.0148	-77.48	5
+NY	Parking/Rest Area	I-90W	 	 	42.9744	-76.8104	5
+NY	Parking/Rest Area	I-90W	 	 	43.1168	-75.6445	5
+NY	Seneca	I-90W	 	 	42.99897	-77.41339	40
+NY	Clifton Springs	I-90E	 	 	42.95897	-76.91816	27
+NY	Junius Ponds Travel Plaza WB	I-90W	 	 	42.9588	-76.9161	43
+NY	Port Byron	I-90E	 	 	43.02383	-76.67101	24
+NY	EB Parking Area	I-90E	 	 	43.1298	-75.5319	10
+NY	Warners Travel Plaza	I-90W	 	 	43.0924	-76.3182	35
+NY	Dewitt Travel Plaza	I-90E	 	 	43.09103	-76.10088	25
+NY	Chittenango Travel Plaza	I-90E	 	 	43.09103	-76.10088	30
+NY	Onieda Travel Plaza	I-90E	 	 	43.12503	-75.4149	32
+NY	Schuyler Travel Plaza WB	I-90W	 	 	43.075	-75.1016	23
+NY	Iroquois Travel Plaza WB	I-90W	 	 	43.0161	-74.8008	35
+NY	Indian Castle Travel Plaza EB	I-90E	 	 	43.0169	-74.8071	35
+NY	Parking/Rest Area	I-90W	 	 	42.9435	-74.3946	5
+NY	Parking/Rest Area	I-90E	 	 	42.943	-74.3978	5
+NY	Mohawk Travel Plaza	I-90E	 	 	42.91469	-74.16241	20
+NY	Pattersonville Travel Plaza	I-90W	 	 	42.89677	-74.0976	54
+NY	Guilderland Travel Plaza	I-90E	 	 	42.74384	-73.91855	65
+NY	Parking/Rest Area	I-90E	 	 	43.1298	-75.5323	5
+NY	Parking/Rest Area	I-87S	 	 	42.5935	-73.7863	5
+NY	New Baltimore Travel Plaza	I-87N & S	 	 	42.429	-73.8074	45
+NY	Malden Travel Plaza	I-87N	 	 	42.11	-73.9558	48
+NY	Parking/Rest Area	I-87S	 	 	42.1069	-73.9593	10
+NY	Parking/Rest Area	I-87N	 	 	42.055	-73.9831	8
+NY	Ulster Travel Plaza	I-87S	 	 	42.0147	-74.0006	41
+NY	Modena Travel Plaza	I-87S	 	 	41.594	-74.0875	22
+NY	Plattekill Travel Plaza NB	I-87N	 	 	41.5763	-74.0851	21
+NY	Sloatsburg	I-87N	 	 	41.15128	-74.18817	28
+NY	Ramapo	I-87S	 	 	41.1531	-74.1897	20
+NY	Ardsley Travel Plaza	I-87N	 	 	40.9824	-73.854	14
+KS	EZ GO NB and SB	I-35 NB & SB	 	 	37.3659	-97.3225	55
+KS	Towanda Service Area EB WB	I-35 NB & SB	 	 	37.7662	-96.9815	65
+KS	Emporia Service Area	I-35 NB & SB	 	 	38.471009	-96.184857	17
+KS	Topeka Service Area	I-70 EB & WB	 	 	39.019535	-95.509064	61
+KS	Lawrence Service Area	I-70 EB & WB	 	 	39.019659	-95.136082	80
+IN	Truck parking Rest Area	I-90WB	 	 	41.587472	-86.924949	119
+IN	Truck parking Rest Area	I-90EB	 	 	41.585402	-86.92592	174
+IN	Truck parking Rest Area	I-90EB	 	 	41.7477	-85.665781	128
+IN	Truck parking Rest Area	I-90WB	 	 	41.749797	-85.666714	104
+IN	Ernie Pyle Travel Plaza	I-90WB	 	 	41.746769	-85.328454	45
+IL	WS I-55 SB Williamsville	I-55	NA	Williamsville	39.92968	-89.5724	9
+IL	WS I-57 NB Marion	I-57	NA	Marion	37.63821	-88.9786	12
+IL	WS I-57 NB Peotone	I-57	NA	Peotone	41.36135	-87.8033	9
+IL	WS I-57 SB Peotone	I-57	NA	Peotone	41.36574	-87.7999	7
+IL	WS I-57 South Marion	I-57	NA	Marion	37.64184	-88.9787	12
+IL	WS I-64 EB O'Fallon	I-64	NA	O'Fallon	38.57476	-89.8999	9
+IL	WS I-70 EB Brownstown	I-70	NA	Brownstown	38.98836	-88.9359	10
+IL	WS I-70 WB Marshall	I-70	NA	Marshall	39.42566	-87.6186	5
+IL	WS I-74/280 EB Moline	I-74/280	NA	Moline	41.45373	-90.4695	9
+IL	WS I-74/280 WB Moline	I-74/280	NA	Moline	41.45445	-90.4328	9
+IL	WS I-80 EB Frankfort	I-80	NA	Frankfort	41.55184	-87.9011	6
+IL	WS I-80 WB Frankfort	I-80	NA	Frankfort	41.55108	-87.8205	6
+IL	WS US 41 Wadsworth	US 41	NA	Wadsworth	42.435726	-87.937438	3
+SD	NHS Rest Stop or Truck Facility 1	I-29	26	Homestead	42.78379	-96.788231	23
+SD	NHS Rest Stop or Truck Facility 2	I-29	213	Wilmot	45.402698	-97.01477	6
+SD	NHS Rest Stop or Truck Facility 3	I-29N	160	Hidewood	44.698303	-96.842583	13
+SD	NHS Rest Stop or Truck Facility 5	I-29S	160	Hidewood	44.701186	-96.847862	13
+SD	NHS Rest Stop or Truck Facility 18	I-90W	137	Cactus Flats	43.838721	-101.777021	10
+SD	NHS Rest Stop or Truck Facility 24	I-90E	129	Cactus Flats	43.853	-101.929	15
+SD	NHS Rest Stop or Truck Facility 27	I-29N	13	Jefferson POE	42.647	-96.629	19
+SD	NHS Rest Stop or Truck Facility 28	I-90W	412	Valley Springs POE	43.61	-96.462518	7
+SD	NHS Rest Stop or Truck Facility 32	I-90E	188	Gumbo Rdige	43.886	-100.803	12
+SD	NHS Rest Stop or Truck Facility 33	I-90E	189	Gumbo Ridge	43.887	-100.787	12

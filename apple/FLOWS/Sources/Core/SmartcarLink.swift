@@ -24,8 +24,11 @@ import Foundation
 /// everywhere while it is current.
 @MainActor
 final class SmartcarLink: ObservableObject {
-    @Published var clientID: String = UserDefaults.standard.string(forKey: "flows.smartcar.id") ?? "" {
-        didSet { UserDefaults.standard.set(clientID, forKey: "flows.smartcar.id") }
+    // The client ID lives in the Keychain too; the old preference is moved once.
+    @Published var clientID: String =
+        SecureStore.migrateFromDefaults(key: "smartcar.id", defaultsKey: "flows.smartcar.id")
+    {
+        didSet { SecureStore.set(clientID, for: "smartcar.id") }
     }
     // Sensitive: OAuth client secret + refresh token live in the Keychain,
     // never plaintext UserDefaults (which is backed up and readable off
@@ -52,6 +55,10 @@ final class SmartcarLink: ObservableObject {
     /// several cars on the account the first listed one was read, whoever's
     /// it was. nil keeps the first.
     var wantedVehicle: () -> (make: String, model: String)? = { nil }
+    /// Told when the sign-in is answered, so the set-up screen's box turns
+    /// green. Set by AppModel: this file is compiled by the tests, which
+    /// have no set-up screen.
+    var signedIn: () -> Void = {}
     /// The car chosen from the account, kept until it is gone from it.
     private var chosenVehicleID: String?
 
@@ -117,7 +124,10 @@ final class SmartcarLink: ObservableObject {
         await exchange(
             body: "grant_type=authorization_code&code=\(code)"
                 + "&redirect_uri=\(Self.redirectURI)")
-        if connected { await refreshData() }
+        if connected {
+            signedIn()
+            await refreshData()
+        }
     }
 
     /// How a token exchange ended. Only `rejected` — Smartcar's token server

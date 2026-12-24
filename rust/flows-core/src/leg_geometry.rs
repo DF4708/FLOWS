@@ -19,7 +19,8 @@
 //! `120 < x`. Pinned by
 //! `flows-bridge/tests/fixtures/swift_leg_geometry_oracle.tsv`.
 
-use crate::geo::meters;
+use crate::geo::{meters, METERS_PER_DEGREE};
+use std::f64::consts::PI;
 
 /// A point as (latitude, longitude) in degrees.
 pub type Point = (f64, f64);
@@ -43,6 +44,24 @@ fn at_least_zero(x: f64) -> f64 {
     } else {
         x
     }
+}
+
+/// Meters from `fix` to the stretch of road from `a` to `b`, on the flat
+/// map around the fix (the short-range kernel's scale).
+fn meters_to_stretch(a: Point, b: Point, fix: Point) -> f64 {
+    let east = METERS_PER_DEGREE * (fix.0 * PI / 180.0).cos();
+    let (ax, ay) = ((a.1 - fix.1) * east, (a.0 - fix.0) * METERS_PER_DEGREE);
+    let (bx, by) = ((b.1 - fix.1) * east, (b.0 - fix.0) * METERS_PER_DEGREE);
+    let (dx, dy) = (bx - ax, by - ay);
+    let length2 = dx * dx + dy * dy;
+    // How far along the stretch the nearest point is, held to its ends.
+    let t = if length2 > 0.0 {
+        (-(ax * dx + ay * dy) / length2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (px, py) = (ax + t * dx, ay + t * dy);
+    (px * px + py * py).sqrt()
 }
 
 /// The leg's geometry, flattened once per leg.
@@ -154,6 +173,30 @@ impl Leg {
         } else {
             found
         })
+    }
+
+    /// How far a fix is from the road itself around matched point `index`:
+    /// the nearest stretch of road in the match window, not the point.
+    /// A straight road has its points far apart, so the meters to the
+    /// nearest point said "off the road" in the middle of every long
+    /// stretch and a new road was asked for every few fixes. The whole
+    /// window is read because the nearest point can sit on another stretch
+    /// (a road that bends back beside itself). Never more than the meters
+    /// to the point. `None` for a point the leg does not hold.
+    ///
+    /// Deterministic; panics: none.
+    #[must_use]
+    pub fn off_road_meters(&self, index: usize, fix: Point) -> Option<f64> {
+        let here = *self.points.get(index)?;
+        let mut best = meters(here.0, here.1, fix.0, fix.1);
+        let hi = index.saturating_add(WINDOW_AHEAD).min(self.points.len());
+        let lo = index.saturating_sub(WINDOW_BEHIND);
+        for pair in self.points.get(lo..hi).unwrap_or(&[]).windows(2) {
+            if let [a, b] = pair {
+                best = best.min(meters_to_stretch(*a, *b, fix));
+            }
+        }
+        Some(best)
     }
 
     /// `LegGeometry.progress`: `None` on a leg with no points or for a
@@ -349,6 +392,55 @@ mod tests {
         assert!(empty.match_fix(0, (40.0, -90.0)).is_none());
         assert!(empty.progress(0, 0).is_none());
         assert!(empty.ahead(0, 10.0).is_none());
+    }
+
+    #[test]
+    fn off_the_road_is_measured_to_the_road_not_its_points() {
+        // One straight stretch, two points 1113 m apart.
+        let leg = Leg::new(vec![(40.0, -90.0), (40.01, -90.0)], &[2]).expect("leg");
+        let mid = (40.005, -90.0);
+        let at = leg.match_fix(0, mid).expect("match");
+        assert!(at.1 > 500.0); // the nearest point is far away
+        assert!(leg.off_road_meters(at.0, mid).expect("held") < 0.001);
+        // 100 m east of the middle is 100 m off, from either end's point.
+        let step = 100.0 / (METERS_PER_DEGREE * (40.005 * PI / 180.0).cos());
+        let east = (40.005, -90.0 + step);
+        for index in [0, 1] {
+            let off = leg.off_road_meters(index, east).expect("held");
+            assert!((off - 100.0).abs() < 0.01, "{off}");
+        }
+        // Past the end the road is its last point.
+        let past = (40.011, -90.0);
+        let off = leg.off_road_meters(1, past).expect("held");
+        assert!((off - meters(40.01, -90.0, past.0, past.1)).abs() < 0.01);
+        // Never more than the meters to the point; none for no point.
+        assert!(leg.off_road_meters(0, east).expect("held") <= meters(40.0, -90.0, east.0, east.1));
+        assert!(leg.off_road_meters(2, mid).is_none());
+        // A road that bends back beside itself: the nearest point is on the
+        // far stretch, but the car is on the long near one.
+        let bend = Leg::new(
+            vec![
+                (40.0, -90.0),
+                (40.02, -90.0),
+                (40.02, -89.999),
+                (40.01, -89.999),
+            ],
+            &[4],
+        )
+        .expect("leg");
+        let on = (40.0102, -90.0);
+        let at = bend.match_fix(0, on).expect("match");
+        assert_eq!(at.0, 3);
+        assert!(bend.off_road_meters(at.0, on).expect("held") < 0.001);
+        // A leg of one point is that point; two points on one spot too.
+        let one = Leg::new(vec![(40.0, -90.0)], &[1]).expect("leg");
+        assert_eq!(
+            one.off_road_meters(0, (40.001, -90.0)),
+            Some(meters(40.0, -90.0, 40.001, -90.0))
+        );
+        let twin = Leg::new(vec![(40.0, -90.0), (40.0, -90.0)], &[2]).expect("leg");
+        let off = twin.off_road_meters(0, (40.001, -90.0)).expect("held");
+        assert!((off - meters(40.0, -90.0, 40.001, -90.0)).abs() < 0.01);
     }
 
     #[test]

@@ -366,13 +366,20 @@ pub fn parking_fee(name: &str) -> Option<bool> {
 }
 
 /// Shelter types in the Swift's order; the general case last.
-pub const SHELTER_TYPE_NAMES: [&str; 5] = [
+pub const SHELTER_TYPE_NAMES: [&str; 7] = [
     "Storm shelter",
     "Flood shelter",
     "Cooling center",
     "Warming center",
     "Emergency shelter",
+    "Indoors",
+    "Place to park",
 ];
+
+/// Searches for ordinary open buildings (`ShelterPolicy`: any building, a
+/// solid building). A cafe found by one is a place to wait indoors, not an
+/// emergency shelter (seen 2026-11-16: a cafe and a market wore that label).
+const INDOOR_QUERIES: [&str; 2] = ["restaurant", "library"];
 
 fn classify_shelter(ws: &[String]) -> Option<u8> {
     if has_word(ws, "tornado") || has_word(ws, "storm") {
@@ -391,14 +398,26 @@ fn classify_shelter(ws: &[String]) -> Option<u8> {
 }
 
 /// `BrandKnowledge.shelterType(name:query:)`: from the name first, the query
-/// second, else the general case (code 4), as [`SHELTER_TYPE_NAMES`].
+/// second, as [`SHELTER_TYPE_NAMES`]. When neither names a hazard, the
+/// search says what the place is: an ordinary open building is "Indoors"
+/// (code 5), a pull-off for weather that is a driving problem is a "Place
+/// to park" (code 6), and anything else is the general case (code 4).
 ///
 /// Deterministic; panics: none.
 #[must_use]
 pub fn shelter_type(name: &str, query: &str) -> u8 {
+    let qw = words(query);
     classify_shelter(&words(name))
-        .or_else(|| classify_shelter(&words(query)))
-        .unwrap_or(4)
+        .or_else(|| classify_shelter(&qw))
+        .unwrap_or_else(|| {
+            if INDOOR_QUERIES.iter().any(|word| has_word(&qw, word)) {
+                5
+            } else if has_word(&qw, "rest") {
+                6
+            } else {
+                4
+            }
+        })
 }
 
 const SHELTER_NOISE: [&str; 10] = [
@@ -422,6 +441,87 @@ const SHELTER_NOISE: [&str; 10] = [
 pub fn is_shelter_noise(name: &str) -> bool {
     let ws = words(name);
     SHELTER_NOISE.iter().any(|noise| has_word(&ws, noise))
+}
+
+/// Words that mark a listing the rest-stop searches surface but that is no
+/// place to pull off and stretch: paid garages and ramps, train and bus
+/// stations (owner, 2026-11-13: "No Amtrak, no paid parking"), and the
+/// tourism offices the "welcome center" search brings, and the campus and
+/// city halls the "public restroom" search brings (seen in Madison).
+pub const REST_NOISE: [&str; 13] = [
+    "department",
+    "bureau",
+    "office",
+    "tourism",
+    "chamber",
+    "destination",
+    "parking",
+    "garage",
+    "hall",
+    "ramp",
+    "amtrak",
+    "greyhound",
+    "airport",
+];
+
+/// Words that keep a listing a rest stop whatever else its name says
+/// ("Rest Area Truck Parking", "Travel Plaza Parking").
+pub const REST_KEEP: [&str; 6] = [
+    "rest",
+    "welcome",
+    "travel",
+    "plaza",
+    "restroom",
+    "restrooms",
+];
+
+/// The veto inside `is_rest_stop`: a garage, a ramp or a station among
+/// the rest stops.
+///
+/// Deterministic; panics: none.
+#[must_use]
+pub fn is_rest_noise(name: &str) -> bool {
+    let ws = words(name);
+    REST_NOISE.iter().any(|noise| has_word(&ws, noise))
+        && !REST_KEEP.iter().any(|keep| has_word(&ws, keep))
+}
+
+/// Words that say a listing is a place to pull off and stretch: a rest
+/// area, a welcome or visitor center, a service plaza, a public restroom,
+/// a wayside, Buc-ee's.
+pub const REST_NAMES: [&str; 9] = [
+    "rest",
+    "welcome",
+    "plaza",
+    "restroom",
+    "restrooms",
+    "wayside",
+    "visitor",
+    "visitors",
+    "buc",
+];
+
+/// What follows "travel" in a travel stop's name ("Love's Travel Stop",
+/// "Pilot Travel Center"). "Travel Wisconsin" alone is a tourism office.
+pub const TRAVEL_STOPS: [&str; 4] = ["stop", "center", "centre", "plaza"];
+
+/// `BrandKnowledge.isRestStop(name:stopCategory:)`: the rest-stop searches
+/// are broad (a veterans post and a campus hall came back for "public
+/// restroom" in Madison), so a listing stays only when its name says rest
+/// stop or the map files it as a stopping place (`stop_category`: a
+/// restroom, a park, a campground, a gas station), and never when
+/// `is_rest_noise` marks it.
+///
+/// Deterministic; panics: none.
+#[must_use]
+pub fn is_rest_stop(name: &str, stop_category: bool) -> bool {
+    if is_rest_noise(name) {
+        return false;
+    }
+    let ws = words(name);
+    stop_category
+        || REST_NAMES.iter().any(|word| has_word(&ws, word))
+        || (has_word(&ws, "travel") && TRAVEL_STOPS.iter().any(|word| has_word(&ws, word)))
 }
 
 // =============================================================================

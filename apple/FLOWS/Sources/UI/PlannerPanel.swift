@@ -38,8 +38,15 @@ struct PlannerPanel: View {
     /// a typed "from" deserves addresses, places, and recents too.
     @StateObject private var sourceSearch = DestinationSearch()
     @State private var isWorking = false
+    /// The plan run's own flag (T1): the button also waits while it is set.
+    @ObservedObject private var planRun = PlanRun.shared
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
+    /// False while the walkthrough covers the planner (Redo Walkthrough). A
+    /// covered box must not hold the focus: on an iPhone that raised the
+    /// keyboard over the walkthrough and squeezed its pages.
+    @AppStorage("flows.onboarding.seen") private var walkthroughSeen = false
+    @ObservedObject private var tutorial = Tutorial.shared
     /// Which field's suggestion list is up. Raised when that field takes
     /// focus, lowered a beat after focus leaves — not by the focus change
     /// itself, so a row survives the click that picks it.
@@ -87,8 +94,7 @@ struct PlannerPanel: View {
             Label("GPS", systemImage: "location.fill")
                 .scaledFont(.footnote, weight: .semibold)
         }
-        .toggleStyle(.switch)
-        .controlSize(.small)
+        .toggleStyle(SteadySwitchStyle())
         .fixedSize()
         .disabled(!hasGPS)
         .help(
@@ -103,8 +109,7 @@ struct PlannerPanel: View {
             Label("Round trip", systemImage: "arrow.triangle.2.circlepath")
                 .scaledFont(.footnote, weight: .semibold)
         }
-        .toggleStyle(.switch)
-        .controlSize(.small)
+        .toggleStyle(SteadySwitchStyle())
         .fixedSize()
         .help("Come back to where you started: at the destination, Head back plans the way home")
     }
@@ -113,7 +118,7 @@ struct PlannerPanel: View {
     @ViewBuilder
     private var sourceNote: some View {
         if !hasGPS {
-            HStack(spacing: 6) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 Text(sourceRowText)
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
@@ -129,12 +134,12 @@ struct PlannerPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(10)) {
             // Starred addresses: one press plans a route there from the GPS
             // fix — no typing.
             if !model.favorites.favorites.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                SideFadeRow {
+                    HStack(spacing: GoldenLive.gap(6)) {
                         ForEach(model.favorites.favorites) { fav in
                             favoriteChip(fav)
                         }
@@ -142,7 +147,7 @@ struct PlannerPanel: View {
                 }
             }
             // The trip's two switches, then the X.
-            HStack(spacing: 12) {
+            HStack(spacing: GoldenLive.gap(12)) {
                 gpsToggle
                 roundTripToggle
                     .onChange(of: model.plannerDestination) { _, text in
@@ -191,23 +196,14 @@ struct PlannerPanel: View {
                 Spacer(minLength: 0)
                 // X = minimize, not close: the planner tucks into the round
                 // search icon at the top right and comes back from there.
-                Button {
+                WindowCloseButton(id: "planner-x", label: "Tuck the planner away") {
                     // The keyboard goes with the planner; it stayed up over
                     // the map after the planner tucked away.
                     focusedField = nil
                     withAnimation(.easeInOut(duration: 0.2)) {
                         _ = model.collapsedPanels.insert("planner")
                     }
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        #if os(iOS)
-                            // A finger needs 44 pt; the icon alone is about 20. The
-                            // row keeps its height.
-                            .padding(12).contentShape(Rectangle()).padding(-12)
-                        #endif
                 }
-                .buttonStyle(.plain)
-                .help("Tuck the planner away")
             }
             // GPS off: where the trip starts, ABOVE where it goes.
             if showSourceField {
@@ -224,8 +220,8 @@ struct PlannerPanel: View {
                 )
                 .textFieldStyle(.plain)
                 .scaledFont(size: 16)
-                .frame(minHeight: Theme.tapMinimum)
-                .padding(.horizontal, 14)
+                .goldenFrame(minHeight: Theme.tapMinimum)
+                .goldenPadding(.horizontal, 14)
                 .background(Theme.fill(0.04))
                 .clipShape(Capsule())
                 .contentShape(Capsule())
@@ -244,7 +240,7 @@ struct PlannerPanel: View {
                     // Capped and scrolling like the destination's list: an
                     // uncapped list of eight rows ran Plan route off a small
                     // Mac window.
-                    ScrollWhenTight(maxHeight: min(280, golden.size.height / 3), growsOnly: true) {
+                    ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true, topRows: 3) {
                         suggestionList(sourceSearch.suggestions) { sug in
                             sourceSearch.accept(changesText: sug.searchText != model.plannerSource)
                             model.plannerSource = sug.searchText
@@ -260,17 +256,17 @@ struct PlannerPanel: View {
                         }
                     }
                     .background(sourceSearch.suggestions.isEmpty ? Color.clear : Theme.fill(0.03))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
                 }
             }
             Text("Where to?")
                 .scaledFont(size: 15, weight: .bold)
-            HStack(spacing: 6) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 TextField("Address, place, city, or ZIP", text: $model.plannerDestination)
                     .textFieldStyle(.plain)
                     .scaledFont(size: 16)
-                    .frame(minHeight: Theme.tapMinimum)
-                    .padding(.horizontal, 14)
+                    .goldenFrame(minHeight: Theme.tapMinimum)
+                    .goldenPadding(.horizontal, 14)
                     .background(Theme.fill(0.04))
                     .clipShape(Capsule())
                     .contentShape(Capsule())
@@ -325,7 +321,7 @@ struct PlannerPanel: View {
                     Image(systemName: "star.fill")
                         .scaledFont(size: 20, weight: .semibold)
                         .foregroundStyle(Color.yellow)
-                        .frame(width: 56, height: Theme.tapMinimum)
+                        .goldenFrame(width: 56, height: Theme.tapMinimum)
                         .background(Theme.fill(0.04))
                         .clipShape(Capsule())
                 }
@@ -372,7 +368,7 @@ struct PlannerPanel: View {
                 // It grows but does not shrink while it is open: results
                 // arrive after each keystroke, and a list that shrank and
                 // grew again moved the field above it under the pointer.
-                ScrollWhenTight(maxHeight: min(280, golden.size.height / 3), growsOnly: true) {
+                ScrollWhenTight(maxHeight: golden.panelMaxHeight, growsOnly: true, topRows: 3) {
                     suggestionList(destSearch.suggestions) { sug in
                         destSearch.accept(changesText: sug.searchText != model.plannerDestination)
                         model.plannerDestination = sug.searchText
@@ -392,10 +388,10 @@ struct PlannerPanel: View {
                     }
                 }
                 .background(destSearch.suggestions.isEmpty ? Color.clear : Theme.fill(0.03))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
             }
 
-            Button(isWorking ? "Planning…" : "Plan route") {
+            Button(isWorking || planRun.isRunning ? "Planning…" : "Plan route") {
                 Task { await plan() }
             }
             .buttonStyle(PillCTAStyle())
@@ -424,9 +420,26 @@ struct PlannerPanel: View {
 
         }
         .onAppear {
+            guard walkthroughSeen, !tutorial.showing else { return }
             focusedField = .destination
             listUp = .destination  // the focus change to a field raises it; this is the first one
         }
+        .onChange(of: walkthroughSeen) { _, seen in
+            if !seen {
+                focusedField = nil
+                listUp = nil
+            }
+        }
+        // The tutorial covers the planner the same way.
+        .onChange(of: tutorial.showing) { _, showing in
+            if showing {
+                focusedField = nil
+                listUp = nil
+            }
+        }
+        // Closing Settings hands the focus back a beat later; a covered
+        // planner must not take it.
+        .disabled(tutorial.showing)
         .collapsibleMenu("planner")
         .floatingCard()
     }
@@ -439,15 +452,15 @@ struct PlannerPanel: View {
         onPick: @escaping (DestinationSearch.Suggestion) -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(suggestions) { sug in
+            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, sug in
                 Button {
                     onPick(sug)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: GoldenLive.gap(8)) {
                         Image(systemName: icon(for: sug.kind))
                             .scaledFont(size: 13, weight: .semibold)
                             .foregroundStyle(sug.kind == .completion ? Color.secondary : Theme.cta)
-                            .frame(width: 18)
+                            .goldenFrame(width: 18)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(sug.title)
                                 .scaledFont(size: 14, weight: .semibold)
@@ -466,8 +479,8 @@ struct PlannerPanel: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 12)
+                    .goldenPadding(.vertical, 6)
+                    .goldenPadding(.horizontal, 12)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -478,13 +491,14 @@ struct PlannerPanel: View {
                 #if os(macOS)
                     .overlay { FirstClickCatcher { onPick(sug) } }
                 #endif
+                .topRow(index)
                 if sug.id != suggestions.last?.id {
                     Divider()
                 }
             }
         }
         .background(Color.black.opacity(0.03))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous))
     }
 
     private func icon(for kind: DestinationSearch.Suggestion.Kind) -> String {
@@ -502,7 +516,7 @@ struct PlannerPanel: View {
     /// One truth for "can Plan fire": the button's disabled state and its
     /// click-swallow fallback gesture must always agree.
     private var planEnabled: Bool {
-        !isWorking
+        !isWorking && !planRun.isRunning
             // Spaces only is no destination: Plan fired and failed on it.
             && !model.plannerDestination.trimmingCharacters(in: .whitespaces).isEmpty
             // GPS switched off with no start typed is no start: Plan fired and
@@ -606,8 +620,8 @@ struct PlannerPanel: View {
             Label(fav.name, systemImage: fav.symbol.systemImage)
                 .scaledFont(size: 13, weight: .semibold)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
+                .goldenPadding(.horizontal, 12)
+                .goldenFrame(minHeight: 34)
                 .background(Theme.fill(0.05))
                 .clipShape(Capsule())
         }
@@ -755,3 +769,39 @@ struct PlannerPanel: View {
         }
     }
 #endif
+
+/// The planner's switches. On the Mac the system switch loses its colour
+/// whenever the window is not the active one, so GPS looked switched off after
+/// a click outside the app. This one draws the same small switch and keeps
+/// its colour; a switch that cannot be used still dims.
+struct SteadySwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(macOS)
+            HStack(spacing: GoldenLive.gap(8)) {
+                configuration.label
+                Capsule()
+                    .fill(configuration.isOn ? Color.accentColor : Color.secondary.opacity(0.35))
+                    .goldenFrame(width: 32, height: 18)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle()
+                            .fill(.white)
+                            .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+                            .goldenPadding(1.5)
+                    }
+                    .animation(.easeInOut(duration: 0.15), value: configuration.isOn)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Rectangle())
+            .onTapGesture { configuration.isOn.toggle() }
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
+        #else
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        #endif
+    }
+}

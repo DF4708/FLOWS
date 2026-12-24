@@ -23,6 +23,13 @@ extension BadgeClustering.Item where Kind == HazardKind {
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    /// Places a Food search found: drawn as green stars (D-Q).
+    @ObservedObject private var foodStars = FoodSearchStars.shared
+    /// The walkthrough's "seen" flag (`Onboarding.seen`), watched so that
+    /// "Redo Walkthrough" brings the walkthrough back at once.
+    @AppStorage("flows.onboarding.seen") private var walkthroughSeen = false
+    /// The tutorial covers the screen while it shows (H1).
+    @ObservedObject private var tutorial = Tutorial.shared
     // Cold start frames CONUS instead of a blank void; the first GPS fix
     // narrows to the user's area (see onReceive below).
     @State private var camera: MapCameraPosition = .region(
@@ -33,12 +40,22 @@ struct ContentView: View {
     /// Navigation camera mode: follows GPS until the user pans; a re-center
     /// button restores following (Apple/Google Maps behavior).
     @State private var cameraFollows = true
+    /// The clock that gives the map back its usual view: 10 seconds after
+    /// the last map touch (owner rule 2026-11-14).
+    @State private var idleReturnTask: Task<Void, Never>?
+    @State private var frameTripTask: Task<Void, Never>?
+    /// The list place the trip framing also holds; see `showFocusedMark`.
+    @State private var framedPlaceID: String?
     /// The forward-facing chase view waits for the vehicle to actually MOVE:
     /// at GO the map holds a flat street-scale overview, and the first real
     /// motion (speed + course) pitches it into the heading-up chase — which
     /// then STAYS engaged through red lights (momentary stops must not flip
     /// the view back).
     @State private var chaseEngaged = false
+    /// The last real course the chase saw, and when it last moved the camera:
+    /// the camera eases toward that course and glides at the pace of the fixes.
+    @State private var chaseCourse: Double?
+    @State private var lastChaseAt: Date?
     /// Stable identity for the reach-circle tick: built inline, the publisher
     /// was recreated (and its 30 s countdown restarted) on every re-render —
     /// at ~1 Hz GPS ticks it never fired at all.
@@ -53,6 +70,8 @@ struct ContentView: View {
     /// span each fix (span × 111 km × 1.4) compounded a little every time
     /// the map re-centred, so a heading-up follow crept out over a drive.
     @State private var cameraDistance: Double = 0
+    /// Fuel stations was opened in this Trip Options visit: its lines stay up.
+    @State private var fuelLinesOn = false
     /// Where the vehicle marker is DRAWN. Slid toward each new fix rather
     /// than snapped to it — see VehicleTrack.
     @State private var drawnFix: CLLocationCoordinate2D?
@@ -371,6 +390,13 @@ struct ContentView: View {
         var longTerm = false
     }
     @State private var hazardInfo: HazardTapInfo?
+    /// How much the open card's score moves at its place ("σ"), looked up
+    /// once when the card opens; nil when it is not known.
+    @State private var hazardSigma: (card: UUID, value: Double?)?
+    /// The record families shown on the map as this hazard.
+    private func recordFamilies(kindName: String) -> [String] {
+        model.riskField.families.filter { HazardStyle.kind(forFamily: $0).name == kindName }
+    }
     /// A place on the map itself the driver tapped (Apple's own points of
     /// interest), waiting on "Add it to your trip?".
     @State private var pickedRaw: AnyHashable?
@@ -392,10 +418,8 @@ struct ContentView: View {
             set: { pickedRaw = $0.map(AnyHashable.init) })
     }
     /// What adding a tapped place did — shown for a few seconds.
-    @State private var placeNote: String?
     /// The map key steps aside while any chrome would sit on it
     /// (ChromeOverlapReporter decides).
-    @State private var legendYields = false
     /// How much of the map the driving chrome really covers, measured.
     @State private var chromeCover = ChromeCoverBox()
     /// The window's safe-area insets, for turning chrome frames into cover.
@@ -422,64 +446,129 @@ struct ContentView: View {
 
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
-        @Environment(\.verticalSizeClass) private var verticalSizeClass
         private var isCompact: Bool { sizeClass == .compact }
-        private var isShort: Bool { verticalSizeClass == .compact }
     #else
         private let isCompact = false
-        private let isShort = false
     #endif
 
     /// Golden-ratio metrics from the live window (see GoldenScale) — set by
     /// the GeometryReader below and pushed into the environment for every
     /// child, so all chrome sizes as a proportion of THIS window.
     @State private var golden = GoldenScale()
+    /// Where every floating window goes (WindowLayout does the math).
+    @StateObject private var registry = WindowRegistry()
+    /// Which left-menu screen is up, and the Plan Trip answer (P1, P3).
+    @StateObject private var stageModel = PlannerStageModel()
 
-    /// The legend belongs to the MAP: it only shows while most of the
-    /// window IS map — hidden when the choices panel covers a phone, when
-    /// a short (sideways) window is mostly planner, and behind the
-    /// first-launch vehicle card. Tucking those menus away (collapse)
-    /// brings the legend back.
+    /// The map key (the Risk window) shows unless the driver tucked it. The
+    /// window registry gives it room, or turns it into its icon when there is
+    /// none, so no size test lives here.
     private var legendHasRoom: Bool {
         !model.collapsedPanels.contains("legend") && legendWouldHaveRoom
     }
 
-    /// Whether this screen has room for the map key, tucked or not: the
-    /// tucked-menu tray shows the key's icon only where it can come back.
-    private var legendWouldHaveRoom: Bool {
-        guard model.mode != .navigating else { return false }
-        // Wide layouts used to return true unconditionally, so on an
-        // 11-inch iPad in portrait the key ran under the centred planner.
-        guard isCompact else {
-            // Wide layouts dock the choices panel on the LEFT (the choosing
-            // HStack), so while it is up the left gutter the key lives in is
-            // gone — on a landscape phone the key rendered straight through
-            // the panel's material. A tall window (iPad) parks it bottom-
-            // right instead; a short one has no room until the panel is
-            // tucked away.
-            if model.mode == .choosing, !model.collapsedPanels.contains("routes") {
-                return !isShort
-            }
-            return golden.legendFits
-        }
-        if model.needsVehicleOnboarding { return false }
-        if model.mode == .choosing {
-            return model.collapsedPanels.contains("routes")
-        }
-        return !isShort || model.collapsedPanels.contains("planner")
-    }
+    /// Whether this screen has a map key to bring back from the tray.
+    private var legendWouldHaveRoom: Bool { model.mode != .navigating }
 
     var body: some View {
         GeometryReader { geo in
             mainStack
                 .environment(\.golden, GoldenScale(size: geo.size))
+                // The same unit for the size helpers (`GoldenLive`).
+                .onChange(of: geo.size, initial: true) { _, size in
+                    GoldenLive.shared.set(GoldenScale(size: size))
+                }
+                .environmentObject(registry)
+                .environmentObject(stageModel)
+                .onChange(of: model.mode == .choosing) { _, now in
+                    if !now { stageModel.tripEnded() }
+                }
+                // Before the stage handler: leaving the Fuel stations list
+                // checks the plan while it is still drawn.
+                .onChange(of: stageModel.option) { old, new in
+                    syncFuelPlan(leftFuel: old == .fuel && new != .fuel)
+                    if old == .food || new == .food { refreshOvals() }
+                }
+                .onChange(of: stageModel.stage) { _, _ in
+                    refreshOvals()
+                    syncFuelPlan()
+                    frameTripSoon()
+                }
+                .onChange(of: model.highlightedRouteID) { _, _ in frameTripSoon() }
+                .onChange(of: foodStars.focusID) { _, id in showFocusedMark(id) }
+                .onChange(of: foodStars.places.isEmpty) { _, empty in
+                    if empty, framedPlaceID != nil {
+                        framedPlaceID = nil
+                        frameTripSoon()
+                    }
+                }
+                // The windows moved while a road is being chosen (the route
+                // menu came up, a side window opened or tucked): the road is
+                // framed again in the part they leave free. The first plan
+                // framed it before the menu had its place, and the road ran
+                // under the menu.
+                .onChange(of: tripFrameKey) { _, key in
+                    guard key != nil, idleReturnTask == nil, model.poi.touristDetail == nil
+                    else { return }
+                    frameTripSoon()
+                }
+                .onChange(of: model.mealTimingOn) { _, _ in refreshOvals() }
+                .onChange(of: stageModel.routeID) { _, _ in
+                    refreshOvals()
+                    syncFuelPlan()
+                }
+                .onChange(of: model.plannedStops.map(\.id)) { _, _ in syncFuelPlan() }
+                // Trip Options is only ever open for a road that is still
+                // offered. A stop added or taken off plans the roads again:
+                // the options stay open on the best of the new roads.
+                .onChange(of: model.routeChoices.map(\.id)) { _, ids in
+                    if stageModel.stage == .tripOptions,
+                        stageModel.routeID.map({ !ids.contains($0) }) ?? true
+                    {
+                        if !ids.isEmpty, Set(ids) == model.stopReplanRouteIDs {
+                            let best = model.highlightedRouteID
+                            stageModel.routeID = best.flatMap { ids.contains($0) ? $0 : nil } ?? ids[0]
+                        } else {
+                            stageModel.backToRoutes()
+                        }
+                    }
+                }
+                // A filter can hide a road after the driver picked it (map data
+                // that arrives late, a check that fails closed). Its options
+                // close then: their GO must not start a road no longer offered.
+                .onChange(of: stageModel.stage == .tripOptions ? model.filteredChoices.map(\.id) : []) { _, _ in
+                    if stageModel.stage == .tripOptions, let id = stageModel.routeID,
+                        model.routeChoices.contains(where: { $0.id == id }), !model.isOffered(id)
+                    {
+                        stageModel.backToRoutes()
+                    }
+                }
+                // Under the walkthrough the map and planner are covered, so a
+                // screen reader must not reach them either.
+                .accessibilityHidden((!walkthroughSeen && model.onboarded) || tutorial.showing)
+                .overlay {
+                    // The walkthrough shows again after "Redo Walkthrough".
+                    // The very first run shows it through WelcomeCard.
+                    if !walkthroughSeen && model.onboarded {
+                        WalkthroughView()
+                    } else if tutorial.showing {
+                        TutorialView()
+                    }
+                }
                 .onChange(of: geo.size, initial: true) { _, size in
                     golden = GoldenScale(size: size)
+                    // The chrome origin is the safe rect, so no extra insets.
+                    registry.setScreen(size, safe: EdgeInsets())
                 }
                 .onChange(of: geo.safeAreaInsets, initial: true) { _, insets in
                     safeInsets = insets
                 }
         }
+        #if FLOWS_SWEEP
+            .sweepSized()
+            .sweepHost(model: model, registry: registry, stage: stageModel)
+            .demoTripHost(model: model, stage: stageModel)
+        #endif
     }
 
     /// Whether a detail card is open: a tapped hazard, a tourist stop or the
@@ -487,7 +576,14 @@ struct ContentView: View {
     /// chrome, never inside the cards' scroll.)
     private var hasDetailCards: Bool {
         model.poi.touristDetail != nil || hazardInfo != nil
-            || model.showTowingCard || pickedFeature != nil || placeNote != nil
+            || towingInDetailColumn || pickedFeature != nil
+    }
+
+    /// While driving, Towing shows in the drive bar's own window, right above
+    /// the bar (NavigationHUD.cardsContent); only the planning screens keep it
+    /// in the detail column.
+    private var towingInDetailColumn: Bool {
+        model.showTowingCard && model.mode != .navigating
     }
 
     /// The detail cards, stacked in one column with the most urgent last, so
@@ -501,7 +597,7 @@ struct ContentView: View {
     /// chrome now places this column inside its own bottom stack, above the
     /// planner, the route list or the drive bar, so there is nothing to guess.
     private var detailCards: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: GoldenLive.gap(8)) {
             if let stop = model.poi.touristDetail {
                 TouristStopCard(stop: stop) { model.poi.touristDetail = nil }
                     // A new card per stop: the last stop's late answers
@@ -512,13 +608,11 @@ struct ContentView: View {
             if let info = hazardInfo {
                 hazardCard(info)
             }
-            if model.showTowingCard {
+            if towingInDetailColumn {
                 TowingCard()
             }
             if let feature = pickedFeature {
                 placeCard(feature)
-            } else if let note = placeNote {
-                placeNoteChip(note)
             }
         }
     }
@@ -527,66 +621,74 @@ struct ContentView: View {
     /// interest — a Starbucks, a park): "Add it to your trip?" — yes makes
     /// it a stop (or, with no trip yet, the destination).
     private func placeCard(_ feature: MapFeature) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "mappin.circle.fill")
-                .scaledFont(size: 22, weight: .bold)
-                .foregroundStyle(Theme.cta)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(feature.title ?? "This place")
-                    .scaledFont(size: 15, weight: .bold)
-                    .lineLimit(2)
-                Text(
-                    model.mode == .planning
-                        ? "Make it your destination?"
-                        : "Add it to your trip?"
-                )
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+        // The two buttons stand beside the words on every screen; a long
+        // name takes a second line. Under the words they left a blank band
+        // beside the name and another beside the buttons (owner, 2026-11-16:
+        // a pop-up with blank space is shrunk).
+        // The box is no wider than its words and buttons need, on a golden
+        // cut of its place.
+        GoldenHug {
+            HStack(spacing: GoldenLive.gap(10)) {
+                placeCardWords(feature)
+                Spacer(minLength: 4)
+                placeCardButtons(feature)
             }
-            Spacer(minLength: 4)
-            Button(model.mode == .planning ? "Go there" : "Add") {
-                Task {
-                    let item = Self.mapItem(for: feature)
-                    pickedRaw = nil
-                    showPlaceNote(await model.addToTrip(item))
-                }
-            }
-            .scaledFont(size: 14, weight: .heavy)
-            .buttonStyle(.plain)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .background(Theme.cta)
-            .foregroundStyle(Theme.onCTA)
-            .clipShape(Capsule())
-            Button("No") { pickedRaw = nil }
-                .scaledFont(size: 14, weight: .bold)
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 36)
-                .background(Theme.fill(0.06))
-                .clipShape(Capsule())
+            .floatingCard()
         }
-        .floatingCard()
         .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
     }
 
-    /// What adding the place did, for a few seconds.
-    private func placeNoteChip(_ note: String) -> some View {
-        Label(note, systemImage: "checkmark.circle.fill")
-            .scaledFont(.footnote, weight: .semibold)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Theme.cardBackground)
-            .clipShape(Capsule())
-            .shadow(color: Theme.cardShadow, radius: 8, y: 3)
+    @ViewBuilder private func placeCardWords(_ feature: MapFeature) -> some View {
+        Image(systemName: "mappin.circle.fill")
+            .scaledFont(size: 22, weight: .bold)
+            .foregroundStyle(Theme.cta)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(feature.title ?? "This place")
+                .scaledFont(size: 15, weight: .bold)
+                .lineLimit(2)
+            // The Add button says it already (owner, 2026-11-16): no
+            // "Add it to your trip?" line under the name.
+            if model.mode == .planning {
+                Text("Make it your destination?")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            // Open or closed and until when, and the number to call
+            // (owner, 2026-11-14), when they are known. Only a business:
+            // a town's name on the map ("Crystal Lake") brought back the
+            // hours and number of some shop of that name.
+            if feature.kind == .pointOfInterest {
+                PlaceFactsLookup(
+                    name: feature.title ?? "", coordinate: feature.coordinate, asksMap: true,
+                    holdsLine: true
+                )
+                .scaledFont(.caption)
+            }
+        }
     }
 
-    private func showPlaceNote(_ note: String) {
-        placeNote = note
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
-            if placeNote == note { placeNote = nil }
+    @ViewBuilder private func placeCardButtons(_ feature: MapFeature) -> some View {
+        Button(model.mode == .planning ? "Go there" : "Add") {
+            Task {
+                let item = Self.mapItem(for: feature)
+                pickedRaw = nil
+                model.showPlaceNote(await model.addToTrip(item))
+            }
         }
+        .scaledFont(size: 14, weight: .heavy)
+        .buttonStyle(.plain)
+        .goldenPadding(.horizontal, 14)
+        .goldenFrame(minHeight: 36)
+        .background(Theme.cta)
+        .foregroundStyle(Theme.onCTA)
+        .clipShape(Capsule())
+        Button("No") { pickedRaw = nil }
+            .scaledFont(size: 14, weight: .bold)
+            .buttonStyle(.plain)
+            .goldenPadding(.horizontal, 12)
+            .goldenFrame(minHeight: 36)
+            .background(Theme.fill(0.06))
+            .clipShape(Capsule())
     }
 
     /// A tapped map place as a stop: its name, its point and its kind (a
@@ -601,20 +703,6 @@ struct ContentView: View {
     private var mainStack: some View {
         ZStack {
             mapLayer
-            // Legend first: it is BACKGROUND — every input and information
-            // box (planner, cards, banners) draws over it, never under it.
-            // On the route screen the key sits in the chrome's own stack,
-            // under the trip pill (PlanningChrome); everywhere else it is a
-            // corner of the map.
-            if legendHasRoom, model.mode != .choosing {
-                LegendCard(isCompact: isCompact, checking: viewportSweeping)
-                    // The key is background: while a menu, card or banner
-                    // would sit on it, it steps aside instead of covering or
-                    // being covered, and comes back when the space is clear.
-                    .opacity(legendYields ? 0 : 1)
-                    .allowsHitTesting(!legendYields)
-                    .animation(.easeInOut(duration: 0.2), value: legendYields)
-            }
             // Every menu, card and banner, the tucked-menu icons and the
             // instruments live INSIDE the chrome's own stacks. The icon tray,
             // the planning alert banner, the bottom card slot and the Mac
@@ -623,6 +711,7 @@ struct ContentView: View {
             // cannot overlap its own rows.
             chromeLayer
         }
+        .coordinateSpace(.named("chrome"))
         .overlayPreferenceValue(ChromeFramesKey.self) { anchors in
             GeometryReader { proxy in
                 ChromeOverlapReporter(
@@ -630,7 +719,6 @@ struct ContentView: View {
                         .sorted { $0.id < $1.id },
                     size: proxy.size,
                     insets: safeInsets,
-                    legendYields: $legendYields,
                     cover: chromeCover)
             }
         }
@@ -667,20 +755,28 @@ struct ContentView: View {
             guard model.mode == .navigating, cameraFollows, let g = guidance,
                 let coord = model.location.coordinate
             else { return }
+            let wasEngaged = chaseEngaged
             if !chaseEngaged, model.location.speed > 1.2,
                 model.location.course >= 0
             {
                 chaseEngaged = true
             }
             // Course is -1 (unknown) when stopped: the chase keeps the last
-            // heading it had. Falling to 0 swung the pitched view north-up
+            // course it had. Falling to 0 swung the pitched view north-up
             // at every red light the chase is meant to survive.
-            let heading =
+            if model.location.course >= 0 { chaseCourse = model.location.course }
+            let course = chaseCourse ?? chaseAngle?.heading ?? 0
+            // The camera swings round AFTER the vehicle: a turn shows the
+            // vehicle's side until the camera is behind it again (owner,
+            // 2026-11-20). The first chase frame takes the course outright.
+            let heading: Double =
                 !chaseEngaged
                 ? 0
-                : model.location.course >= 0
-                    ? model.location.course
-                    : chaseAngle?.heading ?? 0
+                : wasEngaged
+                    ? VehicleTrack.easedHeading(
+                        from: chaseAngle?.heading ?? course, to: course,
+                        fraction: VehicleTrack.cameraCatchUp)
+                    : course
             let distance = model.cameraAltitude(
                 auto: chaseEngaged ? g.cameraAltitude : g.cameraAltitude * 1.4)
             // Keep the vehicle in the middle of the map the driver can SEE,
@@ -689,7 +785,15 @@ struct ContentView: View {
             // or closing never changes it.
             let pitch: Double = chaseEngaged ? (model.show3DMap ? 66 : 55) : 0
             chaseAngle = (heading, pitch)
+            // Glide at the pace of the fixes, the same linear slide the
+            // marker takes, so the map moves smoothly under a still vehicle
+            // instead of starting and stopping each second (owner,
+            // 2026-11-20: "smooth rather than hopping").
+            let now = Date()
+            let gap = lastChaseAt.map { now.timeIntervalSince($0) } ?? 1
+            lastChaseAt = now
             moveCamera(
+                glide: wasEngaged ? VehicleTrack.slideSeconds(gap: gap) : nil,
                 .camera(
                     MapCamera(
                         centerCoordinate: CameraZoom.chaseCenter(
@@ -748,6 +852,12 @@ struct ContentView: View {
                         center: fix.coordinate,
                         latitudinalMeters: 120_000, longitudinalMeters: 120_000)))
         }
+        .onChange(of: model.poi.touristDetail?.id) { old, new in
+            // The tourist card closed on the route screen: the map goes back
+            // to the whole route (D-K).
+            guard old != nil, new == nil, model.mode == .choosing else { return }
+            frameTrip()
+        }
         .onChange(of: model.poi.selected?.id) { _, _ in
             // POI quick action: zoom OUT to show both the vehicle and the
             // selected hit so the driver sees where it is relative to them.
@@ -777,9 +887,15 @@ struct ContentView: View {
                         dy: -rect.height * 0.4 - 3000)))
         }
         #if os(iOS)
-            // iOS keeps the system sheet (it owns swipe-down dismissal); the
-            // macOS panel presentation lives in the ZStack above.
-            .sheet(isPresented: $model.showSettings) {
+            // iOS keeps the system sheet while planning (it owns swipe-down
+            // dismissal). While driving, Settings is a window of the drive
+            // screen, held under the live directions: a dragged system sheet
+            // rode up over them (owner: nothing covers the directions).
+            .sheet(
+                isPresented: Binding(
+                    get: { model.showSettings && model.mode != .navigating },
+                    set: { model.showSettings = $0 })
+            ) {
                 SettingsSheet()
                 .environmentObject(model)
                 // Inside the sheet: it is presented into its own environment
@@ -830,6 +946,8 @@ struct ContentView: View {
                 // guidance chase pitches it forward-facing then.
                 cameraFollows = true
                 chaseEngaged = false
+                chaseCourse = nil
+                lastChaseAt = nil
                 let target =
                     model.location.coordinate
                     ?? model.navigation.route.flatMap { firstCoordinate(of: $0) }
@@ -945,7 +1063,9 @@ struct ContentView: View {
                     }
                     _ = model.collapsedPanels.insert("legend")
                 }
-            case "drive":
+            case "drive", "crash":
+                // "crash" shows only the check-in card (the tutorial's picture).
+                let crashOnly = ProcessInfo.processInfo.environment["FLOWS_DEMO"] == "crash"
                 // The same check while driving: plan Madison to Milwaukee,
                 // start the first route, then open the radio, the towing
                 // card and a hazard card together above the drive bar.
@@ -960,6 +1080,10 @@ struct ContentView: View {
                     else { return }
                     model.select(route: first)
                     try? await Task.sleep(for: .seconds(1))
+                    if crashOnly {
+                        model.crash.showCheckInForLayoutDemo()
+                        return
+                    }
                     _ = model.collapsedPanels.insert("fuel")
                     model.showTowingCard = true
                     model.showRadioCardRequested = true
@@ -1313,6 +1437,17 @@ struct ContentView: View {
                                 && abs(hz.coordinate.longitude - r.center.longitude) < r.span.longitudeDelta / 2
                         }
                         viewportHazards = found + kept
+                        // Each reading is one more example of how this place's
+                        // score moves (the "σ" on the risk card): the day's
+                        // highest per ZIP and hazard, in the records file.
+                        var familiesByKind: [String: [String]] = [:]
+                        for hz in found {
+                            let name = hz.kind.name
+                            let families = familiesByKind[name] ?? recordFamilies(kindName: name)
+                            familiesByKind[name] = families
+                            model.riskField.noteReading(
+                                kindName: name, families: families, at: hz.coordinate, score: hz.score, now: now)
+                        }
                         merged = viewportHazards
                         // Once per sweep, not per render: the areas and their icons
                         // (one per area, from the areas themselves). This sweep's ZIP
@@ -1502,7 +1637,7 @@ struct ContentView: View {
     /// walker on the station walk, train/bus once aboard (nearest-leg by GPS),
     /// so arriving at the station naturally transitions the icon.
     private var travelerMarker: some View {
-        let (symbol, color): (String, Color) = {
+        let other: (String, Color)? = {
             if let itin = model.transitItinerary {
                 let rail =
                     itin.mode.lowercased().contains("rail")
@@ -1531,50 +1666,49 @@ struct ContentView: View {
                 }
             }
             if model.walkingMode { return ("figure.walk", .green) }
-            // The driver's own vehicle, drawn from the angle the camera is
-            // actually looking from: the roof flat on the map, the back when
-            // following behind, the front when the camera faces it. Flat art
-            // swapped per aspect, not a 3D model — which is all a marker
-            // this size needs to read as having a direction.
-            // The angle the CHASE just set, when it owns the camera —
-            // otherwise the last settled one from a free pan.
-            let camHeading = chaseAngle?.heading ?? cameraHeading
-            let camPitch = chaseAngle?.pitch ?? cameraPitch
-            let aspect = VehicleAspect.forCamera(
-                pitchDegrees: camPitch,
-                relativeBearing: camHeading - (drawnHeading ?? camHeading))
-            return (
-                model.vehicleShape.symbol(aspect),
-                Self.markerColor(model.vehicleColorName)
-            )
+            return nil
         }()
-        // Heading-up camera already rotates the WORLD to the course — rotating
-        // the marker again pointed it wrong by 2×course. On a free camera,
-        // rotate by heading MINUS the retained camera heading: a pan mid-drive
-        // keeps the heading-up world, so assuming north-up re-created the
-        // double-rotation this comment warns about.
+        if let other {
+            return VehicleMapIcon(symbol: other.0, color: other.1)
+        }
+        // The driver's own vehicle, drawn from the angle the camera is
+        // actually looking from: the roof flat on the map, the back when
+        // following behind, a side in a turn, the front when the camera
+        // faces it. Flat art swapped per aspect, not a 3D model, which is
+        // all a marker this size needs to read as having a direction.
         //
-        // The heading used is the marker's OWN smoothed one, the same value
-        // that picked the drawing above — a raw course reading here would
-        // let the icon's rotation and its front/back/side view disagree, and
-        // would jitter on GPS course noise the smoothing exists to absorb.
-        let markerHeading = drawnHeading
-        let rotate =
-            model.mode == .navigating && markerHeading != nil
-            && !cameraFollows
-        // A fixed glyph: the disc is a fixed size, so a glyph that grew with
-        // the text-size setting was cut off by the circle at large sizes.
-        return Image(systemName: symbol)
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
-            .background(color.gradient)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(.white, lineWidth: 2.5))
-            .shadow(radius: 3)
-            .rotationEffect(
-                .degrees(
-                    rotate ? (markerHeading ?? 0) - cameraHeading : 0))
+        // Only a live drive draws the vehicle alone and swaps its views;
+        // every other screen keeps the round marker as it was (owner,
+        // 2026-11-16).
+        let camPitchNow = chaseAngle?.pitch ?? cameraPitch
+        // Route picking and trip planning show the plain round icon of the
+        // vehicle type, the same from every camera angle; the drawn views
+        // belong to the live drive only (owner, 2026-11-19).
+        guard model.mode == .navigating else {
+            return VehicleMapIcon(
+                symbol: model.vehicleShape.symbol(.side),
+                color: Self.markerColor(model.vehicleColorName))
+        }
+        //
+        // The angle the CHASE just set, when it owns the camera; otherwise
+        // the last settled one from a free pan. The heading is the marker's
+        // OWN smoothed one: a raw course reading would jitter on GPS noise
+        // the smoothing exists to absorb. Every turn of the art is the
+        // heading MINUS the camera's, because a heading-up camera already
+        // turns the world to the course.
+        let camHeading = chaseAngle?.heading ?? cameraHeading
+        let moving = model.mode == .navigating && drawnHeading != nil
+        let drawing = VehicleAspect.drawing(
+            pitchDegrees: camPitchNow,
+            relativeBearing: moving ? camHeading - (drawnHeading ?? camHeading) : 0,
+            following: cameraFollows && chaseAngle != nil)
+        let art = model.vehicleShape.art(drawing)
+        return VehicleMapIcon(
+            symbol: art.symbol,
+            color: Self.markerColor(model.vehicleColorName),
+            rotation: .degrees(art.turnDegrees),
+            puck: false,
+            mirrored: art.mirrored)
     }
 
     /// Which itinerary leg the traveler is currently ON: nearest leg polyline
@@ -1613,10 +1747,89 @@ struct ContentView: View {
         .filter { $0.id != model.highlightedRouteID }
     }
 
+    /// The part of the window no window covers while a road is being chosen:
+    /// right of the left menu, left of the right column's windows and icons.
+    private var freeMapArea: CGRect { registry.freeMapArea(golden.size) }
+
+    /// Show the whole chosen road in the part of the map no window covers.
+    private func frameTrip() {
+        guard model.mode == .choosing, model.transitItinerary == nil,
+            let route = model.routeChoices.first(where: { $0.id == model.highlightedRouteID }),
+            let rect = CameraZoom.usableRect(framedBounds(route))
+        else { return }
+        if registry.windowClass == .phone {
+            // Upright phone: the free part is the band between the trip
+            // strip at the top and the windows stacked up from the bottom.
+            // On its side: the part right of the menu and left of the icons
+            // (with no framing there, a turn left the road behind the menu).
+            // The map runs under the safe edges, so its own size is the safe
+            // size plus them. (The shifted framing left the trip's start
+            // under the island.)
+            let band = freeMapArea
+            guard band.height > GoldenLive.gap(48), band.width > GoldenLive.gap(48) else { return }
+            let free = CGRect(
+                x: safeInsets.leading + band.minX, y: safeInsets.top + band.minY, width: band.width,
+                height: band.height)
+            let whole = CGSize(
+                width: golden.size.width + safeInsets.leading + safeInsets.trailing,
+                height: golden.size.height + safeInsets.top + safeInsets.bottom)
+            moveCamera(.rect(CameraZoom.rectShowing(rect, inside: free, of: whole)))
+            return
+        }
+        moveCamera(.rect(CameraZoom.rectShowing(rect, inside: freeMapArea, of: golden.size)))
+    }
+
+    /// The road, widened to hold the list place the driver pressed when its
+    /// mark was outside the map (owner, 2026-11-15: a pressed option is
+    /// highlighted on the route, so it has to be in view).
+    private func framedBounds(_ route: PlannedRoute) -> MKMapRect {
+        let road = route.fullPolyline.boundingMapRect
+        guard let id = framedPlaceID, let place = foodStars.places.first(where: { $0.id == id })
+        else { return road }
+        return road.union(MKMapRect(origin: MKMapPoint(place.coordinate), size: MKMapSize(width: 1, height: 1)))
+    }
+
+    /// A list row or a map mark was pointed at. A mark the map does not show
+    /// is brought into view with the road; one already in view moves nothing.
+    private func showFocusedMark(_ id: String?) {
+        guard model.mode == .choosing, let id,
+            let place = foodStars.places.first(where: { $0.id == id }),
+            let region = visibleRegion, region.span.latitudeDelta > 0, region.span.longitudeDelta > 0
+        else { return }
+        // Where the mark stands in the window, as a share of the map shown.
+        let x = (place.coordinate.longitude - region.center.longitude) / region.span.longitudeDelta + 0.5
+        let y = (region.center.latitude - place.coordinate.latitude) / region.span.latitudeDelta + 0.5
+        let at = CGPoint(x: x * golden.size.width, y: y * golden.size.height)
+        let free = registry.windowClass == .phone ? CGRect(origin: .zero, size: golden.size) : freeMapArea
+        if free.insetBy(dx: GoldenLive.gap(24), dy: GoldenLive.gap(24)).contains(at) { return }
+        framedPlaceID = id
+        frameTrip()
+    }
+
+    /// The windows take their new places first; then the trip is framed
+    /// between them.
+    private func frameTripSoon() {
+        frameTripTask?.cancel()
+        frameTripTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            frameTrip()
+        }
+    }
+
+    /// The free part of the map while a road is being chosen; nil otherwise.
+    private var tripFrameKey: CGRect? {
+        model.mode == .choosing ? freeMapArea : nil
+    }
+
     /// Camera moves WE initiate, stamped so gesture detection can ignore them.
-    private func moveCamera(_ position: MapCameraPosition) {
+    /// `glide` moves at an even pace for that many seconds (the following
+    /// chase); otherwise the move eases in and out.
+    private func moveCamera(glide: TimeInterval? = nil, _ position: MapCameraPosition) {
         programmaticCameraMove = Date()
-        withAnimation(.easeInOut(duration: 0.8)) { camera = position }
+        let animation: Animation =
+            glide.map { .linear(duration: $0) } ?? .easeInOut(duration: 0.8)
+        withAnimation(animation) { camera = position }
     }
 
     /// The flight-phase camera for an active plane itinerary: altitude from
@@ -1660,9 +1873,44 @@ struct ContentView: View {
 
     @Namespace private var mapScope
 
+    /// The fuel lines of the road picked in Trip Options: up only while Fuel
+    /// stations is open (owner, 2026-11-20), redrawn as stations are added.
+    /// Leaving the list with too few stations says so (P9).
+    private func syncFuelPlan(leftFuel: Bool = false) {
+        guard model.mode == .choosing else { return }
+        if leftFuel { model.warnShortFuelPlan() }
+        fuelLinesOn = stageModel.stage == .tripOptions && stageModel.option == .fuel
+        model.fuelPlanRouteID = fuelLinesOn ? stageModel.routeID : nil
+        model.recomputeFuelPlan()
+    }
+
+    private func refreshOvals() {
+        stageModel.refreshOvals(
+            route: model.routeChoices.first { $0.id == stageModel.routeID },
+            timed: model.mealTimingOn)
+    }
+
+    /// The west and east ends of the road the meal ovals sit on.
+    private var ovalRoadWestEast: ClosedRange<Double>? {
+        guard let route = model.routeChoices.first(where: { $0.id == stageModel.routeID }) else {
+            return nil
+        }
+        let rect = route.fullPolyline.boundingMapRect
+        guard !rect.isNull, rect.size.width > 0 else { return nil }
+        let west = MKMapPoint(x: rect.minX, y: rect.midY).coordinate.longitude
+        let east = MKMapPoint(x: rect.maxX, y: rect.midY).coordinate.longitude
+        return west < east ? west...east : nil
+    }
+
     /// Everything drawn on the map, in drawing order (first is lowest).
     @MapContentBuilder
     private var mapLayers: some MapContent {
+        if stageModel.stage == .tripOptions, !stageModel.ovals.isEmpty {
+            MealOvalsLayer(ovals: stageModel.ovals, westEast: ovalRoadWestEast)
+        }
+        if let plan = model.fuelPlan, !plan.points.isEmpty {
+            FuelLinesLayer(points: plan.points, cameraDistance: cameraDistance)
+        }
         // OFFLINE LIFELINE: the recorded breadcrumb trail — the way you
         // came, drawable with zero network. Orange dashes, newest at the
         // vehicle; follow it backward to walk out the way you came in.
@@ -1689,9 +1937,9 @@ struct ContentView: View {
                 Annotation(saved.destinationName, coordinate: end) {
                     // Fixed glyph in a fixed disc (see travelerMarker).
                     Image(systemName: "flag.checkered")
-                        .font(.system(size: 14, weight: .bold))
+                        .goldenFont(size: 14, weight: .bold)
                         .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
+                        .goldenFrame(width: 30, height: 30)
                         .background(Color.purple)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(.white, lineWidth: 2))
@@ -1741,13 +1989,13 @@ struct ContentView: View {
                 .stroke(Theme.riskRed.opacity(0.7), lineWidth: 2)
             Annotation("", coordinate: incident) {
                 ZStack {
-                    Circle().fill(Theme.riskRed).frame(width: 34, height: 34)
+                    Circle().fill(Theme.riskRed).goldenFrame(width: 34, height: 34)
                     // Fixed glyph in a fixed disc (see travelerMarker).
                     Image(
                         systemName: warning.vehicleEntity?.kind.symbol
                             ?? "exclamationmark.octagon.fill"
                     )
-                    .font(.system(size: 16, weight: .bold))
+                    .goldenFont(size: 16, weight: .bold)
                     .foregroundStyle(.white)
                 }
                 .overlay(Circle().stroke(.white, lineWidth: 2))
@@ -1773,10 +2021,10 @@ struct ContentView: View {
             Annotation("", coordinate: camera.coordinate) {
                 ZStack {
                     Circle().fill(Color.black.opacity(0.85))
-                        .frame(width: 26, height: 26)
+                        .goldenFrame(width: 26, height: 26)
                     // Fixed glyph in a fixed disc (see travelerMarker).
                     Image(systemName: camera.kind.symbol)
-                        .font(.system(size: 12, weight: .bold))
+                        .goldenFont(size: 12, weight: .bold)
                         .foregroundStyle(Theme.onDark)
                 }
                 .overlay(Circle().stroke(Theme.riskYellow, lineWidth: 2))
@@ -1879,15 +2127,29 @@ struct ContentView: View {
             // stay: the storm is over that ground whichever way you cross
             // it, and it is the reason this app exists.
             if model.transitItinerary == nil {
-                ForEach(grayAlternates) { alt in
-                    MapPolyline(alt.route.polyline)
-                        .stroke(Color.gray.opacity(0.55), lineWidth: 5)
+                // T2: grey roads first, the chosen one last, in the order the
+                // engine gives, so a new choice always lands on top.
+                // In Trip Options the road is already picked: it is drawn
+                // alone, with no grey road beside or over it (owner).
+                let drawn =
+                    (stageModel.stage == .tripOptions ? [] : grayAlternates)
+                    + (model.routeChoices.first { $0.id == model.highlightedRouteID }.map { [$0] } ?? [])
+                // Every grey road first, then the selected one, always last.
+                // A grey road is drawn only where it leaves the chosen one:
+                // the chosen road is see-through, and grey under it dulled it.
+                let picked = drawn.first { $0.id == model.highlightedRouteID }
+                ForEach(drawn.filter { $0.id != model.highlightedRouteID }) { route in
+                    let runs = GreyRuns.of(route, picked: picked)
+                    ForEach(runs.indices, id: \.self) { i in
+                        MapPolyline(points: runs[i])
+                            .stroke(Color.gray.opacity(0.35), lineWidth: 5)
+                            .mapOverlayLevel(level: .aboveRoads)
+                    }
                 }
-                if let hl = model.routeChoices
-                    .first(where: { $0.id == model.highlightedRouteID })
-                {
-                    riskStrokedRoute(hl)
-                    if model.show3DMap { steepGradeMarkers(hl) }
+                ForEach(drawn.filter { $0.id == model.highlightedRouteID }) { route in
+                    riskStrokedRoute(route, level: .aboveLabels, opacity: Self.choosingRouteOpacity)
+                    if model.show3DMap { steepGradeMarkers(route) }
+                    tollMarkers(route)
                 }
             }
             // Public-transit itinerary drawn IN FLOWS: walk legs (real
@@ -1938,8 +2200,19 @@ struct ContentView: View {
                             style: StrokeStyle(lineWidth: 5, dash: [8, 6]))
                 }
             }
-            riskStrokedRoute(route)
+            if let lead = Self.leadIn(
+                vehicle: model.location.coordinate, routeStart: firstCoordinate(of: route),
+                alongMeters: model.navigation.guidance?.alongMeters ?? 0)
+            {
+                MapPolyline(coordinates: lead)
+                    .stroke(
+                        Self.driveGreen.opacity(Self.drivingRouteOpacity),
+                        style: StrokeStyle(lineWidth: 6, lineCap: .round, dash: [2, 10]))
+            }
+            riskStrokedRoute(route, opacity: Self.drivingRouteOpacity, bold: true)
+            trafficOverlay(route)
             if model.show3DMap { steepGradeMarkers(route) }
+            tollMarkers(route)
             // Long walking estimate: the accurate Apple pedestrian path for
             // the stretch right ahead, drawn (bright green, solid) over the
             // big-picture road route — real sidewalks locally, road-based
@@ -1962,6 +2235,131 @@ struct ContentView: View {
                 poiPin(ranked)
             }
         }
+
+        // A place already added to the trip is drawn once, as its pinned mark.
+        ForEach(spacedListPlaces) { place in
+            Annotation(BrandMark.displayName(place.name), coordinate: place.coordinate) {
+                listMark(place, kind: foodStars.kind)
+            }
+        }
+
+        // Stops added to the trip stay pinned on the road in their own colour,
+        // whichever list is open (owner 2026-11-15).
+        ForEach(model.plannedStops) { stop in
+            Annotation(BrandMark.displayName(stop.name), coordinate: stop.item.placemark.coordinate) {
+                addedMark(stop)
+            }
+        }
+        // The same marks on the drive: the stops being driven to stay pinned
+        // until the trip ends.
+        if model.mode == .navigating {
+            ForEach(model.drivePins) { stop in
+                Annotation(BrandMark.displayName(stop.name), coordinate: stop.item.placemark.coordinate) {
+                    addedMark(stop)
+                }
+            }
+        }
+    }
+
+    /// The open list's marks, thinned so they never pile up on the map
+    /// (owner 2026-11-20): the list arrives best first (StopRanking: Buc-ee's
+    /// and truck stops like Love's first, then the least time off the road,
+    /// picks and stars), and a mark is drawn only when no better one stands
+    /// within a tenth of the visible map. Zooming in leaves room for more.
+    /// The lit place always shows; the list rows stay complete.
+    private var spacedListPlaces: [AlongPlace] {
+        let open = foodStars.places.filter { addedStop(for: $0) == nil }
+        guard open.count > 1 else { return open }
+        let top = Double(open.count + 1)
+        let items = open.enumerated().map { i, place in
+            BadgeClustering.Item(
+                coordinate: place.coordinate, kind: place.id,
+                score: foodStars.lit(place.id) ? top : Double(open.count - i))
+        }
+        let kept = Set(
+            BadgeClustering.declutter(items, minSeparationMeters: badgeSpacingMeters * 0.6).map(\.kind))
+        return open.filter { kept.contains($0.id) }
+    }
+
+    /// The added stop a list place stands for, when it is on the trip.
+    private func addedStop(for place: AlongPlace) -> AppModel.PlannedStop? {
+        model.plannedStopIndex(name: place.name, coordinate: place.coordinate)
+            .map { model.plannedStops[$0] }
+    }
+
+    /// The row of the open list an added stop came from, when that list shows it.
+    private func listPlace(for stop: AppModel.PlannedStop) -> AlongPlace? {
+        let c = stop.item.placemark.coordinate
+        return foodStars.places.first {
+            $0.name == stop.name && abs($0.coordinate.latitude - c.latitude) < 0.0005
+                && abs($0.coordinate.longitude - c.longitude) < 0.0005
+        }
+    }
+
+    /// The disc every list and added mark shares; a lit one is larger with a
+    /// bright ring so it stands out among its neighbours.
+    private func markDisc(symbol: String, color: Color, lit: Bool) -> some View {
+        Image(systemName: symbol)
+            .goldenFont(size: lit ? 17 : 13, weight: .bold)
+            .foregroundStyle(Color.white)
+            .goldenFrame(width: lit ? 38 : 28, height: lit ? 38 : 28)
+            .background(color)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(lit ? Color.yellow : .white, lineWidth: lit ? 3 : 1.5))
+            .shadow(radius: lit ? 5 : 2)
+            .animation(.easeOut(duration: 0.15), value: lit)
+    }
+
+    /// A stop added to the trip: pressing it lights its row when its list is open.
+    private func addedMark(_ stop: AppModel.PlannedStop) -> some View {
+        let place = listPlace(for: stop)
+        let lit = place.map { foodStars.lit($0.id) } ?? false
+        return Button {
+            if let place { foodStars.pressedOnMap(place.id) }
+        } label: {
+            markDisc(symbol: stop.symbol, color: AddedStopMark.color, lit: lit)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            guard let place else { return }
+            if inside {
+                foodStars.hoverID = place.id
+            } else if foodStars.hoverID == place.id {
+                foodStars.hoverID = nil
+            }
+        }
+        .accessibilityLabel("On your trip: \(BrandMark.displayName(stop.name))")
+    }
+
+    /// One mark for a place in the open Trip Options list. Tourist stops and
+    /// Food wear the green star (poiPin's look); the other lists wear their
+    /// own picture on the same green disc. Pressing a mark lights it and
+    /// brings its row into view; a tourist star also opens its card.
+    private func listMark(_ place: AlongPlace, kind: PlaceKind) -> some View {
+        let star = kind == .tourist || kind == .food
+        let symbol =
+            star
+            ? POIService.Kind.tourist.symbol
+            : (place.isPublicToilet ? "toilet.fill" : PlaceListView.symbol(place.icon))
+        return Button {
+            foodStars.pressedOnMap(place.id)
+            guard kind == .tourist else { return }
+            let ranked = place.ranked
+            model.poi.choose(ranked)
+            model.poi.touristDetail = ranked
+            hazardInfo = nil  // shares the bottom-center slot
+        } label: {
+            markDisc(symbol: symbol, color: Self.pinColor(.tourist), lit: foodStars.lit(place.id))
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                foodStars.hoverID = place.id
+            } else if foodStars.hoverID == place.id {
+                foodStars.hoverID = nil
+            }
+        }
+        .accessibilityLabel("\(PlaceListView.markWord(kind)): \(BrandMark.displayName(place.name))")
     }
 
     private var mapContent: some View {
@@ -2035,6 +2433,7 @@ struct ContentView: View {
             // itinerary is chosen pauses it; picking the plane card resumes.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8).onChanged { _ in
+                    noteMapTouch()
                     releaseCameraToUser()
                 }
             )
@@ -2045,11 +2444,13 @@ struct ContentView: View {
             // landed inside the "we just moved it ourselves" window.
             .simultaneousGesture(
                 MagnifyGesture().onChanged { _ in
+                    noteMapTouch()
                     releaseCameraToUser()
                 }
             )
             .simultaneousGesture(
                 RotateGesture().onChanged { _ in
+                    noteMapTouch()
                     releaseCameraToUser()
                 }
             )
@@ -2065,6 +2466,10 @@ struct ContentView: View {
                 {
                     hazardInfo = info
                     model.poi.touristDetail = nil  // shares the bottom-center slot
+                    return
+                }
+                if stageModel.addingStop, let tapped = proxy.convert(point, from: .local) {
+                    stageModel.placeStop(at: tapped, model: model)
                     return
                 }
                 hazardInfo = nil
@@ -2088,10 +2493,14 @@ struct ContentView: View {
                 // pinned straight to it flicks round; easing the short way makes
                 // the turn read as a turn. (Crossing north eases 10°, not 350° —
                 // VehicleTrack.easedHeading.)
+                // Stopped while the camera follows: the marker finishes its turn
+                // to the course the camera holds. Left frozen part way, a stop
+                // just after a turn kept the side view up at the light.
                 let reported = VehicleTrack.heading(
                     courseDegrees: fix.course,
                     speedMps: max(fix.speed, 0),
-                    previous: drawnHeading)
+                    previous: drawnHeading,
+                    heldCourse: cameraFollows && chaseEngaged ? chaseCourse : nil)
                 // Written only when they move: a write redraws the map's layers,
                 // and standing at a light sends the same fix each second.
                 let heading: Double?
@@ -2099,7 +2508,7 @@ struct ContentView: View {
                     heading = VehicleTrack.easedHeading(
                         from: current,
                         to: reported,
-                        fraction: 0.45)
+                        fraction: VehicleTrack.markerCatchUp)
                 } else {
                     heading = reported
                 }
@@ -2140,6 +2549,8 @@ struct ContentView: View {
                 // as a user pan — killing the chase before the trip even moved.
                 // Real pans are caught by the drag gesture above; this backstop
                 // only needs to catch stationary pinches.
+                // A scroll-wheel zoom is no gesture: it only shows here.
+                if Date().timeIntervalSince(programmaticCameraMove) > 4.0 { noteMapTouch() }
                 if model.mode == .navigating, cameraFollows,
                     Date().timeIntervalSince(programmaticCameraMove) > 4.0
                 {
@@ -2268,6 +2679,32 @@ struct ContentView: View {
     /// rotate — stops the automatic zoom and heading-up chase until the
     /// re-center button gives it back. A map that fights your fingers is
     /// worse than one that never moved on its own.
+    /// How long the map waits after the last touch before it goes back to
+    /// its usual view.
+    static let idleReturnSeconds = 10.0
+
+    /// The driver touched the map. Ten seconds after the LAST touch the map
+    /// goes back to its usual view: the whole road between the windows
+    /// while a road is being chosen, the close view of the vehicle while
+    /// driving. Plain planning has no road to show and stays put.
+    private func noteMapTouch() {
+        guard model.mode == .navigating || model.mode == .choosing else { return }
+        idleReturnTask?.cancel()
+        idleReturnTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Self.idleReturnSeconds))
+            guard !Task.isCancelled else { return }
+            idleReturnTask = nil
+            switch model.mode {
+            case .navigating:
+                if !cameraFollows { model.recenterRequested = true }
+            case .choosing:
+                frameTrip()
+            default:
+                break
+            }
+        }
+    }
+
     private func releaseCameraToUser() {
         guard cameraFollows else { return }
         chaseAngle = nil  // the driver owns the angle now
@@ -2297,9 +2734,9 @@ struct ContentView: View {
                 // stop kind's own colour — a fuel stop reads as fuel at a
                 // glance (it was a grey disc, or a bare price).
                 Image(systemName: kind?.symbol ?? "mappin")
-                    .font(.system(size: 13, weight: .bold))
+                    .goldenFont(size: 13, weight: .bold)
                     .foregroundStyle(isSelected ? Theme.onCTA : Color.white)
-                    .frame(width: 28, height: 28)
+                    .goldenFrame(width: 28, height: 28)
                     .background(isSelected ? Theme.cta : Self.pinColor(kind))
                     .clipShape(Circle())
                     .overlay(Circle().stroke(.white, lineWidth: 1.5))
@@ -2308,9 +2745,9 @@ struct ContentView: View {
                 // state-average estimate, which is the same everywhere.
                 if kind == .gas, ranked.isLivePrice, let price = ranked.pricePerUnit {
                     Text(String("$\(price.fixed(2))"))
-                        .font(.system(size: 11, weight: .heavy)).monospacedDigit()
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
+                        .goldenFont(size: 11, weight: .heavy).monospacedDigit()
+                        .goldenPadding(.horizontal, 5)
+                        .goldenPadding(.vertical, 2)
                         .background(Theme.cardBackground)
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(Self.pinColor(kind), lineWidth: 1))
@@ -2556,39 +2993,58 @@ struct ContentView: View {
     /// The tapped-hazard card. Anchoring belongs to `bottomCardSlot` — this
     /// only says what the card IS.
     private func hazardCard(_ info: HazardTapInfo) -> some View {
-        let fieldSummary = model.riskField.summary(at: info.coordinate)
+        let fieldSummary = model.riskField.summary(at: info.coordinate) {
+            HazardStyle.kind(forFamily: $0).name == info.kind.name
+        }
         let band = info.score.map { FlowsCore.riskBand(score: $0) }
+        // The last card's spread is never shown on this one.
+        let sigma = hazardSigma?.card == info.id ? hazardSigma?.value : nil
+        // The hazard's colour runs down the card's left side as a banner
+        // with the icon in its middle (owner, 2026-11-17), flush with the
+        // card's edge. The words start past it.
+        let banner = (40 * golden.unit).rounded()
         return Group {
-            HStack(spacing: 10) {
-                Image(systemName: info.kind.symbol)
-                    .scaledFont(size: 22, weight: .bold)
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(info.kind.color)
-                    .clipShape(Circle())
+            HStack(alignment: .top, spacing: GoldenLive.gap(10)) {
+                Color.clear.frame(width: max(banner - golden.padCard, 0), height: 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    // The title, the number and the X share the top line, the
+                    // X in the corner. Everything under them runs the card's
+                    // whole width: the X used to hold a blank column down the
+                    // right side (owner, 2026-11-17).
+                    HStack(alignment: .top, spacing: GoldenLive.gap(6)) {
                         Text(info.kind.cardTitle)
                             .scaledFont(size: 15, weight: .bold)
-                        if let band {
-                            Text(band.rawValue)
+                        if let band, let score = info.score {
+                            // The number, not the colour's name (owner,
+                            // 2026-11-17): "47% | σ2%", in the band's colour.
+                            Text(verbatim: RiskSpread.badge(score: score, sigma: sigma))
+                                .accessibilityLabel(RiskSpread.spoken(score: score, sigma: sigma))
                                 .scaledFont(.caption, weight: .heavy)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .goldenPadding(.horizontal, 8)
+                                .goldenPadding(.vertical, 2)
                                 .background((band == .clear ? Color.secondary : band.color).opacity(0.15))
                                 .foregroundStyle(band == .clear ? Color.secondary : band.color)
                                 .clipShape(Capsule())
                         }
+                        Spacer(minLength: 4)
+                        // Closes the card. It used to shrink to a round icon
+                        // that stayed at the top right of the screen (owner,
+                        // 2026-11-17).
+                        Button {
+                            hazardInfo = nil
+                        } label: {
+                            CloseGlyph()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close")
                     }
-                    Text(
-                        info.event.map { "\($0) is in effect here." }
-                            ?? fieldSummary
-                            ?? "Conditions here could make driving harder. Drive with "
-                            + "care and watch for official warnings."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
+                    hazardSummary(info, fieldSummary: fieldSummary, band: band)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if info.longTerm {
                         Text(
                             "This ZIP's long-term risk, from 20 years of storm "
@@ -2596,11 +3052,6 @@ struct ContentView: View {
                         )
                         .scaledFont(.caption2)
                         .foregroundStyle(.secondary)
-                    }
-                    if let score = info.score {
-                        Text(String("Local risk score \((score * 100).fixed(0))%"))
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                     // Expert actions, SCALED to the band — mild elevation
                     // gets proportionate advice (NWS/CDC/FEMA guidance).
@@ -2625,19 +3076,50 @@ struct ContentView: View {
                             .scaledFont(.caption, weight: .bold)
                     }
                 }
-                Spacer()
-                Button {
-                    hazardInfo = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 18)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
             }
             .floatingCard()
-            .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
+            .overlay {
+                // Clipped to the card's own corners, so the banner's left
+                // side is the card's rounded edge.
+                HStack(spacing: 0) {
+                    info.kind.color
+                        .frame(width: banner)
+                        .overlay {
+                            Image(systemName: info.kind.symbol)
+                                .scaledFont(size: 22, weight: .bold)
+                                .foregroundStyle(.white)
+                        }
+                    Spacer(minLength: 0)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .task(id: info.id) {
+                let value = model.riskField.spread(
+                    kindName: info.kind.name,
+                    families: recordFamilies(kindName: info.kind.name),
+                    at: info.coordinate)
+                hazardSigma = (info.id, value)
+            }
+            .frame(maxWidth: isCompact ? .infinity : max(golden.sideColumn, WindowLayout.cardLeastWidth * golden.unit))
         }
+    }
+
+    /// The card's one line of words: the warning in force, else the ZIP's own
+    /// summary, else a plain line. The plain line no longer sends the driver
+    /// to look for official warnings, since FLOWS shows those itself, and a
+    /// low-risk place gets a milder line (owner, 2026-11-17). "could" is in
+    /// italics: it is the word that matters.
+    private func hazardSummary(_ info: HazardTapInfo, fieldSummary: String?, band: RiskBand?) -> Text {
+        if let event = info.event { return Text(verbatim: "\(event) is in effect here.") }
+        if let fieldSummary { return Text(verbatim: fieldSummary) }
+        if band == .clear || band == .green {
+            return Text("Risk here is low. Conditions ") + Text("could").italic()
+                + Text(" still make driving harder.")
+        }
+        return Text("Conditions here ") + Text("could").italic()
+            + Text(" make driving harder. Drive with care.")
     }
 
     /// Corridor hazard areas as REAL ZIP boundaries: risky corridor samples
@@ -2773,7 +3255,7 @@ struct ContentView: View {
                         ? "arrow.up.right" : "arrow.down.right"
                 )
                 .scaledFont(size: 10, weight: .heavy)
-                .padding(.horizontal, 6).padding(.vertical, 3)
+                .goldenPadding(.horizontal, 6).goldenPadding(.vertical, 3)
                 // Neutral ink: an orange or red sign on the road read as
                 // a risk colour, and the road's only colour is its risk.
                 .background(Color.black.opacity(0.78))
@@ -2784,15 +3266,154 @@ struct ContentView: View {
         }
     }
 
+    /// A blue toll mark where each toll stretch of the road starts (owner,
+    /// 2026-11-14). Blue is not a risk colour, so it never reads as a hazard.
+    @MapContentBuilder
+    private func tollMarkers(_ route: PlannedRoute) -> some MapContent {
+        // A toll booth and a border post can stand at one spot (a border
+        // tunnel): the two marks then sit side by side, not one on the other.
+        let shared: (CLLocationCoordinate2D, [CLLocationCoordinate2D]) -> Bool = { at, others in
+            let here = CLLocation(latitude: at.latitude, longitude: at.longitude)
+            return others.contains {
+                CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: here) < 400
+            }
+        }
+        ForEach(Array(route.tollMarks.enumerated()), id: \.offset) { _, at in
+            Annotation(
+                "", coordinate: at,
+                anchor: shared(at, route.inspectionMarks) ? .trailing : .center
+            ) {
+                Image(systemName: "dollarsign")
+                    .scaledFont(size: 11, weight: .heavy)
+                    .foregroundStyle(.white)
+                    .goldenFrame(width: 20, height: 20)
+                    .background(Color.blue)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    .shadow(radius: 2)
+                    .accessibilityLabel("Toll road starts here")
+            }
+        }
+        // A red border mark where the driver stops to be inspected (owner,
+        // 2026-11-14): a country border's control post on this road.
+        ForEach(Array(route.inspectionMarks.enumerated()), id: \.offset) { _, at in
+            Annotation(
+                "", coordinate: at,
+                anchor: shared(at, route.tollMarks) ? .leading : .center
+            ) {
+                Image(systemName: "hand.raised.fill")
+                    .scaledFont(size: 10, weight: .heavy)
+                    .foregroundStyle(.white)
+                    .goldenFrame(width: 22, height: 22)
+                    .background(Color.red)
+                    .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(5)))
+                    .overlay(RoundedRectangle(cornerRadius: GoldenLive.gap(5)).stroke(.white, lineWidth: 1.5))
+                    .shadow(radius: 2)
+                    .accessibilityLabel("Border check: stop for inspection")
+            }
+        }
+        // A round yellow bridge mark exactly where a bridge stands that the
+        // records cannot answer for (owner, 2026-11-17), while a bridge
+        // filter is on. Yellow: not known, which is not the same as unsafe.
+        let unchecked = model.filterLimits.uncheckedBridges(
+            route, height: model.routeFilters.contains(.lowBridges),
+            weight: model.routeFilters.contains(.bridgeWeight))
+        ForEach(Array(unchecked.prefix(80).enumerated()), id: \.offset) { _, at in
+            Annotation("", coordinate: at, anchor: .center) {
+                BridgeGlyph()
+                    .stroke(.black, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    .padding(GoldenLive.gap(4))
+                    .goldenFrame(width: 22, height: 22)
+                    .background(Theme.riskYellow)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                    .shadow(radius: 2)
+                    .accessibilityLabel("Bridge not checked: no height or weight on record")
+            }
+        }
+    }
+
+    /// The drawn route is see-through enough for Apple's traffic colours to show
+    /// through it, and still reads in its risk colour.
+    private static let routeOpacity = 0.65
+    /// While a road is being chosen the map shows a whole state: the chosen
+    /// road is drawn nearly solid so its risk colour reads on green land.
+    private static let choosingRouteOpacity = 0.92
+    /// While driving the road to drive is bold (owner, 2026-11-14): nearly
+    /// solid, wider, and a Clear stretch is a strong green, not the pale one.
+    private static let drivingRouteOpacity = 0.9
+    private static let driveGreen = Color(red: 0.10, green: 0.74, blue: 0.30)
+
+    private static func routeColor(_ band: RiskBand, bold: Bool) -> Color {
+        bold && band == .clear ? driveGreen : band.color
+    }
+
+    /// The road line starts where the road is, which can be a block from
+    /// where the vehicle stands (a car park, a driveway). Until the vehicle
+    /// is on the line, a dashed green lead joins the two.
+    static func leadIn(
+        vehicle: CLLocationCoordinate2D?, routeStart: CLLocationCoordinate2D?,
+        alongMeters: CLLocationDistance
+    ) -> [CLLocationCoordinate2D]? {
+        guard let vehicle, let routeStart, alongMeters < 30 else { return nil }
+        let gap = CLLocation(latitude: vehicle.latitude, longitude: vehicle.longitude)
+            .distance(from: CLLocation(latitude: routeStart.latitude, longitude: routeStart.longitude))
+        return gap > 12 && gap < 800 ? [vehicle, routeStart] : nil
+    }
+
+    /// The slow stretch of the road ahead, coloured over the route line the
+    /// way a traffic layer would: orange as the road slows, red in the jam,
+    /// dark red where it is nearly stopped. Nothing when there is no jam.
+    /// The line is as wide as the route line and sits above it.
+    @MapContentBuilder
+    private func trafficOverlay(_ route: PlannedRoute) -> some MapContent {
+        if let stretch = model.trafficStretch {
+            let line = route.fullPolyline.coordinateList
+            ForEach(Array(stretch.pieces(along: line).enumerated()), id: \.offset) { _, piece in
+                MapPolyline(coordinates: piece.coordinates)
+                    .stroke(
+                        Self.trafficColor(piece.band),
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+                    )
+                    .mapOverlayLevel(level: .aboveLabels)
+            }
+        }
+    }
+
+    private static func trafficColor(_ band: TrafficStretch.Band) -> Color {
+        switch band {
+        case .leadIn: return Color(red: 1.0, green: 0.58, blue: 0.0)
+        case .jam: return Color(red: 0.88, green: 0.12, blue: 0.10)
+        case .standstill: return Color(red: 0.52, green: 0.02, blue: 0.08)
+        }
+    }
+
     /// A route drawn as risk-band-colored corridor segments once its weather
     /// has hydrated; a single band-colored stroke before that.
     @MapContentBuilder
-    private func riskStrokedRoute(_ route: PlannedRoute) -> some MapContent {
+    private func riskStrokedRoute(
+        _ route: PlannedRoute, level: MKOverlayLevel = .aboveRoads,
+        opacity: Double = ContentView.routeOpacity,
+        bold: Bool = false
+    ) -> some MapContent {
         // No full-length white casing underlay: MapKit does not guarantee
         // stable z-order between sibling polylines across content updates,
         // and the casing intermittently re-stacked ON TOP of the colored
         // segments — the "route flashes to white" bug. Round line caps give
         // the segments enough contrast on their own.
+        // While choosing, the road sits above the labels, so a dark edge one
+        // level down (above the roads) can never surface over it. Without the
+        // edge a Clear road is pale green on green land and cannot be seen.
+        if level == .aboveLabels {
+            ForEach(Array(route.drawPolylines.enumerated()), id: \.offset) { _, line in
+                MapPolyline(line)
+                    .stroke(
+                        Color(red: 0.08, green: 0.26, blue: 0.17).opacity(0.6),
+                        style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
+                    )
+                    .mapOverlayLevel(level: .aboveRoads)
+            }
+        }
         if route.weatherScored && !route.riskSegments.isEmpty {
             // The segments alone, each in its own band. A full-length
             // understroke in the calmest band once hid seams between them,
@@ -2803,16 +3424,22 @@ struct ContentView: View {
             ForEach(route.riskSegments) { seg in
                 MapPolyline(coordinates: seg.coordinates)
                     .stroke(
-                        FlowsCore.riskBand(score: seg.risk).color,
-                        style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        Self.routeColor(FlowsCore.riskBand(score: seg.risk), bold: bold).opacity(opacity),
+                        style: StrokeStyle(lineWidth: bold ? 9 : 7, lineCap: .round)
+                    )
+                    .mapOverlayLevel(level: level)
             }
         } else {
-            // Not checked yet (or the check failed) is gray, never the pale
-            // green of a route that was checked and found clear.
-            MapPolyline(route.route.polyline)
+            // Not checked yet (or the check failed) is dark slate, darker than the
+            // pale grey alternates so it stands out, and never the pale green of a
+            // route that was checked and found clear.
+            MapPolyline(route.fullPolyline)
                 .stroke(
-                    route.weatherScored ? route.riskBand.color : Color.gray,
-                    lineWidth: 7)
+                    (route.weatherScored ? Self.routeColor(route.riskBand, bold: bold) : Color(white: 0.28))
+                        .opacity(opacity),
+                    lineWidth: bold ? 9 : 7
+                )
+                .mapOverlayLevel(level: level)
         }
     }
 
@@ -2831,7 +3458,7 @@ struct ContentView: View {
                 detailCards: hasDetailCards ? AnyView(detailCards) : nil,
                 showsRecenter: model.mode == .planning && !cameraFollows
                     && model.location.coordinate != nil,
-                showsLegend: legendHasRoom && model.mode == .choosing,
+                showsLegend: legendHasRoom,
                 legendChecking: viewportSweeping
             )
             .environment(\.mapKeyComesBack, legendWouldHaveRoom)
@@ -2856,6 +3483,30 @@ struct ContentView: View {
 /// BOTH layouts — a nag card has no business covering the road ahead, and
 /// letting the planner's own stack place it beats guessing a bottom padding
 /// that lands mid-map on a tablet.
+/// The stretches of a grey road that are not on the chosen road, worked out
+/// once for each pair of roads.
+@MainActor
+private enum GreyRuns {
+    private static var kept: [String: [[MKMapPoint]]] = [:]
+
+    static func of(_ route: PlannedRoute, picked: PlannedRoute?) -> [[MKMapPoint]] {
+        let line = points(route.fullPolyline)
+        guard let picked else { return line.count >= 2 ? [line] : [] }
+        let key = "\(route.id.uuidString)|\(picked.id.uuidString)"
+        if let runs = kept[key] { return runs }
+        // 40 meters: two roads on the same pavement, either side of a divider.
+        let apart = 40 * MKMapPointsPerMeterAtLatitude(line.first?.coordinate.latitude ?? 0)
+        let runs = CameraZoom.runsApart(line, from: points(picked.fullPolyline), apart: apart)
+        if kept.count > 40 { kept.removeAll() }
+        kept[key] = runs
+        return runs
+    }
+
+    private static func points(_ line: MKPolyline) -> [MKMapPoint] {
+        (0..<line.pointCount).compactMap { line.coordinate(at: $0).map { MKMapPoint($0) } }
+    }
+}
+
 private struct VehicleOnboardingCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.golden) private var golden
@@ -2878,8 +3529,8 @@ private struct VehicleOnboardingCard: View {
         Button("Add vehicle") { model.showVehicleEditor = true }
             .scaledFont(size: 13, weight: .heavy)
             .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
+            .goldenPadding(.horizontal, 12)
+            .goldenFrame(minHeight: 34)
             .background(Theme.cta)
             .foregroundStyle(Theme.onCTA)
             .clipShape(Capsule())
@@ -2889,7 +3540,7 @@ private struct VehicleOnboardingCard: View {
         Button {
             model.vehicleOnboardingDismissed = true
         } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            CloseGlyph().foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dismiss the vehicle prompt")
@@ -2901,14 +3552,14 @@ private struct VehicleOnboardingCard: View {
         // card used to get at the top, and four things abreast in that
         // column wrapped "Add your / vehicle" down the middle.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
+            HStack(spacing: GoldenLive.gap(10)) {
                 Image(systemName: "car.fill").scaledFont(size: 20)
                 blurb
                 addButton
                 dismiss
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+                HStack(spacing: GoldenLive.gap(10)) {
                     Image(systemName: "car.fill").scaledFont(size: 20)
                     blurb
                     Spacer(minLength: 0)
@@ -2921,28 +3572,130 @@ private struct VehicleOnboardingCard: View {
     }
 }
 
+/// What the planning and route screens want open, in one value the registry
+/// is synced from.
+struct PlanningSync: Equatable {
+    var state: WindowState
+    var open: [WindowSlot]
+    var icons: Int
+    var column: [ColumnEntry] = []
+}
+
+/// One round icon in the strip.
+enum StripIcon: Identifiable, Equatable {
+    case gear
+    case recenter
+    case tucked(CollapsedPanelTray.PanelBadge)
+    case noRoom(WindowSlot)
+
+    var id: String {
+        switch self {
+        case .gear: "gear"
+        case .recenter: "recenter"
+        case .tucked(let badge): "tucked." + badge.id
+        case .noRoom(let slot): "noroom." + slot.rawValue
+        }
+    }
+}
+
+/// A round icon of the strip, drawn by the planning and the driving chrome.
+struct StripIconView: View {
+    @EnvironmentObject private var model: AppModel
+    let icon: StripIcon
+    /// A window with no room asked for: open it, tucking others away.
+    let makeRoom: (WindowSlot) -> Void
+    /// A tucked window was brought back by hand (its panel id).
+    var broughtBack: (String) -> Void = { _ in }
+
+    private func noRoomBadge(_ slot: WindowSlot) -> (symbol: String, name: String) {
+        switch slot {
+        case .tripPill: ("arrow.triangle.turn.up.right.circle.fill", "Trip")
+        case .risk: ("list.bullet.rectangle", "Map key")
+        case .vehicleLimits: ("slider.horizontal.3", "Vehicle limits")
+        case .cards: ("rectangle.stack.fill", "Menu")
+        case .rest: ("bed.double.fill", "Rest")
+        case .instruments: ("gauge.with.dots.needle.bottom.50percent", "Fuel")
+        default: ("info.circle.fill", "Details")
+        }
+    }
+
+    var body: some View {
+        switch icon {
+        case .gear:
+            SettingsGear()
+        case .recenter:
+            PlanningRecenterButton()
+        case .tucked(let badge):
+            let restore = {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    CollapsedPanelTray.restore(badge.id, model: model)
+                    broughtBack(badge.id)
+                }
+            }
+            if badge.id == "rest" {
+                RestBedIcon(action: restore)
+            } else {
+                TrayBadgeButton(symbol: badge.symbol, name: badge.name, action: restore)
+            }
+        case .noRoom(let slot):
+            let badge = noRoomBadge(slot)
+            TrayBadgeButton(symbol: badge.symbol, name: badge.name) { makeRoom(slot) }
+        }
+    }
+}
+
+/// Planning and route chrome. The window registry places every window; this
+/// view only says which are open and draws each one at its frame, with the
+/// round icons in the strip at the right edge.
 private struct PlanningChrome: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var registry: WindowRegistry
     @Environment(\.golden) private var golden
-    #if os(iOS)
-        @Environment(\.verticalSizeClass) private var verticalSizeClass
-    #endif
+    @Environment(\.mapKeyComesBack) private var mapKeyComesBack
     let isCompact: Bool
     @Binding var camera: MapCameraPosition
     /// The open detail cards (a tapped hazard, a tourist stop, the towing
-    /// limits, the crash check-in), placed in this chrome's own bottom stack.
+    /// limits), drawn in the info card window.
     let detailCards: AnyView?
     /// The map was panned off the driver while planning: offer the way
     /// back (the drive bar has its own re-center while driving).
     var showsRecenter = false
-    /// The map key, on the route screen: it stands right under the trip
-    /// pill, so the pill's Edit sits directly above the key.
+    /// The map key, on the route screen.
     var showsLegend = false
     /// A hazard sweep is out for the area on screen (the key says so).
     var legendChecking = false
+    @State private var roadRoomTask: Task<Void, Never>?
 
-    /// Whether the Mac's settings panel is open in the top-right column.
-    private var settingsInColumn: Bool {
+    private var choosing: Bool { model.mode == .choosing }
+    @EnvironmentObject private var stageModel: PlannerStageModel
+
+    private func tucked(_ id: String) -> Bool { model.collapsedPanels.contains(id) }
+
+    /// A limit filter is on, so there is a Vehicle limits window to show.
+    private var limitsApply: Bool {
+        model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
+    }
+
+    /// The Vehicle limits window and its icon belong to picking a route: Trip
+    /// Options never shows them, not even when adding a stop re-plans the
+    /// trip (owner, 2026-11-20: it popped up over Trip Options).
+    private var limitsShown: Bool { limitsApply && stageModel.stage != .tripOptions }
+
+    /// A red alert is up: the vehicle prompt waits.
+    private var redAlertUp: Bool {
+        model.imminentWarning?.action.isRed == true
+    }
+
+    /// The first-launch vehicle prompt waits while a card the driver opened
+    /// or a red alert needs the room.
+    private var showsNag: Bool {
+        !choosing && model.needsVehicleOnboarding && detailCards == nil && !redAlertUp
+    }
+
+    private var showsInfo: Bool { detailCards != nil || showsNag }
+
+    private var settingsOpen: Bool {
         #if os(macOS)
             model.showSettings
         #else
@@ -2950,289 +3703,307 @@ private struct PlanningChrome: View {
         #endif
     }
 
-    /// The right column's width on wide layouts: the gear's, or the settings
-    /// panel's while it is open (never narrower than the sheet's own floor).
-    private var columnWidth: CGFloat {
-        settingsInColumn ? max(golden.sidePanel, 340) : golden.iconCircle
+    /// The windows that want to be open, in the order a phone keeps the last
+    /// of (the trip pill, until the driver opens something else).
+    private var wanted: [WindowSlot] {
+        var slots: [WindowSlot] = []
+        if !tucked(choosing ? "routes" : "planner") { slots.append(.leftMenu) }
+        // Settings open (Mac): every other right-side window and icon hides
+        // until it closes (owner).
+        // The map key shows on the main screen too (bottom-left, as at 3efb08a).
+        if !choosing, !settingsOpen, showsLegend { slots.append(.risk) }
+        if choosing, !settingsOpen {
+            if showsLegend { slots.append(.risk) }
+            if limitsShown, !tucked("sliders") { slots.append(.vehicleLimits) }
+            if !tucked("summary") { slots.append(.tripPill) }
+        }
+        if showsInfo { slots.append(.infoCard) }
+        if settingsOpen { slots.append(.settings) }
+        return slots
     }
 
-    /// The top-right column: the gear, the tucked-menu icons stacked right
-    /// under it with no dead gap, and on the Mac the settings panel the gear
-    /// opens. One column, so none of them can sit on another.
-    private var gearColumn: some View {
-        VStack(alignment: .trailing, spacing: golden.pad) {
-            SettingsGear()
-                .chromeRegion("gear")
-            if showsRecenter {
-                PlanningRecenterButton()
-                    .chromeRegion("recenter")
+    /// The main menu of a screen: the trip planner, or the route list (which
+    /// is also the Trip Options window).
+    private static let mainMenuIDs = ["planner", "routes"]
+
+    /// The route list's icon says "Trip Options" while that is what it opens.
+    private func named(_ badge: CollapsedPanelTray.PanelBadge) -> CollapsedPanelTray.PanelBadge {
+        guard badge.id == "routes", stageModel.stage == .tripOptions else { return badge }
+        return CollapsedPanelTray.PanelBadge(id: badge.id, symbol: "checklist", name: "Trip Options")
+    }
+
+    /// The icons that are always there or are tucked windows, in strip order:
+    /// the gear, the Vehicle limits icon, the way back to the driver, then
+    /// the other tucked windows. Windows with no room add theirs after.
+    private var baseIcons: [StripIcon] {
+        let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+            .filter { limitsShown || $0.id != "sliders" }
+        var icons: [StripIcon] = [.gear]
+        // The tucked main menu comes first under the gear (owner: at the top
+        // right like the rest, never at the foot of the column).
+        for badge in badges where Self.mainMenuIDs.contains(badge.id) { icons.append(.tucked(named(badge))) }
+        if let limits = badges.first(where: { $0.id == "sliders" }) { icons.append(.tucked(limits)) }
+        if showsRecenter { icons.append(.recenter) }
+        for badge in badges where badge.id != "sliders" && !Self.mainMenuIDs.contains(badge.id) {
+            icons.append(.tucked(badge))
+        }
+        return icons
+    }
+
+    /// Mac and iPad: every right-side item in its one fixed order (gear,
+    /// Vehicle limits, the way back, Map key, Trip, details, then the other
+    /// tucked windows). An open window stands where its icon would be.
+    private var entries: [(icon: StripIcon, slot: WindowSlot?)] {
+        let badges = CollapsedPanelTray.visible(model, mapKeyComesBack: mapKeyComesBack)
+            .filter { limitsShown || $0.id != "sliders" }
+        if settingsOpen { return [(.gear, .settings)] }
+        let open = Set(wanted)
+        func badge(_ id: String) -> CollapsedPanelTray.PanelBadge? { badges.first { $0.id == id } }
+        var out: [(icon: StripIcon, slot: WindowSlot?)] = [(.gear, .settings)]
+        for b in badges where Self.mainMenuIDs.contains(b.id) { out.append((.tucked(named(b)), nil)) }
+        for (slot, id) in [(WindowSlot.vehicleLimits, "sliders")] {
+            if open.contains(slot) {
+                out.append((.noRoom(slot), slot))
+            } else if let b = badge(id) {
+                out.append((.tucked(b), nil))
             }
-            CollapsedPanelTray()
-            #if os(macOS)
-                if model.showSettings {
-                    SettingsPanelCard()
-                        .chromeRegion("settings-panel")
+        }
+        if showsRecenter { out.append((.recenter, nil)) }
+        for (slot, id) in [(WindowSlot.risk, "legend"), (.tripPill, "summary")] {
+            if open.contains(slot) {
+                out.append((.noRoom(slot), slot))
+            } else if let b = badge(id) {
+                out.append((.tucked(b), nil))
+            }
+        }
+        if open.contains(.infoCard) { out.append((.noRoom(.infoCard), .infoCard)) }
+        for b in badges where !(["sliders", "legend", "summary"] + Self.mainMenuIDs).contains(b.id) {
+            out.append((.tucked(b), nil))
+        }
+        return out
+    }
+
+    private var columnKeys: [ColumnEntry] {
+        registry.windowClass == .phone
+            ? [] : entries.map { ColumnEntry(key: $0.icon.id, slot: $0.slot) }
+    }
+
+    private var syncValue: PlanningSync {
+        PlanningSync(
+            state: choosing ? (stageModel.stage == .tripOptions ? .tripOptions : .routes) : .planning,
+            open: wanted, icons: baseIcons.count, column: columnKeys)
+    }
+
+    // MARK: room for the road (owner, 2026-11-14)
+
+    /// What the road-room watch depends on: the screen, the windows that are
+    /// open and whether the road is short of room.
+    private struct RoadRoomKey: Equatable {
+        var choosing: Bool
+        var tight: Bool
+        var open: [WindowSlot]
+    }
+
+    private var roadRoomKey: RoadRoomKey {
+        RoadRoomKey(
+            choosing: choosing, tight: choosing && registry.routeRoomIsTight(golden.size),
+            open: registry.open)
+    }
+
+    /// How long a side window waits before it steps aside for the road.
+    private static let sideWindowSeconds = 2.0
+
+    /// "Keep the route visible by shrinking menus not currently being
+    /// interacted with if necessary (timed delay for that step's main
+    /// window)". While a road is being chosen and it has too little room,
+    /// the side windows nobody is using tuck into their icons first. If the
+    /// road is still short of room, the main window (the route list, Trip
+    /// Options) follows once it has gone untouched for ten seconds. Each
+    /// comes back from its icon, and all of them when this screen is left.
+    private func watchRoadRoom() {
+        roadRoomTask?.cancel()
+        guard choosing, !model.routeChoices.isEmpty, registry.routeRoomIsTight(golden.size)
+        else { return }
+        let started = Date()
+        roadRoomTask = Task { @MainActor in
+            let side: [(String, WindowSlot)] = [
+                ("legend", .risk), ("summary", .tripPill), ("sliders", .vehicleLimits),
+            ]
+            let mainWait = ContentView.idleReturnSeconds
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, choosing, registry.routeRoomIsTight(golden.size) else { return }
+                let waited = Date().timeIntervalSince(started)
+                guard waited >= Self.sideWindowSeconds else { continue }
+                let idleSide = side.filter {
+                    registry.frame(for: $0.1) != nil
+                        && !registry.inUse($0.1, within: Self.sideWindowSeconds)
+                        && !model.handOpenedPanels.contains($0.0)
                 }
-            #endif
+                if !idleSide.isEmpty {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        for (id, _) in idleSide { model.autoTuck(id) }
+                    }
+                    // The windows changed: the watch starts again by itself.
+                    return
+                }
+                // A side window in use keeps the main one where it is.
+                if side.contains(where: { registry.frame(for: $0.1) != nil }) { continue }
+                if waited >= mainWait, registry.frame(for: .leftMenu) != nil,
+                    !registry.inUse(.leftMenu, within: mainWait),
+                    !model.handOpenedPanels.contains("routes")
+                {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.autoTuck("routes") }
+                    return
+                }
+            }
         }
     }
 
-    /// The tucked-menu icons go in a row beside the gear on a phone held
-    /// sideways: a column is as tall as its icons, and there it ran the
-    /// planner's Plan route button off the screen. A fixed rule rather than
-    /// a size test, which could flip the corner back and forth as the banner
-    /// beside it grew and shrank.
-    private var trayInRow: Bool {
-        #if os(iOS)
-            verticalSizeClass == .compact
-        #else
-            false
-        #endif
-    }
-
-    /// The phone's top-right corner: the gear, and the tucked-menu icons in
-    /// a column under it or a row beside it.
-    @ViewBuilder
-    private var compactGearCorner: some View {
-        if trayInRow {
-            HStack(alignment: .top, spacing: golden.pad) {
-                CollapsedPanelTray(axis: .horizontal)
-                if showsRecenter {
-                    PlanningRecenterButton()
-                        .chromeRegion("recenter")
-                }
-                SettingsGear()
-                    .chromeRegion("gear")
+    /// A window with no room asks for it: the cards that can be tucked make
+    /// way (on a phone the last one opened is the one kept).
+    private func makeRoom(_ slot: WindowSlot) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            registry.openWindow(slot)
+            for (id, own) in [("sliders", WindowSlot.vehicleLimits), ("legend", .risk), ("summary", .tripPill)]
+            where own == slot {
+                model.noteHandOpened(id)
             }
-        } else {
-            VStack(alignment: .trailing, spacing: golden.pad) {
-                SettingsGear()
-                    .chromeRegion("gear")
-                if showsRecenter {
-                    PlanningRecenterButton()
-                        .chromeRegion("recenter")
+            if registry.windowClass != .phone {
+                for (id, other) in [("sliders", WindowSlot.vehicleLimits), ("legend", .risk), ("summary", .tripPill)]
+                where other != slot {
+                    _ = model.collapsedPanels.insert(id)
                 }
-                CollapsedPanelTray()
             }
+            if slot == .risk || slot == .vehicleLimits { oneMenuAtATime(slot == .risk ? "legend" : "sliders") }
         }
     }
 
-    /// A red alert is up. It sits above every convenience card: it is sized
-    /// before the planner and the route list, and the vehicle nag waits.
-    private var redAlertUp: Bool {
-        model.imminentWarning?.action.isRed == true
+    /// A small screen shows one menu at a time (owner, third post): the one
+    /// just brought back stays, and the route list or planner and the map
+    /// key or Vehicle limits make way for each other. The trip bar is one
+    /// line and stays with either.
+    private func oneMenuAtATime(_ id: String) {
+        guard phonePortrait else { return }
+        let side = ["legend", "sliders"]
+        if Self.mainMenuIDs.contains(id) {
+            model.tuckToMakeWay(side)
+        } else if side.contains(id) {
+            model.tuckToMakeWay([choosing ? "routes" : "planner"])
+        }
     }
 
-    /// What arrives at the top while planning: the offline pill and a red
-    /// alert (a red alert matters while planning too — the HUD's banner).
-    /// The pill lies flat; the alert scrolls in its own region when the
-    /// window has no room for all of it. Scrolling regions register as a
-    /// whole: a row scrolled out of view is not covering anything.
-    private var topStack: some View {
-        VStack(spacing: 8) {
+    /// The banners band: the offline pill and a red alert (a red alert
+    /// matters while planning too). The band scrolls at a third of the
+    /// screen, so the planner still has room to type.
+    private var bannerContent: some View {
+        VStack(spacing: GoldenLive.gap(8)) {
             if OfflinePill.shows(model.breadcrumbs) {
                 OfflinePill()
-                    .chromeRegion("offline-pill")
             }
-            // Up to a third of the window, like the drive screen's alerts:
-            // sized first, it must still leave the planner room to type.
-            ScrollWhenTight(maxHeight: golden.size.height / 3) {
-                // Its X tucks it into the tray under the gear; the warning is
-                // still in force and comes back from there.
-                if let warning = model.imminentWarning, !model.imminentWarningTucked {
-                    ImminentBannerView(
-                        warning: warning, isCompact: isCompact,
-                        onDismiss: { model.tuckImminentWarning() },
-                        onShelterDelay: nil, onFindRest: nil)
-                }
+            // Its X tucks it into the tray; the warning is still in force and
+            // comes back from there.
+            if let warning = model.imminentWarning, !model.imminentWarningTucked {
+                ImminentBannerView(
+                    warning: warning, isCompact: isCompact,
+                    onDismiss: { model.tuckImminentWarning() },
+                    onShelterDelay: nil, onFindRest: nil)
             }
-            .chromeRegion("top-banners")
+            if let note = model.placeNote {
+                PlaceNoteChip(note: note)
+            }
         }
     }
 
-    /// The cards above the planner or the route list: the open detail
-    /// cards and, when asked, the vehicle nag. One scrolling region, so a tall
-    /// card or the largest text size scrolls instead of pushing the planner
-    /// under the keyboard or the stack up under the gear.
-    @ViewBuilder
-    private func cardsAbovePlanner(showsNag: Bool, nagWidth: CGFloat?) -> some View {
-        if detailCards != nil || showsNag {
-            ScrollWhenTight {
-                VStack(spacing: 8) {
+    private var phonePortrait: Bool {
+        registry.windowClass == .phone && golden.size.width <= golden.size.height
+    }
+
+    /// Changes each time the planner or the route list comes up on a phone
+    /// held upright; ends in "up" while one of them is on screen.
+    private var mainMenuUpKey: String {
+        let main = choosing ? "routes" : "planner"
+        let up = phonePortrait && model.mode != .navigating && !model.collapsedPanels.contains(main)
+        return "\(main) \(up ? "up" : "down")"
+    }
+
+    var body: some View {
+        let phone = registry.windowClass == .phone
+        let icons = phone ? baseIcons + registry.collapsedSlots.map { StripIcon.noRoom($0) } : []
+        let column = phone ? [] : entries
+        ZStack {
+            Color.clear
+            WindowBox(slot: .banners, probe: true) { bannerContent }
+            // Pop-ups and the crash check-in share the pop-up band; the crash wins.
+            PopupHost()
+            WindowBox(
+                slot: .leftMenu, measured: false,
+                alignment: phonePortrait || (!phone && !choosing) ? .bottom : .top
+            ) {
+                if choosing {
+                    RouteChoicesView(camera: $camera)
+                } else {
+                    PlannerPanel(camera: $camera)
+                }
+            }
+            WindowBox(slot: .infoCard) {
+                VStack(spacing: GoldenLive.gap(8)) {
                     if let detailCards {
                         detailCards
                     }
                     if showsNag {
                         VehicleOnboardingCard()
-                            .frame(width: nagWidth)
                     }
                 }
             }
-            // Always room to see a card begin, even with the keyboard up.
-            .frame(minHeight: min(golden.bottomClear * 0.6, golden.size.height / 8), alignment: .bottom)
-            // No wider than the cards: a scroll view catches the map's drags
-            // across its whole width.
-            .frame(
-                maxWidth: isCompact
-                    ? .infinity
-                    : (detailCards == nil ? (nagWidth ?? golden.cardMax) : golden.cardMax)
-            )
-            // Yields before the rows around it: the red alert above and the
-            // crash check-in below keep their room first.
-            .layoutPriority(-0.5)
-            .chromeRegion(detailCards != nil ? "detail-cards" : "vehicle-card")
+            WindowBox(slot: .vehicleLimits) { FilterSlidersCard() }
+            WindowBox(slot: .tripPill) { TripSummaryPill() }
+            WindowBox(slot: .risk) {
+                LegendCard(
+                    isCompact: isCompact, inStack: true, checking: legendChecking,
+                    fillWidth: registry.frame(for: .risk)?.width)
+            }
+            #if os(macOS)
+                WindowBox(slot: .settings, measured: false) { SettingsWindowBody() }
+            #endif
+            ForEach(Array(icons.enumerated()), id: \.element.id) { index, icon in
+                if registry.iconFrames.indices.contains(index) {
+                    let frame = registry.iconFrames[index]
+                    StripIconView(icon: icon, makeRoom: makeRoom, broughtBack: oneMenuAtATime)
+                        .chromeRegion("icon." + icon.id)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
+            ForEach(column, id: \.icon.id) { entry in
+                if let frame = registry.entryIcon(entry.icon.id) {
+                    StripIconView(icon: entry.icon, makeRoom: makeRoom)
+                        .chromeRegion("icon." + entry.icon.id)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
         }
-        // The crash check-in never waits in the cards' scroll: a row of its
-        // own, whose buttons never scroll.
-        if model.crash.state != .idle {
-            CrashCheckInCard()
-                .frame(maxWidth: isCompact ? .infinity : golden.cardMax)
-                .chromeRegion("crash-check-in")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: syncValue, initial: true) { _, value in
+            registry.sync(state: value.state, open: value.open, icons: value.icons, column: value.column)
         }
-    }
-
-    var body: some View {
-        if isCompact {
-            // The gear column owns the top-right corner. Alerts use the top of
-            // the screen BESIDE it rather than a row under it, and everything
-            // else stacks below the taller of the two. A row, not a computed
-            // height: the old limit let the largest text size push the vehicle
-            // card up over the tucked-menu icons.
-            VStack {
-                HStack(alignment: .top, spacing: golden.pad) {
-                    topStack
-                        .frame(maxWidth: .infinity)
-                    compactGearCorner
-                }
-                // A red alert is sized before the planner and the route
-                // list; with the keyboard up it lost its last lines and its
-                // Official alert row to them.
-                .layoutPriority(redAlertUp ? 2 : 0)
-                // EVERYTHING ELSE HANGS FROM THE BOTTOM. The top of a
-                // phone screen is the most valuable map there is — it is
-                // the road ahead — so no card is allowed to sit up there
-                // and the whole choosing stack drops to the thumb end,
-                // the same way the planner always has.
-                // Empty map takes only what the rows leave.
-                Spacer(minLength: 0)
-                    .layoutPriority(-1)
-                if model.mode == .choosing {
-                    cardsAbovePlanner(showsNag: false, nagWidth: nil)
-                    TripSummaryPill()
-                        .chromeRegion("trip-pill")
-                    if showsLegend {
-                        LegendCard(isCompact: true, inStack: true, checking: legendChecking)
-                    }
-                    FilterSlidersCard()
-                        .chromeRegion("sliders")
-                    // Enough for a whole route card, and no more: the
-                    // map above still has to show the route chosen.
-                    RouteChoicesView(camera: $camera)
-                        .frame(maxHeight: golden.choicesPanelHeight)
-                        .chromeRegion("routes")
-                } else {
-                    // The vehicle nag waits while a card the driver just
-                    // opened needs the room (a phone with the keyboard up
-                    // cannot fit both above the planner), and while a red
-                    // alert is up: it sat over the alert's Official alert row.
-                    cardsAbovePlanner(
-                        showsNag: model.needsVehicleOnboarding && detailCards == nil
-                            && !redAlertUp,
-                        nagWidth: nil)
-                    PlannerPanel(camera: $camera)  // planner bottom-center
-                        // The planner the driver is typing into gets its room
-                        // first; the cards above it scroll in what is left.
-                        .layoutPriority(1)
-                        .chromeRegion("planner")
-                }
-            }
-            .padding(golden.pad)
-        } else if model.mode == .choosing {
-            // Three columns: the route list down the left, alerts and detail
-            // cards in the middle, and the gear column with the trip pill and
-            // the vehicle limits down the right. Columns cannot overlap.
-            HStack(alignment: .top, spacing: golden.pad) {
-                // Narrower while the Mac's settings card widens the right
-                // column, so the alerts and cards between them stay readable.
-                RouteChoicesView(camera: $camera)
-                    .frame(width: settingsInColumn ? max(golden.sideColumn, 260) : golden.sidePanel)
-                    .chromeRegion("routes")
-                VStack(spacing: 8) {
-                    topStack
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    cardsAbovePlanner(showsNag: false, nagWidth: nil)
-                }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .trailing, spacing: 10) {
-                    // An open settings card shares the column's height with
-                    // the limits card; both scroll.
-                    gearColumn
-                    FilterSlidersCard()
-                        .chromeRegion("sliders")
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    // The trip and its Edit, directly above the map key.
-                    TripSummaryPill()
-                        .chromeRegion("trip-pill")
-                    if showsLegend {
-                        LegendCard(inStack: true, checking: legendChecking)
-                    }
-                }
-                .frame(
-                    width: settingsInColumn ? max(golden.sidePanel, 340) : golden.sideColumn,
-                    alignment: .trailing)
-            }
-            .padding(golden.pad)
-        } else {
-            // One structure whether or not settings is open, so opening it
-            // on the Mac moves only the gear's column. Switching between two
-            // layouts rebuilt the planner, dropping what was typed, and
-            // reloaded an open tourist card.
-            HStack(alignment: .top, spacing: golden.pad) {
-                VStack {
-                    HStack(alignment: .top, spacing: golden.pad) {
-                        if !settingsInColumn {
-                            // As wide as the gear column, so the banners stay centred.
-                            Color.clear
-                                .frame(width: columnWidth, height: 1)
-                        }
-                        topStack
-                            .frame(maxWidth: golden.cardMax)
-                            .frame(maxWidth: .infinity)
-                        if !settingsInColumn {
-                            gearColumn
-                                .frame(width: columnWidth, alignment: .trailing)
-                        }
-                    }
-                    // A red alert is sized before the planner (see the
-                    // phone layout above).
-                    .layoutPriority(redAlertUp ? 2 : 0)
-                    // Empty map takes only what the rows leave.
-                    Spacer(minLength: 0)
-                        .layoutPriority(-1)
-                    // Planner bottom-center, with the vehicle nag stacked
-                    // directly above it rather than floating on a
-                    // phone-tuned padding that lands mid-map on a tablet.
-                    // The nag waits while a red alert is up.
-                    cardsAbovePlanner(
-                        showsNag: model.needsVehicleOnboarding && !redAlertUp,
-                        nagWidth: golden.sidePanel)
-                    PlannerPanel(camera: $camera)
-                        .frame(width: golden.sidePanel)
-                        .layoutPriority(1)
-                        .chromeRegion("planner")
-                }
-                .frame(maxWidth: .infinity)
-                // Settings open on the Mac: the gear's column runs the
-                // window's full height BESIDE the planner. Stacked above it,
-                // the settings card ran the planner off the window.
-                if settingsInColumn {
-                    gearColumn
-                        .frame(width: columnWidth, alignment: .trailing)
-                }
-            }
-            .padding(golden.pad)
+        .onChange(of: roadRoomKey, initial: true) { _, _ in watchRoadRoom() }
+        .onChange(of: choosing) { _, now in
+            if !now { model.restoreAutoTucked() }
+        }
+        // One menu at a time on a phone also when a menu comes up by itself
+        // (launch, the routes arriving, a trip ending): the planner or the
+        // route list is the one, and the map key waits in its icon.
+        .onChange(of: mainMenuUpKey, initial: true) { _, key in
+            guard key.hasSuffix("up") else { return }
+            model.tuckToMakeWay(["legend", "sliders"])
+        }
+        .onDisappear { roadRoomTask?.cancel() }
+        // A click on the map used to hide the limits card until a filter was
+        // touched; now it tucks into its icon like the card's own X does.
+        .onChange(of: model.filterCardsHidden, initial: true) { _, hidden in
+            guard hidden else { return }
+            if choosing, limitsApply { _ = model.collapsedPanels.insert("sliders") }
+            model.filterCardsHidden = false
         }
     }
 }
@@ -3243,6 +4014,23 @@ private struct PlanningChrome: View {
 /// chrome's top stack, under the gear row or the directions window; it used
 /// to hang from the map's physical top, under the status bar, the gear and
 /// the directions window.
+/// What adding a tapped map place did, for a few seconds, in the top band.
+struct PlaceNoteChip: View {
+    let note: String
+
+    var body: some View {
+        Label(note, systemImage: "checkmark.circle.fill")
+            .scaledFont(size: 15, weight: .semibold)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .goldenPadding(.horizontal, 12)
+            .goldenPadding(.vertical, 8)
+            .background(Theme.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(16), style: .continuous))
+            .shadow(color: Theme.cardShadow, radius: 8, y: 3)
+    }
+}
+
 struct OfflinePill: View {
     @EnvironmentObject private var model: AppModel
 
@@ -3257,14 +4045,14 @@ struct OfflinePill: View {
 
     var body: some View {
         let offline = model.breadcrumbs.isOffline
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: offline ? "wifi.slash" : "wifi")
             Text(
                 offline
                     ? "No signal — FLOWS can't find new routes right now."
                     : "Signal is back."
             )
-            .scaledFont(.footnote, weight: .semibold)
+            .scaledFont(size: 15, weight: .semibold)
             if model.breadcrumbs.points.count >= 2 {
                 Button(
                     model.breadcrumbs.showTrail
@@ -3273,39 +4061,38 @@ struct OfflinePill: View {
                 ) {
                     model.breadcrumbs.showTrail.toggle()
                 }
-                .scaledFont(.footnote, weight: .bold)
+                .scaledFont(size: 15, weight: .bold)
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .goldenPadding(.horizontal, 14).goldenPadding(.vertical, 8)
         .background(.ultraThinMaterial)
         .clipShape(Capsule())
     }
 }
 
-#if os(macOS)
-    /// Settings on the Mac: a panel rather than a modal sheet, so a click on the
-    /// map (or Done) closes it. It opens inside the chrome's own stacks — under
-    /// the gear and its icons while planning, above the drive bar while driving —
-    /// instead of floating over whatever sat in the top-right.
-    struct SettingsPanelCard: View {
-        @Environment(\.golden) private var golden
-
-        var body: some View {
-            SettingsSheet()
-                // At least the sheet's own 340 pt width. Its height is whatever
-                // the column or card stack has left, up to the cap: the sheet
-                // scrolls, and a fixed 480 pt floor ran the gear, the planner or
-                // the route list off a small window.
-                .frame(width: max(golden.sidePanel, 340))
-                .frame(maxHeight: max(golden.size.height / Theme.phi, 480))
-                .background(Theme.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                .shadow(color: Theme.cardShadow, radius: 18, y: 6)
-        }
+/// Settings in its registry window (the Mac always; a phone or iPad while
+/// driving): the slot gives the size, the sheet scrolls inside it.
+struct SettingsWindowBody: View {
+    var body: some View {
+        SettingsSheet()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .shadow(color: Theme.cardShadow, radius: 18, y: 6)
     }
-#endif
+
+    /// Solid over the moving map on a phone, so the small words stay easy
+    /// to read.
+    private var background: Color {
+        #if os(macOS)
+            Theme.cardBackground
+        #else
+            Theme.cardBackgroundSolid
+        #endif
+    }
+}
 
 /// Set on the main actor when the sweep's slow feeds have all come in.
 @MainActor
@@ -3328,7 +4115,6 @@ private struct ChromeOverlapReporter: View {
     let frames: [ChromeFrame]
     let size: CGSize
     let insets: EdgeInsets
-    @Binding var legendYields: Bool
     let cover: ChromeCoverBox
 
     private static let outlines =
@@ -3344,7 +4130,7 @@ private struct ChromeOverlapReporter: View {
                         .frame(width: frame.rect.width, height: frame.rect.height)
                         .overlay(alignment: .topLeading) {
                             Text(frame.id)
-                                .font(.system(size: 8, weight: .bold))
+                                .goldenFont(size: 8, weight: .bold)
                                 .foregroundStyle(.purple)
                         }
                         .offset(x: frame.rect.minX, y: frame.rect.minY)
@@ -3368,16 +4154,18 @@ private struct ChromeOverlapReporter: View {
 
     private func evaluate(_ frames: [ChromeFrame]) {
         let overlaps = ChromeLayout.overlaps(frames)
-        let legendCovered = overlaps.contains { $0.0 == "legend" || $0.1 == "legend" }
-        if legendCovered != legendYields {
-            legendYields = legendCovered
-        }
-        for (a, b, shared) in overlaps where a != "legend" && b != "legend" {
+        // Settings is the one window allowed to cover another.
+        for (a, b, shared) in overlaps where a != "window.settings" && b != "window.settings" {
             FlowsDiag.logThrottled(
                 key: "layout.\(a).\(b)", interval: 60, .warn, "layout",
                 "\(a) overlaps \(b) by \(Int(shared.width))x\(Int(shared.height)) pt "
                     + "in a \(Int(size.width))x\(Int(size.height)) window")
         }
+        #if FLOWS_SWEEP
+            SweepState.shared.frames = Dictionary(
+                frames.map { ($0.id, $0.rect) }, uniquingKeysWith: { first, _ in first })
+            SweepState.shared.frameStamp &+= 1
+        #endif
         cover.value = ChromeLayout.cover(
             top: frames.filter { $0.id.hasPrefix("top.") }.map(\.rect),
             bottom: frames.filter { $0.id.hasPrefix("bottom.") }.map(\.rect),
@@ -3391,6 +4179,13 @@ private struct ChromeOverlapReporter: View {
 struct FilterSlidersCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.golden) private var golden
+    // Each slider folds under its own title to make the window shorter
+    // (owner, 2026-11-14). All open until the driver folds one.
+    @AppStorage("flows.limits.fold.height") private var heightFolded = false
+    @AppStorage("flows.limits.fold.grade") private var gradeFolded = false
+    @AppStorage("flows.limits.fold.vehicleWeight") private var vehicleWeightFolded = false
+    @AppStorage("flows.limits.fold.towWeight") private var towWeightFolded = false
+    @AppStorage("flows.limits.fold.routes") private var routesFolded = false
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
         private var isCompact: Bool { sizeClass == .compact }
@@ -3399,74 +4194,83 @@ struct FilterSlidersCard: View {
     #endif
 
     var body: some View {
-        // A map click hides the card (click-off dismiss); touching any
-        // filter brings it back.
-        if !model.filterCardsHidden,
-            model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
-                || model.routeFilters.contains(.bridgeWeight)
+        // The window box scrolls the card when the slot is shorter than it.
+        if model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
         {
-            // Compact layouts span the window width (240 pt reads as a side
-            // panel only next to a desktop map) and scroll when all three
-            // filter sections are open — stacked above the route list they
-            // pushed it off a phone screen.
-            ScrollWhenTight {
-                VStack(alignment: .leading, spacing: 8) {
+            Group {
+                // Tight rows: this card, the Risk legend and the trip pill must
+                // all show without scrolling (owner, 2026-11-14).
+                VStack(alignment: .leading, spacing: GoldenLive.gap(6)) {
                     HStack {
                         Text("Vehicle limits")
-                            .scaledFont(.caption, weight: .bold)
-                            .foregroundStyle(.secondary)
+                            .scaledFont(size: 15, weight: .bold)
+                            .lineLimit(1)
                         Spacer()
-                        // X = minimize into the round limits icon at the top right.
+                        // X = minimize into the round limits icon at the right.
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 _ = model.collapsedPanels.insert("sliders")
                             }
                         } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            CloseGlyph()
                         }
                         .buttonStyle(.plain)
                         .help("Tuck the limits card away")
                     }
                     if model.routeFilters.contains(.lowBridges) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Vehicle height: " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet))
-                                .scaledFont(.caption, weight: .semibold)
-                            Slider(
-                                value: $model.vehicleHeightFeet,
-                                in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
-                            // Spell out the effect: height + 2 ft margin.
-                            Text(
-                                "Avoiding posted clearances of "
-                                    + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet + 2)
-                                    + " or lower (your height + 2 ft margin)."
-                            )
-                            .scaledFont(size: 9)
-                            .foregroundStyle(.secondary)
+                            foldTitle(
+                                "Vehicle height: " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet),
+                                folded: $heightFolded)
+                            if !heightFolded {
+                                // The red line is how tall the vehicle itself stands:
+                                // left of it, a bridge FLOWS calls safe would hit.
+                                LimitSlider(
+                                    value: $model.vehicleHeightFeet,
+                                    range: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25,
+                                    most: model.vehicleStandsFeet)
+                                // Spell out the effect: height + 2 ft margin.
+                                Text(
+                                    "Avoiding posted clearances of "
+                                        + FilterLimits.feetAndInches(feet: model.rigHeightFeet + 2)
+                                        + " or lower ("
+                                        + (model.rigHeightFeet > model.vehicleHeightFeet
+                                            ? "your trailer's height" : "your height")
+                                        + " + 2 ft margin)."
+                                )
+                                .scaledFont(size: 9)
+                                .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     if model.routeFilters.contains(.mountainGrades) {
                         VStack(alignment: .leading, spacing: 2) {
                             // Degrees, the unit a driver towing heavy thinks in —
                             // 14° ≈ a 25% grade. Percent shown for the data-minded.
-                            Text(
+                            foldTitle(
                                 String(
                                     "Max grade: \(model.maxGradeDegrees.fixed(1))° (\(FilterLimits.degreesToPercent(model.maxGradeDegrees).fixed(0))%)"
-                                )
-                            )
-                            .scaledFont(.caption, weight: .semibold)
-                            Slider(value: $model.maxGradeDegrees, in: 2...15, step: 0.5)
-                            Text("Routes must stay flatter than this.")
-                                .scaledFont(size: 9)
-                                .foregroundStyle(.secondary)
+                                ),
+                                folded: $gradeFolded)
+                            if !gradeFolded {
+                                // The red line is the steepest road the maker's
+                                // figures advise for this vehicle.
+                                LimitSlider(
+                                    value: $model.maxGradeDegrees,
+                                    range: 2...WalkthroughVehiclePage.steepestDegrees, step: 0.5,
+                                    most: model.vehicleDefaultMaxGradeDegrees)
+                                Text("Routes must stay flatter than this.")
+                                    .scaledFont(size: 9)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     if model.routeFilters.contains(.bridgeWeight) {
                         VStack(alignment: .leading, spacing: 2) {
                             // The SAME weights the towing card uses — change
                             // either place and both follow.
-                            HStack {
-                                Text(vehicleWeightLabel)
-                                    .scaledFont(.caption, weight: .semibold)
+                            foldTitle(vehicleWeightLabel, folded: $vehicleWeightFolded) {
                                 if model.towVehicleWeightLbs > 0 {
                                     Button("Clear") { model.towVehicleWeightLbs = 0 }
                                         .scaledFont(.caption2)
@@ -3474,10 +4278,23 @@ struct FilterSlidersCard: View {
                                         .foregroundStyle(.blue)
                                 }
                             }
-                            Slider(value: $model.towVehicleWeightLbs, in: 2000...40000, step: 100)
-                            Text(String("Towing weight: \(model.towTrailerWeightLbs.fixed(0)) lb"))
-                                .scaledFont(.caption, weight: .semibold)
-                            Slider(value: $model.towTrailerWeightLbs, in: 0...45000, step: 100)
+                            if !vehicleWeightFolded {
+                                // The same moving red lines as the Towing card:
+                                // the most this scale may read, given the other.
+                                LimitSlider(
+                                    value: $model.towVehicleWeightLbs,
+                                    range: model.vehicleWeightSliderFloor...model.vehicleWeightSliderTop, step: 100,
+                                    most: model.towingVehicleMostLbs)
+                            }
+                            foldTitle(
+                                String("Towing weight: \(model.towTrailerWeightLbs.fixed(0)) lb"),
+                                folded: $towWeightFolded)
+                            if !towWeightFolded {
+                                LimitSlider(
+                                    value: $model.towTrailerWeightLbs,
+                                    range: 0...model.trailerWeightSliderTop, step: 100,
+                                    most: model.towingTrailerMostLbs)
+                            }
                             // Spell out the effect: the whole rig vs posted limits.
                             if let rig = model.filterLimits.rigWeightLbs {
                                 // With no vehicle weight and no rating to stand
@@ -3506,23 +4323,58 @@ struct FilterSlidersCard: View {
                     // Per-route verdicts against YOUR limits — moving a slider
                     // shows its effect here immediately, and excluded routes
                     // drop from the list.
-                    Divider()
-                    ForEach(model.routeChoices.prefix(4)) { r in
-                        routeVerdictRow(r)
+                    if !model.routeChoices.isEmpty {
+                        Divider()
+                        foldTitle("Your routes", folded: $routesFolded)
+                        if !routesFolded {
+                            VStack(alignment: .leading, spacing: GoldenLive.gap(3)) {
+                                ForEach(model.routeChoices.prefix(4)) { r in
+                                    routeVerdictRow(r)
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(golden.padCard)
+                .padding(.horizontal, golden.padCard)
+                .padding(.vertical, max(golden.padCard - 4, 6))
             }
             .collapsibleMenu("sliders")
-            .frame(maxWidth: isCompact ? .infinity : golden.sideColumn)
+            .frame(maxWidth: .infinity)
             .background(Theme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
             .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         }
     }
 }
 
 extension FilterSlidersCard {
+    /// A slider's title with a "v" at its right that folds the slider away
+    /// (it points right while folded). The whole row is the button.
+    fileprivate func foldTitle(_ title: String, folded: Binding<Bool>) -> some View {
+        foldTitle(title, folded: folded) { EmptyView() }
+    }
+
+    fileprivate func foldTitle<Extra: View>(
+        _ title: String, folded: Binding<Bool>, @ViewBuilder extra: () -> Extra
+    ) -> some View {
+        HStack(spacing: GoldenLive.gap(6)) {
+            Text(title)
+                .scaledFont(.caption, weight: .semibold)
+            extra()
+            Spacer(minLength: 4)
+            Image(systemName: folded.wrappedValue ? "chevron.right" : "chevron.down")
+                .scaledFont(.caption, weight: .bold)
+                .foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.15)) { folded.wrappedValue.toggle() }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(folded.wrappedValue ? "Opens this part" : "Folds this part away")
+    }
+
     /// "Not set" says what the check then does: nothing — or, once a
     /// trailer weight is entered, count the vehicle at its max rating
     /// (AppModel.filterLimits). "No roads excluded" was false by then.
@@ -3551,19 +4403,19 @@ extension FilterSlidersCard {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
+                HStack(spacing: GoldenLive.gap(6)) {
                     gradeVerdict(r)
                     clearanceVerdict(r)
                     weightVerdict(r)
                     Spacer(minLength: 0)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: GoldenLive.gap(6)) {
                         gradeVerdict(r)
                         clearanceVerdict(r)
                         Spacer(minLength: 0)
                     }
-                    HStack(spacing: 6) {
+                    HStack(spacing: GoldenLive.gap(6)) {
                         weightVerdict(r)
                         Spacer(minLength: 0)
                     }
@@ -3586,6 +4438,10 @@ extension FilterSlidersCard {
                     )
                     .scaledFont(size: 9, weight: .bold)
                     .foregroundStyle(limits.passesGrade(g) ? Theme.riskGreen : Theme.riskRed)
+                } else if r.attributesScored {
+                    // The check finished with no answer: say so, not "still checking".
+                    Text("no grade data").scaledFont(size: 9, weight: .bold)
+                        .foregroundStyle(Theme.riskYellow)
                 } else {
                     Text("grade…").scaledFont(size: 9).foregroundStyle(.secondary)
                 }
@@ -3595,32 +4451,39 @@ extension FilterSlidersCard {
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    /// One bridge filter's answer on a road row: green when every bridge
+    /// fits, red when one does not, yellow when the records cannot say
+    /// (owner, 2026-11-17: yellow marks on the map show which bridges).
+    @ViewBuilder
+    private func bridgeReadRow(
+        _ read: FilterLimits.BridgeRead, waiting: String, none: String, bad: String,
+        number: (Double) -> String
+    ) -> some View {
+        switch read {
+        case .checking:
+            Text(waiting).scaledFont(size: 9).foregroundStyle(.secondary)
+        case .fits(let lowest):
+            Label(lowest.map(number) ?? none, systemImage: "checkmark.circle.fill")
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskGreen)
+        case .fails(let lowest):
+            Label(lowest.map(number) ?? bad, systemImage: "xmark.octagon.fill")
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskRed)
+        case .unchecked(let count):
+            Text(FilterLimits.uncheckedWords(count))
+                .scaledFont(size: 9, weight: .bold)
+                .foregroundStyle(Theme.riskYellow)
+        }
+    }
+
     @ViewBuilder
     fileprivate func clearanceVerdict(_ r: PlannedRoute) -> some View {
-        let limits = model.filterLimits
         Group {
             if model.routeFilters.contains(.lowBridges) {
-                if let cl = r.clearancesMeters {
-                    let worst = cl.min()
-                    let passes = limits.passesClearances(cl)
-                    Label(
-                        worst.map { w -> String in
-                            // Whole inches FIRST. Truncating feet and then inches turned a posted
-                            // 13'0" (3.9624 m → 12.99999 ft) into 12'11", one inch under the sign.
-                            let inches = Int((w / 0.0254).rounded())
-                            return "\(inches / 12)'\(inches % 12)\""
-                        } ?? "no low posts",
-                        systemImage: passes ? "checkmark.circle.fill" : "xmark.octagon.fill"
-                    )
-                    .scaledFont(size: 9, weight: .bold)
-                    .foregroundStyle(passes ? Theme.riskGreen : Theme.riskRed)
-                } else if r.clearanceDataUnavailable {
-                    // The lookup failed: say so, not "still checking".
-                    Text("no bridge data").scaledFont(size: 9, weight: .bold)
-                        .foregroundStyle(Theme.riskYellow)
-                } else {
-                    Text("bridges…").scaledFont(size: 9).foregroundStyle(.secondary)
-                }
+                bridgeReadRow(
+                    model.filterLimits.heightRead(r), waiting: "bridges…", none: "no low bridges",
+                    bad: "too low", number: { FilterLimits.feetAndInches(meters: $0) })
             }
         }
         .lineLimit(1)
@@ -3635,19 +4498,10 @@ extension FilterSlidersCard {
                 if limits.rigWeightLbs == nil {
                     // No entered weight → nothing honest to check against.
                     Text("set weight").scaledFont(size: 9).foregroundStyle(.secondary)
-                } else if let wl = r.weightLimitsLbs {
-                    let passes = limits.passesWeightLimits(wl)
-                    Label(
-                        wl.min().map { String("\($0.fixed(0)) lb") } ?? "no weight signs",
-                        systemImage: passes ? "checkmark.circle.fill" : "xmark.octagon.fill"
-                    )
-                    .scaledFont(size: 9, weight: .bold)
-                    .foregroundStyle(passes ? Theme.riskGreen : Theme.riskRed)
-                } else if r.clearanceDataUnavailable {
-                    Text("no weight data").scaledFont(size: 9, weight: .bold)
-                        .foregroundStyle(Theme.riskYellow)
                 } else {
-                    Text("weight…").scaledFont(size: 9).foregroundStyle(.secondary)
+                    bridgeReadRow(
+                        limits.weightRead(r), waiting: "weight…", none: "no weak bridges",
+                        bad: "weak bridge", number: { "\($0.fixed(0)) lb" })
                 }
             }
         }
@@ -3663,14 +4517,14 @@ struct SettingsGear: View {
 
     var body: some View {
         Button {
-            model.showSettings = true
+            model.showSettings.toggle()
         } label: {
             Image(systemName: "gearshape.fill")
                 // Both sides improved this: golden sizing AND Dynamic Type.
                 // scaledFont takes a size, so they compose — a hardcoded 36pt
                 // circle becomes golden, and the glyph still grows with the
                 // driver's text-size setting.
-                .scaledFont(size: golden.iconCircle * 0.4, weight: .semibold)
+                .font(.system(size: golden.iconCircle * 0.4, weight: .semibold))
                 .frame(width: golden.iconCircle, height: golden.iconCircle)
                 .background(Theme.cardBackground)
                 .clipShape(Circle())
@@ -3729,7 +4583,7 @@ struct CollapsedPanelTray: View {
     @Environment(\.golden) private var golden
     @Environment(\.mapKeyComesBack) private var mapKeyComesBack
 
-    struct PanelBadge: Identifiable {
+    struct PanelBadge: Identifiable, Equatable {
         let id: String
         let symbol: String
         let name: String
@@ -3746,8 +4600,12 @@ struct CollapsedPanelTray: View {
         PanelBadge(id: "sliders", symbol: "slider.horizontal.3", name: "Vehicle limits"),
         PanelBadge(id: "legend", symbol: "list.bullet.rectangle", name: "Map key"),
         PanelBadge(
+            id: "summary", symbol: "arrow.triangle.turn.up.right.circle.fill",
+            name: "Trip summary"),
+        PanelBadge(
             id: "fuel", symbol: "gauge.with.dots.needle.bottom.50percent",
             name: "Driving instruments"),
+        PanelBadge(id: "rest", symbol: "bed.double.fill", name: "Rest"),
         // A warning closed with its X: still in force, waiting here.
         PanelBadge(
             id: AppModel.warningPanelID, symbol: "exclamationmark.triangle.fill",
@@ -3758,8 +4616,8 @@ struct CollapsedPanelTray: View {
     /// fit (`PlanningChrome.compactGearCorner`).
     var axis: Axis = .vertical
 
-    /// The icons to show, in the order they were put away — the pile the
-    /// driver built, not the order this list happens to declare them in.
+    /// The icons to show, always in the order `panels` declares them: the
+    /// icons keep one fixed order (owner), whatever was put away first.
     @MainActor
     static func visible(_ model: AppModel, mapKeyComesBack: Bool) -> [PanelBadge] {
         let screen: ChromeScreen =
@@ -3769,15 +4627,43 @@ struct CollapsedPanelTray: View {
             case .navigating: .driving
             }
         // Only the icons whose menu comes back on this screen (TuckedMenus).
-        return model.collapsedPanels.order.compactMap { id in
+        let shown = model.collapsedPanels.order.compactMap { id in
             panels.first {
                 $0.id == id
+                    // The trip summary only exists on the route screen, and the
+                    // limits card only while a limit filter is on.
+                    && (id != "summary" || screen == .choosing)
+                    && (id != "sliders" || limitFilterOn(model))
+                    // The gauge icon only where the gauge can come back: with
+                    // no vehicle on file its icon vanished on a tap and
+                    // nothing opened.
+                    && (id != "fuel" || model.drivingInstrumentsApply)
+                    // The bed icon is there while there is a rest to talk about.
+                    && (id != "rest" || (screen == .driving && RestPresence.applies(model.restState)))
                     && TuckedMenus.comesBack(
                         id, on: screen,
                         mapKeyComesBack: mapKeyComesBack,
                         hasWarning: model.imminentWarning != nil)
             }
         }
+        return shown.sorted { a, b in
+            (panels.firstIndex { $0.id == a.id } ?? 0) < (panels.firstIndex { $0.id == b.id } ?? 0)
+        }
+    }
+
+    @MainActor
+    private static func limitFilterOn(_ model: AppModel) -> Bool {
+        model.routeFilters.contains(.lowBridges) || model.routeFilters.contains(.mountainGrades)
+            || model.routeFilters.contains(.bridgeWeight)
+    }
+
+    /// Brings a tucked menu back (the limits card also forgets a map click
+    /// that hid it).
+    @MainActor
+    static func restore(_ id: String, model: AppModel) {
+        _ = model.collapsedPanels.remove(id)
+        model.noteHandOpened(id)
+        if id == "sliders" { model.filterCardsHidden = false }
     }
 
     /// Whether any tucked menu has an icon to show on this screen.
@@ -3796,7 +4682,8 @@ struct CollapsedPanelTray: View {
         if !tucked.isEmpty {
             let layout =
                 axis == .horizontal
-                ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+                ? AnyLayout(HStackLayout(spacing: GoldenLive.gap(8)))
+                : AnyLayout(VStackLayout(spacing: GoldenLive.gap(8)))
             layout {
                 ForEach(tucked) { panel in
                     badgeButton(panel)
@@ -3807,12 +4694,29 @@ struct CollapsedPanelTray: View {
     }
 
     private func badgeButton(_ panel: PanelBadge) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                _ = model.collapsedPanels.remove(panel.id)
+        let restore = {
+            withAnimation(.easeInOut(duration: 0.2)) { Self.restore(panel.id, model: model) }
+        }
+        return Group {
+            if panel.id == "rest" {
+                RestBedIcon(action: restore)
+            } else {
+                TrayBadgeButton(symbol: panel.symbol, name: panel.name, action: restore)
             }
-        } label: {
-            Image(systemName: panel.symbol)
+        }
+    }
+}
+
+/// One round icon that brings a tucked or squeezed-out window back.
+struct TrayBadgeButton: View {
+    @Environment(\.golden) private var golden
+    let symbol: String
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: golden.iconCircle * 0.4, weight: .semibold))
                 .frame(width: golden.iconCircle, height: golden.iconCircle)
                 .background(Theme.cardBackground)
@@ -3820,123 +4724,86 @@ struct CollapsedPanelTray: View {
                 .shadow(color: Theme.cardShadow, radius: 8, y: 3)
         }
         .buttonStyle(.plain)
-        .help("Show \(panel.name)")
-        // Said aloud by VoiceOver: the symbol's own name ("bulleted list in a
-        // rectangle") told nobody what the button brings back.
-        .accessibilityLabel("Show \(panel.name)")
+        .help("Show \(name)")
+        // Said aloud by VoiceOver: the symbol's own name told nobody what the
+        // button brings back.
+        .accessibilityLabel("Show \(name)")
     }
 }
 
-/// Fuel preference + app settings. The fuel type chosen here (or at the
-/// first Gas press) is remembered and used for every future Gas request.
-/// First launch: ONE plain-words message covering every permission —
-/// what's asked now (location, the only one basic use needs) and what
-/// waits until its feature is first used. iOS never allows a single
-/// combined system dialog, so this card is the single explanation and
-/// the later prompts arrive one at a time, each already expected.
+/// First launch: the walkthrough replaces the old one-card permission
+/// explainer. Its welcome page, settings page and finish step say the same
+/// things in turn, and Finish runs `completeOnboarding()` (the single
+/// up-front location prompt, then the vehicle link).
 struct WelcomeCard: View {
-    @EnvironmentObject private var model: AppModel
-
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
-            // Scrolls in its card when the text is too large for the window
-            // (a phone held sideways at the largest text size) instead of
-            // running off both edges.
-            ScrollWhenTight {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Welcome to FLOWS", systemImage: "cloud.sun.fill")
-                        .scaledFont(size: 18, weight: .bold)
-                    Text(
-                        "One permission runs the whole app: your location. It "
-                            + "powers navigation, the weather-risk map around you, "
-                            + "and stops ahead. FLOWS asks for it right after this."
-                    )
-                    .scaledFont(.callout)
-                    Text(
-                        "Nothing else is asked up front — each of these asks "
-                            + "only the first time you use it:"
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    // Every later ask is listed, each named the way Settings
-                    // names its switch, so none arrives unannounced.
-                    permissionRow(
-                        "bell.fill",
-                        "Notifications — the first time you start a trip, "
-                            + "so warnings can reach you outside the app")
-                    permissionRow(
-                        "dot.radiowaves.right",
-                        "Bluetooth — right after this, to listen for tire "
-                            + "sensors and car plug-ins (turn it off in Settings "
-                            + "→ Vehicle link)")
-                    permissionRow(
-                        "music.note",
-                        "Music library — the first time you press play")
-                    permissionRow(
-                        "mic.fill",
-                        "Microphone and speech — the first time you "
-                            + "answer FLOWS by voice, or on iPhone at your "
-                            + "first trip, so FLOWS can hear you if it asks "
-                            + "after a crash")
-                    #if os(iOS)
-                        permissionRow(
-                            "person.wave.2.fill",
-                            "Personal Voice — only if you turn on “Speak "
-                                + "with your Personal Voice” in Settings")
-                    #endif
-                    Button {
-                        model.completeOnboarding()
-                    } label: {
-                        Text("Get started")
-                            .scaledFont(size: 15, weight: .bold)
-                            .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.cta)
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: 440)
-            .background(Theme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: Theme.cardShadow, radius: 18, y: 6)
-            .padding(24)
-        }
-    }
-
-    private func permissionRow(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .scaledFont(size: 12, weight: .semibold)
-                .frame(width: 18)
-                .foregroundStyle(.secondary)
-            Text(text).scaledFont(.caption)
-        }
+        WalkthroughView()
     }
 }
 
 struct SettingsSheet: View {
+    /// "Sticky" trip planning: Plan Trip comes back the way it was left.
+    @AppStorage(PlannerStageModel.stickyKey) private var planTripSticky = false
+
+    private var appearanceHelp: String {
+        if model.appearanceOverride == nil {
+            let sun: String =
+                "Bright by day and dark by night, on the sunset and sunrise where you are, "
+                + "not on a set hour. Dusk in Miami in June and dusk in Fairbanks in "
+                + "December are hours apart."
+            return sun
+        }
+        return "Pinned. Pick \"Follow the sun\" to have it change on its own at dusk and dawn."
+    }
+
+    private var scannerHelp: String {
+        let source: String =
+            model.scanner.available
+            ? ", and from the police and fire radio set up for this device."
+            : "."
+        let head: String =
+            "Police calls show on the map as small blue police icons, red for medical, "
+            + "orange for fire, near you and along your route, and fade out over time. "
+            + "A gun, a robbery or a fire within about a mile is also said out loud. "
+            + "They come from the 911 lists cities publish for free (San Francisco "
+            + "police and Seattle fire so far, a few minutes behind)"
+        return head + source + " Treat them as a heads-up, not a fact."
+    }
+
     /// Body shape for the map marker — "Match my vehicle" reads it from the
     /// make, model and weight already on file.
     private var vehicleShapePicker: some View {
-        Picker(
-            "Shape",
-            selection: Binding(
-                get: { model.vehicleShapeOverride },
-                set: { model.vehicleShapeOverride = $0 })
+        SettingsMenuPicker(
+            name: "Shape", chosen: model.vehicleShapeOverride?.title ?? "Match my vehicle"
         ) {
-            Text("Match my vehicle").tag(VehicleShape?.none)
-            ForEach(VehicleShape.allCases) { shape in
-                Text(shape.title).tag(VehicleShape?.some(shape))
+            Picker(
+                "Shape",
+                selection: Binding(
+                    get: { model.vehicleShapeOverride },
+                    set: { model.vehicleShapeOverride = $0 })
+            ) {
+                Text("Match my vehicle").tag(VehicleShape?.none)
+                ForEach(VehicleShape.allCases) { shape in
+                    Text(shape.title).tag(VehicleShape?.some(shape))
+                }
             }
         }
-        .pickerStyle(.menu)
-        .labelsHidden()
+        // One line: the menu label wrapped to two with half the row empty.
+        .fixedSize()
+    }
+
+    /// The shape picker with the map marker beside it: it re-reads the
+    /// shape and the colour, so it changes as either is picked (O6).
+    private var vehicleShapeRow: some View {
+        HStack(spacing: GoldenLive.gap(12)) {
+            vehicleShapePicker
+            Spacer(minLength: 0)
+            ChosenVehicleMapIcon()
+        }
     }
 
     private var vehicleColorRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             ForEach(AppModel.vehicleColorChoices, id: \.self) { name in
                 let chosen = model.vehicleColorName == name
                 Button {
@@ -3944,7 +4811,7 @@ struct SettingsSheet: View {
                 } label: {
                     Circle()
                         .fill(ContentView.markerColor(name))
-                        .frame(width: 24, height: 24)
+                        .goldenFrame(width: 24, height: 24)
                         .overlay(
                             Circle().stroke(
                                 chosen ? Color.primary : Color.clear,
@@ -3963,38 +4830,9 @@ struct SettingsSheet: View {
     @ViewBuilder
     private var voiceSection: some View {
         Text("Voice")
-            .scaledFont(size: 14, weight: .semibold)
-        HStack(spacing: 8) {
-            Picker(
-                "Voice",
-                selection: Binding(
-                    // A pick that is no longer on the device shows as the
-                    // automatic one, which is what speaks then.
-                    get: {
-                        model.voiceChoices.contains { $0.id == model.voiceID }
-                            ? model.voiceID : SpeechVoiceRules.automaticID
-                    },
-                    set: { model.voiceID = $0 })
-            ) {
-                Text("Best one here").tag(SpeechVoiceRules.automaticID)
-                ForEach(model.voiceChoices) { choice in
-                    Text(
-                        SpeechVoiceRules.label(
-                            choice, region: SpeechVoiceRules.region(of: choice.language))
-                    )
-                    .tag(choice.id)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(Theme.riskGreen)
-            Spacer(minLength: 4)
-            Button("Hear it") { model.sayVoiceSample() }
-                .buttonStyle(.plain)
-                .scaledFont(.caption, weight: .bold)
-                .foregroundStyle(.blue)
-        }
-        HStack(spacing: 10) {
+            .scaledFont(size: 14, weight: .bold)
+        VoicePickerBlock()
+        HStack(spacing: GoldenLive.gap(10)) {
             Text("Slower").scaledFont(.caption)
             Slider(
                 value: Binding(
@@ -4011,51 +4849,21 @@ struct SettingsSheet: View {
             .accessibilityLabel("Speaking speed")
             Text("Faster").scaledFont(.caption)
         }
-        Text(voiceHelp)
-            .scaledFont(.caption2)
-            .foregroundStyle(.secondary)
+        Text(
+            "The \"Are you OK?\" question after a crash keeps the plain voice, so it always starts right away."
+        )
+        .scaledFont(.caption)
+        .foregroundStyle(.secondary)
         #if os(iOS)
             if model.personalVoiceAnnouncements {
                 Text(
                     "Personal Voice is on (under Accessibility, below). When the "
                         + "phone has yours ready, FLOWS speaks with it, not this pick."
                 )
-                .scaledFont(.caption2)
+                .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             }
         #endif
-    }
-
-    private var voiceHelp: String {
-        #if os(macOS)
-            let device = "Mac"
-            let path =
-                "System Settings → Accessibility → Spoken Content → "
-                + "System voice → Manage Voices"
-        #else
-            let device = "phone"
-            let path = "phone Settings → Accessibility → Spoken Content → Voices → English"
-        #endif
-        var lines: [String] = []
-        if let voice = model.voiceInUse {
-            let name = SpeechVoiceRules.label(
-                voice, region: SpeechVoiceRules.region(of: voice.language))
-            lines.append(
-                "FLOWS is speaking with \(name). More free voices: \(path). "
-                    + "The ones marked Enhanced or Premium sound the most like "
-                    + "a person, and \"Best one here\" takes a woman's voice "
-                    + "first.")
-        } else {
-            lines.append(
-                "The voices that came with this \(device) sound like a "
-                    + "machine. Better ones are free: \(path). Get one marked "
-                    + "Enhanced or Premium, and FLOWS starts using it on its "
-                    + "own — a woman's voice first.")
-        }
-        lines.append(
-            "The \"Are you OK?\" question after a crash keeps the plain "
-                + "voice, so it always starts right away.")
-        return lines.joined(separator: " ")
     }
 
     @EnvironmentObject private var model: AppModel
@@ -4076,6 +4884,8 @@ struct SettingsSheet: View {
     @State private var wordFindingResult: String?
     /// "Keys for extra info" unfolded: key setup is for the few who want it.
     @State private var keysOpen = false
+    /// "Guided set-up" unfolded (S1).
+    @State private var guidedOpen = false
     /// The connected car's one-time setup unfolded; nil until the driver
     /// folds or unfolds it (open while the car isn't set up yet).
     @State private var smartcarSetupOpen: Bool?
@@ -4087,7 +4897,7 @@ struct SettingsSheet: View {
 
     /// The name above one key field under "Keys for extra info".
     private func keyLabel(_ text: String) -> some View {
-        Text(text).scaledFont(.caption2, weight: .semibold)
+        Text(text).scaledFont(.caption, weight: .semibold)
     }
 
     /// A key field with its "Get one" steps beside it: the web addresses
@@ -4096,7 +4906,7 @@ struct SettingsSheet: View {
         _ placeholder: String, text: Binding<String>, steps title: String,
         _ steps: [String], link: String, url: String
     ) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: GoldenLive.gap(6)) {
             SecureField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
                 .scaledFont(.caption)
@@ -4122,7 +4932,7 @@ struct SettingsSheet: View {
     /// field: a filled field shows only dots, and a long placeholder was cut
     /// off before it was filled.
     private var keyFields: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
             keyLabel("Google Places key (a free amount each month) — stars, $ and open hours")
             keyField(
                 "Paste key", text: $model.googlePlacesAPIKey,
@@ -4167,7 +4977,7 @@ struct SettingsSheet: View {
                     + "on a small budget, $$$$$ = the priciest). Without one, "
                     + "only big chains show $."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
             keyLabel("Spotify token (optional) — play, pause and skip Spotify in FLOWS")
             keyField(
@@ -4187,10 +4997,10 @@ struct SettingsSheet: View {
                     + "an hour). It is kept in the device's locked Keychain. "
                     + "Without one, FLOWS opens the Spotify app instead."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
         }
-        .padding(.top, 4)
+        .goldenPadding(.top, 4)
     }
 
     /// The connected car's line: Refresh data and Disconnect, or Connect,
@@ -4209,19 +5019,19 @@ struct SettingsSheet: View {
                 // Connect needs both halves; say so rather than just
                 // leave the link out.
                 Text("Add the Client ID and Secret under Set up to connect.")
-                    .scaledFont(.caption2)
+                    .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Text(model.smartcar.status).scaledFont(.caption2).foregroundStyle(.secondary)
+            Text(model.smartcar.status).scaledFont(.caption).foregroundStyle(.secondary)
         }
     }
 
     /// The connected car's one-time setup: the app's two halves from the
     /// Smartcar dashboard, and how to get them.
     private var smartcarSetup: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(8)) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 // An ID is stored exactly as typed: the default sentence
                 // capitals and autocorrect would change a hand-typed one.
                 TextField(
@@ -4231,6 +5041,7 @@ struct SettingsSheet: View {
                         set: { model.smartcar.clientID = $0 })
                 )
                 .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
                 .autocorrectionDisabled()
                 #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -4242,6 +5053,7 @@ struct SettingsSheet: View {
                         set: { model.smartcar.clientSecret = $0 })
                 )
                 .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
             }
             Text(
                 "Set up once at dashboard.smartcar.com: make an app, set its "
@@ -4249,10 +5061,10 @@ struct SettingsSheet: View {
                     + "and Secret here, then tap Connect. Your car's real fuel "
                     + "level and tire pressures then replace FLOWS's own guess."
             )
-            .scaledFont(.caption2)
+            .scaledFont(.caption)
             .foregroundStyle(.secondary)
         }
-        .padding(.top, 4)
+        .goldenPadding(.top, 4)
     }
 
     /// One "label … value" line in the learned-about-you section.
@@ -4272,6 +5084,717 @@ struct SettingsSheet: View {
             : "\((meters / 1609.344).fixed(1)) mi up"
     }
 
+    private var settingsPart1: some View {
+        Group {
+            // No Music part here (owner, 2026-11-16): the service is picked in
+            // Radio, where all music and radio play.
+            Divider()
+            Text("Police and fire calls on the map")
+                .scaledFont(size: 14, weight: .bold)
+            Toggle(
+                "Show calls heard nearby",
+                isOn: Binding(
+                    get: { model.scanner.enabled },
+                    set: { model.scanner.enabled = $0 })
+            )
+            .scaledFont(.caption)
+            Text(scannerHelp)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(
+                [model.openDispatch.status, model.scanner.status].compactMap { $0 },
+                id: \.self
+            ) { status in
+                Text(status).scaledFont(.caption).foregroundStyle(.secondary)
+            }
+
+            Divider()
+            Text("Your vehicle on the map")
+                .scaledFont(size: 14, weight: .bold)
+            vehicleShapeRow
+            vehicleColorRow
+            Text(
+                "The marker is drawn from the angle the camera is looking "
+                    + "from — the roof flat on the map, the back when following "
+                    + "behind. Shape starts from the vehicle you entered."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Screen light")
+                .scaledFont(size: 14, weight: .bold)
+            WideOrTallChoice(
+                title: "Screen light",
+                selection: Binding(
+                    get: { model.appearanceOverride },
+                    set: { model.appearanceOverride = $0 }),
+                options: [
+                    .init(value: Bool?.none, title: "Follow the sun", symbol: "sun.horizon"),
+                    .init(value: Bool?.some(false), title: "Always light", symbol: "sun.max"),
+                    .init(value: Bool?.some(true), title: "Always dark", symbol: "moon"),
+                ])
+            Text(appearanceHelp)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Vehicle limits")
+                .scaledFont(size: 14, weight: .bold)
+            HStack {
+                Text("Height " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet))
+                    .scaledFont(.caption)
+                    .goldenFrame(width: 90, alignment: .leading)
+                Slider(
+                    value: $model.vehicleHeightFeet,
+                    in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
+            }
+            VehicleSizeRows()
+            HStack {
+                Text(String("Max grade \(model.maxGradeDegrees.fixed(1))°"))
+                    .scaledFont(.caption)
+                    .goldenFrame(width: 90, alignment: .leading)
+                Slider(value: $model.maxGradeDegrees, in: 2...WalkthroughVehiclePage.steepestDegrees, step: 0.5)
+            }
+            // The button sits under its note, as the fuel row's does: side by
+            // side, the largest text step left the note a column three words
+            // wide (seen on the Mac, 2026-11-16).
+            VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
+                Text(
+                    "Preset from your vehicle — the slope where you'd really "
+                        + "want the parking brake. Towing or a heavy rig lowers it. "
+                        + "Move the slider to pick your own."
+                )
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+                Button("Use my vehicle's number") {
+                    model.applyVehicleMaxGradeDefault(force: true)
+                }
+                .buttonStyle(.plain)
+                .scaledFont(.caption, weight: .bold)
+                .foregroundStyle(.blue)
+                .fixedSize()
+            }
+
+        }
+    }
+
+    private var settingsPart2: some View {
+        Group {
+            Divider()
+            Text("Notifications")
+                .scaledFont(size: 14, weight: .bold)
+            SettingsSwitchList(trucker: model.truckerUI) { row in
+                Binding(
+                    get: { model[keyPath: row.path] },
+                    set: { model[keyPath: row.path] = $0 })
+            }
+            Toggle(isOn: $model.speakTurns) {
+                Text("Turn-by-turn voice directions").scaledFont(.caption)
+            }
+            // Part of the fuel reminders: with those off it asks nothing,
+            // so it greys out rather than show an ON that does nothing.
+            Toggle(isOn: $model.refuelCheckInsEnabled) {
+                Text("After I stop at a gas station, ask if I filled up")
+                    .scaledFont(.caption)
+            }
+            .disabled(!model.notifyFuel)
+            // Last in the section, with what turning it off does right under
+            // it (owner, 2026-10-01).
+            Toggle(isOn: $model.notifyTraffic) {
+                Text("Show traffic jams and road work").scaledFont(.caption)
+            }
+            Text(
+                "Off hides them, and FLOWS stops asking about faster roads. "
+                    + "It still takes a faster road on its own when it is just "
+                    + "as safe."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            voiceSection
+
+            Divider()
+            Text("Text size")
+                .scaledFont(size: 14, weight: .bold)
+            HStack(spacing: GoldenLive.gap(10)) {
+                Text("A").scaledFont(size: 12, weight: .semibold)
+                Slider(
+                    value: Binding(
+                        get: {
+                            Double(
+                                model.textSizeIndex >= 0
+                                    ? min(model.textSizeIndex, model.textSizeMaxIndex)
+                                    : min(
+                                        TextScale.index(of: systemTypeSize),
+                                        model.textSizeMaxIndex))
+                        },
+                        set: { model.textSizeIndex = Int($0.rounded()) }),
+                    in: 0...Double(max(model.textSizeMaxIndex, 1)),
+                    step: 1
+                )
+                .accessibilityLabel("Text size")
+                Text("A").scaledFont(size: 22, weight: .semibold)
+            }
+            if model.textSizeIndex >= 0 {
+                Button("Match the phone's text size") { model.textSizeIndex = -1 }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+                    .scaledFont(.caption, weight: .bold)
+            }
+            Text(
+                "Bigger or smaller words, your pick. The top end is capped "
+                    + "to this screen's size, so words never warp or fall off "
+                    + "the edge. Until you move the slider, FLOWS follows the "
+                    + "phone's own text-size setting."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Accessibility")
+                .scaledFont(size: 14, weight: .bold)
+            Toggle(isOn: $model.wordFindingHelp) {
+                Text("Word-finding help (stays on the phone)").scaledFont(.caption)
+            }
+            Text(
+                "When FLOWS asks you a question out loud (which stop, which "
+                    + "station) and can't make out your answer, the phone's own "
+                    + "helper matches your words to the choices — \"the one with "
+                    + "the tacos\" finds Taco Bell. Nothing you say leaves the "
+                    + "phone. Needs Apple Intelligence; off or unsupported, FLOWS "
+                    + "just asks again."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            // Whether it works HERE, and a way to see it work: it only ever
+            // acts inside a spoken question, so there was nothing to check.
+            HStack(spacing: GoldenLive.gap(8)) {
+                Text(IntentClarifier.statusText)
+                    .scaledFont(.caption, weight: .semibold)
+                Spacer(minLength: 4)
+                Button(wordFindingTrying ? "Trying…" : "Try it") {
+                    wordFindingTrying = true
+                    Task {
+                        let options = ["Starbucks", "Taco Bell", "Shell"]
+                        let pick = await IntentClarifier.pick(
+                            reply: "the one with the tacos",
+                            options: options)
+                        wordFindingTrying = false
+                        wordFindingResult =
+                            pick.map {
+                                "\"The one with the tacos\" → \(options[$0]). It's working."
+                            } ?? "It couldn't pick one here, so FLOWS would ask again."
+                    }
+                }
+                .buttonStyle(.plain)
+                .scaledFont(.caption, weight: .bold)
+                .foregroundStyle(.blue)
+                .disabled(wordFindingTrying)
+            }
+            if let wordFindingResult {
+                Text(wordFindingResult)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #if os(iOS)
+                // iPhone only: the Mac never switched voices, so its switch
+                // turned on and changed nothing.
+                Toggle(isOn: $model.personalVoiceAnnouncements) {
+                    Text("Speak with your Personal Voice").scaledFont(.caption)
+                }
+                Text(
+                    "If you've made a Personal Voice (phone Settings → "
+                        + "Accessibility → Personal Voice), FLOWS can speak its "
+                        + "alerts and directions with it. The phone asks once for "
+                        + "permission."
+                )
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            #endif
+            Toggle(isOn: $model.hapticAlerts) {
+                Text("Vibration tap with every spoken alert").scaledFont(.caption)
+            }
+            Text(
+                "A felt tap lands with each alert and faster-route offer — "
+                    + "for drivers who can't hear the voice, the tap IS the "
+                    + "announcement, and the banner carries the words."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            Text(
+                "More help from the phone itself: Vocal Shortcuts (phone "
+                    + "Settings → Accessibility) can trigger any FLOWS Siri "
+                    + "command with any sound you can make — made for people "
+                    + "who find talking hard. Type to Siri types those same commands. "
+                    + "Live Speech can speak a typed reply out loud when FLOWS "
+                    + "asks a question."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            Button {
+                showDemoGallery = true
+            } label: {
+                Label("Preview alerts & notifications", systemImage: "eye")
+                    .scaledFont(.caption, weight: .bold)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.blue)
+
+        }
+    }
+
+    private var settingsPart3: some View {
+        Group {
+            Divider()
+            Text("Emergency")
+                .scaledFont(size: 14, weight: .bold)
+            HStack(spacing: GoldenLive.gap(8)) {
+                // A name and a number are kept as typed: autocorrect offered
+                // "Smithsonian" for Smithson, and one tap on the space bar
+                // would have sent the crash text to the wrong name.
+                TextField("Contact name", text: $model.emergencyContactName)
+                    .textFieldStyle(.roundedBorder)
+                    .scaledFont(size: 14)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                    #endif
+                TextField("Contact phone", text: $model.emergencyContactPhone)
+                    .textFieldStyle(.roundedBorder)
+                    .scaledFont(size: 14)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                        .textContentType(.telephoneNumber)
+                        .keyboardType(.phonePad)
+                    #endif
+                #if os(iOS)
+                    // iOS never exposes Medical ID contacts to apps — the
+                    // Contacts picker is the sanctioned import path.
+                    Button {
+                        showContactPicker = true
+                    } label: {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+                #endif
+            }
+            TextField("Contact address", text: $model.emergencyContactAddress)
+                .textFieldStyle(.roundedBorder)
+                .scaledFont(size: 14)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                    .textContentType(.fullStreetAddress)
+                #endif
+            // Short enough to show whole on a phone; the words under it say
+            // who reads the notes.
+            TextField(
+                "Medical notes (allergies, health problems)",
+                text: $model.medicalNotes
+            )
+            .textFieldStyle(.roundedBorder)
+            .scaledFont(size: 14)
+            Text(
+                "After a crash FLOWS asks out loud if you need help, and "
+                    + "keeps asking until you answer or close it. If you say "
+                    + "yes: one tap calls 911 (a phone never lets an app call "
+                    + "on its own). With a contact's phone number saved, a "
+                    + "ready-to-send text tells them where you are (map spot, "
+                    + "address, time, vehicle, notes), and one more tap calls "
+                    + "them. Apps can't read the Medical ID in the Health app, "
+                    + "so the notes here go in the text instead."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Toggle(isOn: $model.truckerUI) {
+                Label("Trucker mode", systemImage: "truck.box.fill")
+                    .scaledFont(size: 14, weight: .bold)
+            }
+            // The truck route badge shows for everyone (truckerRouteID), so it
+            // is not listed as something this switch adds.
+            Text(
+                "Adds showers, legal truck parking, truck-friendly motels, and "
+                    + "diesel-by-cost. The drive-bar radio works for everyone — "
+                    + "this just renames it trucker radio."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Vehicle")
+                .scaledFont(size: 14, weight: .bold)
+            HStack(spacing: GoldenLive.gap(8)) {
+                if let v = model.vehicle.profile {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(v.displayName.isEmpty ? "My vehicle" : v.displayName)
+                            .scaledFont(.caption, weight: .semibold)
+                        // "left now", not "range": the editor's rated range
+                        // is tank times mileage, and this one follows how
+                        // the car is driven — two "range" numbers for one
+                        // truck read as a mistake.
+                        Text(
+                            String(
+                                "\(v.tankCapacityUnits.fixed(0)) \(v.fuelType == .electric ? "kWh" : "gal") tank · \(v.ratedMilesPerUnit.fixed(0)) mi/\(v.fuelType == .electric ? "kWh" : "gal") · about \((model.vehicle.expectedRangeMiles ?? v.ratedRangeMiles).fixed(0)) mi left now"
+                            )
+                        )
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("No vehicle on file — add one for range tracking + fuel timing.")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(model.vehicle.profile == nil ? "Add vehicle" : "Edit") {
+                    model.showSettings = false
+                    model.showVehicleEditor = true
+                }
+                .scaledFont(.caption, weight: .bold)
+                .buttonStyle(.plain)
+                .foregroundStyle(.blue)
+            }
+
+            Divider()
+            Text("Map zoom while driving")
+                .scaledFont(size: 14, weight: .bold)
+            SettingsMenuPicker(name: "Map zoom", chosen: model.cameraZoomMode.rawValue) {
+                Picker("Map zoom", selection: $model.cameraZoomMode) {
+                    ForEach(AppModel.CameraZoomMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+            }
+            if model.cameraZoomMode == .manual {
+                HStack {
+                    Text(zoomLabel(model.manualZoomMeters))
+                        .scaledFont(.caption)
+                        .goldenFrame(width: 90, alignment: .leading)
+                    // Log scale: the useful range spans street level to
+                    // continent, and a linear slider spends most of its
+                    // travel in the far end nobody drives at.
+                    Slider(
+                        value: Binding(
+                            get: { log10(model.manualZoomMeters) },
+                            set: { model.manualZoomMeters = pow(10, $0) }),
+                        in: log10(150)...log10(200_000))
+                }
+            }
+            Text(
+                "Automatic follows the road: close together in town where "
+                    + "turns come fast, farther out on a highway between exits, "
+                    + "and tight on the turn itself. Walking always stays close. "
+                    + "Flying stays far until the airport. Pick another option to "
+                    + "hold one view — handy for seeing the walking and flying "
+                    + "views without walking or flying."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Toggle(isOn: $model.show3DMap) {
+                Label("3D terrain", systemImage: "mountain.2.fill")
+                    .scaledFont(size: 14, weight: .bold)
+            }
+            Text(
+                "Shows hills and mountains in 3D and tilts the map so you "
+                    + "can see them. Signs mark the steepest stretches of the "
+                    + "route you pick or drive with their slope."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Toggle(isOn: $planTripSticky) {
+                Label("Keep Plan Trip the way I left it", systemImage: "pin.fill")
+                    .scaledFont(size: 14, weight: .bold)
+            }
+            Text(
+                "Plan Trip starts at No for each new trip. Turn this on and it "
+                    + "stays on Yes or No, the way you left it last time."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Trip needs")
+                .scaledFont(size: 14, weight: .bold)
+            Toggle(isOn: $model.tripNeedsEnabled) {
+                Text("Schedule recurring stops")
+                    .scaledFont(.caption)
+            }
+            if model.tripNeedsEnabled {
+                HStack {
+                    Text(String("Rest every \(model.tripRestMinutes.fixed(0)) min"))
+                        .scaledFont(.caption)
+                        .goldenFrame(width: 130, alignment: .leading)
+                    Slider(value: $model.tripRestMinutes, in: 60...TripNeedsDefaults.restMaxMinutes, step: 15)
+                }
+                HStack {
+                    // %g keeps the half hour: the 3.5 h default read "4 h".
+                    Text(String("Food every \((model.tripFoodMinutes / 60).general) h"))
+                        .scaledFont(.caption)
+                        .goldenFrame(width: 130, alignment: .leading)
+                    Slider(value: $model.tripFoodMinutes, in: 90...360, step: 30)
+                }
+                HStack {
+                    Text(
+                        model.derivedFuelIntervalMiles.map {
+                            (model.vehicle.profile?.fuelType == .electric
+                                ? "Charge every ~" : "Fuel every ~") + "\($0.fixed(0)) mi"
+                        } ?? "Fuel: add a vehicle"
+                    )
+                    .scaledFont(.caption)
+                    .goldenFrame(width: 130, alignment: .leading)
+                    if model.vehicle.profile != nil {
+                        Slider(
+                            value: Binding(
+                                get: {
+                                    model.tripFuelMilesOverride
+                                        ?? model.derivedFuelIntervalMiles ?? 300
+                                },
+                                set: { model.tripFuelMilesOverride = $0 }),
+                            in: 50...1200, step: 25)
+                    }
+                }
+                // Once moved, the slider had no way back to the vehicle's
+                // own number — even after the vehicle changed.
+                if model.tripFuelMilesOverride != nil, model.vehicle.profile != nil {
+                    Button("Use my vehicle's number") { model.tripFuelMilesOverride = nil }
+                        .buttonStyle(.plain)
+                        .scaledFont(.caption, weight: .bold)
+                        .foregroundStyle(.blue)
+                }
+            }
+            Text(
+                "Where these start: a rest stop about every 2 hours or 100 "
+                    + "miles keeps you alert, as road-safety experts advise. Food "
+                    + "about every 3½ hours stays ahead of the 30-minute break truck "
+                    + "drivers must take by hour 8. Fuel when about three-quarters "
+                    + "of your tank (or battery) is used, the way you drive — "
+                    + "sooner when towing. Change any of them here."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Favorites")
+                .scaledFont(size: 14, weight: .bold)
+            if model.favorites.favorites.isEmpty {
+                Text("Star a destination in the planner to save it here.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(model.favorites.favorites) { fav in
+                HStack(spacing: GoldenLive.gap(8)) {
+                    Image(systemName: fav.symbol.systemImage)
+                        .foregroundStyle(.secondary)
+                    Text(fav.name).scaledFont(.caption)
+                    Spacer()
+                    Button {
+                        model.favorites.remove(fav)
+                    } label: {
+                        Image(systemName: "trash").scaledFont(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                }
+            }
+
+        }
+    }
+
+    private var settingsPart4: some View {
+        Group {
+            Divider()
+            // Key setup is for the few who want it: folded, so the drive's
+            // own settings aren't buried under developer steps and web
+            // addresses. The name stays: the music note and the stop list
+            // point at it.
+            DisclosureGroup(isExpanded: $keysOpen) {
+                keyFields
+            } label: {
+                Text("Keys for extra info")
+                    .scaledFont(size: 14, weight: .bold)
+            }
+            DisclosureGroup(isExpanded: $guidedOpen) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(14)) {
+                    LinkSetupView(service: .spotify, title: "Spotify")
+                    LinkSetupView(service: .appleMusic, title: "Apple Music")
+                    LinkSetupView(service: .smartcar, title: "Connected car (Smartcar)")
+                    LinkSetupView(service: .other("googlePlaces.key"), title: "Google Places")
+                    LinkSetupView(service: .other("yelp.key"), title: "Yelp")
+                }
+            } label: {
+                Text("Guided set-up").scaledFont(size: 14, weight: .bold)
+            }
+
+            Divider()
+            Text("Connected vehicle (cloud — Smartcar)")
+                .scaledFont(size: 14, weight: .bold)
+            // The car's status, Refresh data and Disconnect stay in plain
+            // view: a driver whose sign-in ran out must find them.
+            smartcarStatusRow
+            DisclosureGroup(
+                isExpanded: Binding(
+                    get: {
+                        smartcarSetupOpen
+                            ?? (model.smartcar.connectURL == nil && !model.smartcar.connected)
+                    },
+                    set: { smartcarSetupOpen = $0 })
+            ) {
+                smartcarSetup
+            } label: {
+                Text("Set up (one time)").scaledFont(.caption, weight: .semibold)
+            }
+
+            Divider()
+            Text("Vehicle link (Bluetooth)")
+                .scaledFont(size: 14, weight: .bold)
+            Toggle(
+                isOn: Binding(
+                    get: { model.vehicleLink.scanning },
+                    set: {
+                        model.vehicleLink.scanning = $0
+                        // Persisted: on by default, and a driver who turns it off
+                        // keeps it off on later launches.
+                        UserDefaults.standard.set($0, forKey: "flows.vehicleLinkScanning")
+                    })
+            ) {
+                Text("Listen for tire sensors and car plug-ins").scaledFont(.caption)
+            }
+            Text(model.vehicleLink.status).scaledFont(.caption).foregroundStyle(.secondary)
+            if !model.vehicleLink.tirePressuresPsi.isEmpty {
+                Text(
+                    model.vehicleLink.tirePressuresPsi
+                        .sorted { $0.key < $1.key }
+                        .map { "\($0.key) \($0.value.fixed(0)) psi" }
+                        .joined(separator: " · ")
+                )
+                .font(.caption.monospacedDigit())
+            }
+            Text(
+                "Bluetooth tire-pressure caps send each tire's pressure. A "
+                    + "Bluetooth reader plugged in under the dashboard (such as "
+                    + "OBDLink or Veepeak) sends the real fuel level."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Data sources & refresh")
+                .scaledFont(size: 14, weight: .bold)
+            Text(
+                "Weather alerts: the National Weather Service, checked "
+                    + "every 4 minutes while you drive. Risk map: 20 years of "
+                    + "storm records from the national weather agency (NOAA). "
+                    + "Hills: height data from the U.S. map agency (USGS), "
+                    + "looked up for each trip. Low bridges: OpenStreetMap, "
+                    + "looked up for each trip. Flood areas: flood maps from "
+                    + "the national disaster agency (FEMA), looked up for each "
+                    + "trip. Missing data never rules out a route."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            // The risk map's vintage. The text above used to point at a
+            // "generated time in Map Filter" that nothing ever displayed —
+            // the value was published and never read. It was then shown as
+            // the raw stamp ("2026-07-04T11:39:45Z"), which read like stale
+            // live data; it is a long-term pattern, and says so.
+            if let built = model.riskField.generatedUTC.flatMap({
+                RiskFieldService.builtDate($0)
+            }) {
+                Text(
+                    "Risk map built \(built) from 20 years of storm records — "
+                        + "a long-term pattern, not live weather. Live warnings "
+                        + "come from the Weather Service."
+                )
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Divider()
+            Text("Your everyday area")
+                .scaledFont(size: 14, weight: .bold)
+            Text(
+                String(
+                    "Stops you use often within ~\(EverydayPlaces.shared.radiusMiles.fixed(0)) miles of "
+                        + "home are remembered on this device for instant results. "
+                        + "The area is learned from your trips and "
+                        + "never leaves your phone.")
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+
+            Divider()
+            Text("Attribution & licenses")
+                .scaledFont(size: 14, weight: .bold)
+            Text(
+                "Maps, routing, search and traffic: Apple Maps — "
+                    + "© Apple Inc. and its data providers. The Apple logo and "
+                    + "Legal link on the map are required by Apple's terms and "
+                    + "cannot be removed by an app; tapping Legal there opens "
+                    + "Apple's full notices.\n"
+                    + "Places (fuel, food, lodging, medical, transit): Foursquare "
+                    + "Open Source Places, © Foursquare Labs, Inc., licensed under "
+                    + "Apache License 2.0.\n"
+                    + "Low-bridge clearances, weight limits, posted speed limits, "
+                    + "lane guidance and opening hours: © OpenStreetMap contributors, available "
+                    + "under the Open Database License (ODbL) — "
+                    + "openstreetmap.org/copyright.\n"
+                    + "Train, bus and ferry times and fares: Amtrak and each city's "
+                    + "own bus, rail and ferry service, from the schedules and fares "
+                    + "they publish, found through MobilityData's free list of "
+                    + "transit schedules. Each service's own terms apply.\n"
+                    + "Ferries without a published timetable: the U.S. Bureau of "
+                    + "Transportation Statistics' National Census of Ferry Operators, "
+                    + "public domain.\n"
+                    + "Airports: OurAirports, public domain.\n"
+                    + "Federal campgrounds and visitor centers: the Recreation "
+                    + "Information Database (RIDB), ridb.recreation.gov, offered as it "
+                    + "is. FLOWS is not endorsed by the U.S. Government.\n"
+                    + "Average gas and diesel prices: U.S. Energy Information "
+                    + "Administration (EIA), weekly, public domain.\n"
+                    + "Police and fire calls: the City of San Francisco and the "
+                    + "City of Seattle's public 911 lists, public domain.\n"
+                    + "Chain logos: Brandfetch. Every logo and brand name belongs "
+                    + "to its owner; FLOWS is not affiliated with them.\n"
+                    + "Town locations for rental car links: U.S. Census Bureau, USGS "
+                    + "Geographic Names Information System, Natural Earth and NGA "
+                    + "GEOnet Names Server, public domain.\n"
+                    + "Bridge heights and weight limits: the Federal Highway "
+                    + "Administration's National Bridge Inventory, public domain.\n"
+                    + "Storm history: NOAA's Storm Events Database, public domain.\n"
+                    + "Government feeds (NWS, USGS, FEMA, SPC, NOAA, Census TIGER, "
+                    + "EPA, DOT WZDx, ECCC, SMN) are public-domain or open government "
+                    + "data. FLOWS is not affiliated with any of these agencies."
+            )
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+
+            Divider()
+            // The rental partnership, said where anyone looking at the app's
+            // sources and terms will find it — with the partner program's own
+            // link, under FLOWS's code (the owner's rule for every disclosure).
+            Text("Partner links")
+                .scaledFont(size: 14, weight: .bold)
+            Text(RentalCars.partnerDisclosure)
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            if let program = RentalCars.partnerProgramURL {
+                Link("DiscoverCars partner program", destination: program)
+                    .scaledFont(.caption, weight: .semibold)
+            }
+
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // The header stays put while everything under it scrolls: the close
@@ -4284,19 +5807,15 @@ struct SettingsSheet: View {
                 Button {
                     model.showSettings = false
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(size: 22)
-                        .foregroundStyle(.secondary)
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
+                    CloseGlyph()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close settings")
                 .help("Close settings")
             }
-            .padding(.leading, 20)
-            .padding(.trailing, 8)
-            .padding(.vertical, 4)
+            .goldenPadding(.leading, 20)
+            .goldenPadding(.trailing, 20)
+            .goldenPadding(.vertical, 12)
             Divider()
             ScrollView {
                 // Lazy on purpose: the page is some 170 rows, and a plain VStack
@@ -4305,22 +5824,10 @@ struct SettingsSheet: View {
                 // builds the rows on screen and the rest as they scroll in. Rows
                 // that scroll away may be rebuilt, so anything a row must remember
                 // (a fold left open) lives in this view's own state, not the row's.
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: GoldenLive.gap(14)) {
                     Text("Fuel type")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker(
-                        "Fuel type",
-                        selection: Binding(
-                            get: { model.poi.fuelType },
-                            set: { model.poi.fuelType = $0 })
-                    ) {
-                        Text("Not set").tag(FuelType?.none)
-                        ForEach(FuelType.allCases) { fuel in
-                            Label(fuel.rawValue, systemImage: fuel.symbol).tag(FuelType?.some(fuel))
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                        .scaledFont(size: 14, weight: .bold)
+                    FuelTypeChoice()
                     Text(
                         "Used to pick which stations Gas searches for and how they're "
                             + "ranked (fill cost + detour time). Station-level prices need a "
@@ -4329,717 +5836,10 @@ struct SettingsSheet: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
 
-                    Divider()
-                    Text("Music")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker("Music app", selection: $model.musicProvider) {
-                        ForEach(MusicProvider.allCases) { provider in
-                            Label(provider.displayName, systemImage: provider.symbol)
-                                .tag(provider)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .tint(Theme.riskGreen)
-                    Text(
-                        "The little player in the drive bar uses this app. AM/FM "
-                            + "radio plays right here in FLOWS — no account needed. "
-                            + "Apple Music plays here too, and so does Spotify: on a "
-                            + "Mac right away, on iPhone once a Spotify token is added "
-                            + "under “Keys for extra info”. No other music service lets "
-                            + "outside apps control it, so the rest open in their own "
-                            + "app. The same rule drives the Siri and CarPlay buttons."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Police and fire calls on the map")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(
-                        "Show calls heard nearby",
-                        isOn: Binding(
-                            get: { model.scanner.enabled },
-                            set: { model.scanner.enabled = $0 })
-                    )
-                    .scaledFont(.caption)
-                    Text(
-                        "Police calls show on the map as small blue police icons "
-                            + "— red for medical, orange for fire — near you and along "
-                            + "your route, and fade out over time. A gun, a robbery or a "
-                            + "fire within about a mile is also said out loud. They come "
-                            + "from the 911 lists cities publish for free (San Francisco "
-                            + "police and Seattle fire so far, a few minutes behind)"
-                            + (model.scanner.available
-                                ? ", and from the police and fire radio set up for this device."
-                                : ".")
-                            + " Treat them as a heads-up, not a fact."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    ForEach(
-                        [model.openDispatch.status, model.scanner.status].compactMap { $0 },
-                        id: \.self
-                    ) { status in
-                        Text(status).scaledFont(.caption2).foregroundStyle(.secondary)
-                    }
-
-                    Divider()
-                    Text("Your vehicle on the map")
-                        .scaledFont(size: 14, weight: .semibold)
-                    vehicleShapePicker
-                    vehicleColorRow
-                    Text(
-                        "The marker is drawn from the angle the camera is looking "
-                            + "from — the roof flat on the map, the back when following "
-                            + "behind. Shape starts from the vehicle you entered."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Screen light")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker(
-                        "Screen light",
-                        selection: Binding(
-                            get: { model.appearanceOverride },
-                            set: { model.appearanceOverride = $0 })
-                    ) {
-                        Text("Follow the sun").tag(Bool?.none)
-                        Text("Always light").tag(Bool?.some(false))
-                        Text("Always dark").tag(Bool?.some(true))
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    Text(
-                        model.appearanceOverride == nil
-                            ? "Bright by day and dark by night, on the sunset and sunrise "
-                                + "where you are — not on a set hour. Dusk in Miami in June "
-                                + "and dusk in Fairbanks in December are hours apart."
-                            : "Pinned. Pick \"Follow the sun\" to have it change on its own "
-                                + "at dusk and dawn."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Vehicle limits")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack {
-                        Text("Height " + FilterLimits.feetAndInches(feet: model.vehicleHeightFeet))
-                            .scaledFont(.caption)
-                            .frame(width: 90, alignment: .leading)
-                        Slider(
-                            value: $model.vehicleHeightFeet,
-                            in: VehicleSpecs.heightSliderFloorFeet...16, step: 0.25)
-                    }
-                    HStack {
-                        Text(String("Max grade \(model.maxGradeDegrees.fixed(1))°"))
-                            .scaledFont(.caption)
-                            .frame(width: 90, alignment: .leading)
-                        Slider(value: $model.maxGradeDegrees, in: 2...15, step: 0.5)
-                    }
-                    HStack(spacing: 8) {
-                        Text(
-                            "Preset from your vehicle — the slope where you'd really "
-                                + "want the parking brake. Towing or a heavy rig lowers it. "
-                                + "Move the slider to pick your own."
-                        )
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
-                        Button("Use my vehicle's number") {
-                            model.applyVehicleMaxGradeDefault(force: true)
-                        }
-                        .buttonStyle(.plain)
-                        .scaledFont(.caption2, weight: .bold)
-                        .foregroundStyle(.blue)
-                        .fixedSize()
-                    }
-
-                    Divider()
-                    Text("Notifications")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.notifyImminent) {
-                        Text("Storm and emergency warnings just ahead").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.notifyEscalation) {
-                        Text("Warn me when my route gets riskier").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.voiceAlerts) {
-                        Text(
-                            "Speak alerts and faster-route offers out loud "
-                                + "(answer with a plain yes or no)"
-                        ).scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.speakTurns) {
-                        Text("Turn-by-turn voice directions").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.notifyFuel) {
-                        Text("Remind me when to get fuel").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.crashDetectionEnabled) {
-                        Text("Ask if I'm OK after a crash (iPhone)").scaledFont(.caption)
-                    }
-                    Toggle(isOn: $model.radioAutoSwitch) {
-                        // Named as the drive bar names the radio; only weather
-                        // stations move — AM/FM music stays on its station.
-                        Text(
-                            "\(model.truckerUI ? "Trucker" : "Emergency") radio switches to the "
-                                + "nearest weather station as you drive"
-                        ).scaledFont(.caption)
-                    }
-                    // Part of the fuel reminders: with those off it asks nothing,
-                    // so it greys out rather than show an ON that does nothing.
-                    Toggle(isOn: $model.refuelCheckInsEnabled) {
-                        Text("After I stop at a gas station, ask if I filled up")
-                            .scaledFont(.caption)
-                    }
-                    .disabled(!model.notifyFuel)
-                    // Last in the section, with what turning it off does right under
-                    // it (owner, 2026-10-01).
-                    Toggle(isOn: $model.notifyTraffic) {
-                        Text("Show traffic jams and road work").scaledFont(.caption)
-                    }
-                    Text(
-                        "Off hides them, and FLOWS stops asking about faster roads. "
-                            + "It still takes a faster road on its own when it is just "
-                            + "as safe."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    voiceSection
-
-                    Divider()
-                    Text("Text size")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 10) {
-                        Text("A").scaledFont(size: 12, weight: .semibold)
-                        Slider(
-                            value: Binding(
-                                get: {
-                                    Double(
-                                        model.textSizeIndex >= 0
-                                            ? min(model.textSizeIndex, model.textSizeMaxIndex)
-                                            : min(
-                                                TextScale.index(of: systemTypeSize),
-                                                model.textSizeMaxIndex))
-                                },
-                                set: { model.textSizeIndex = Int($0.rounded()) }),
-                            in: 0...Double(max(model.textSizeMaxIndex, 1)),
-                            step: 1
-                        )
-                        .accessibilityLabel("Text size")
-                        Text("A").scaledFont(size: 22, weight: .semibold)
-                    }
-                    if model.textSizeIndex >= 0 {
-                        Button("Match the phone's text size") { model.textSizeIndex = -1 }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.blue)
-                            .scaledFont(.caption, weight: .bold)
-                    }
-                    Text(
-                        "Bigger or smaller words, your pick. The top end is capped "
-                            + "to this screen's size, so words never warp or fall off "
-                            + "the edge. Until you move the slider, FLOWS follows the "
-                            + "phone's own text-size setting."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Accessibility")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.wordFindingHelp) {
-                        Text("Word-finding help (stays on the phone)").scaledFont(.caption)
-                    }
-                    Text(
-                        "When FLOWS asks you a question out loud (which stop, which "
-                            + "station) and can't make out your answer, the phone's own "
-                            + "helper matches your words to the choices — \"the one with "
-                            + "the tacos\" finds Taco Bell. Nothing you say leaves the "
-                            + "phone. Needs Apple Intelligence; off or unsupported, FLOWS "
-                            + "just asks again."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    // Whether it works HERE, and a way to see it work: it only ever
-                    // acts inside a spoken question, so there was nothing to check.
-                    HStack(spacing: 8) {
-                        Text(IntentClarifier.statusText)
-                            .scaledFont(.caption2, weight: .semibold)
-                        Spacer(minLength: 4)
-                        Button(wordFindingTrying ? "Trying…" : "Try it") {
-                            wordFindingTrying = true
-                            Task {
-                                let options = ["Starbucks", "Taco Bell", "Shell"]
-                                let pick = await IntentClarifier.pick(
-                                    reply: "the one with the tacos",
-                                    options: options)
-                                wordFindingTrying = false
-                                wordFindingResult =
-                                    pick.map {
-                                        "\"The one with the tacos\" → \(options[$0]). It's working."
-                                    } ?? "It couldn't pick one here, so FLOWS would ask again."
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .scaledFont(.caption, weight: .bold)
-                        .foregroundStyle(.blue)
-                        .disabled(wordFindingTrying)
-                    }
-                    if let wordFindingResult {
-                        Text(wordFindingResult)
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    #if os(iOS)
-                        // iPhone only: the Mac never switched voices, so its switch
-                        // turned on and changed nothing.
-                        Toggle(isOn: $model.personalVoiceAnnouncements) {
-                            Text("Speak with your Personal Voice").scaledFont(.caption)
-                        }
-                        Text(
-                            "If you've made a Personal Voice (phone Settings → "
-                                + "Accessibility → Personal Voice), FLOWS can speak its "
-                                + "alerts and directions with it. The phone asks once for "
-                                + "permission."
-                        )
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
-                    #endif
-                    Toggle(isOn: $model.hapticAlerts) {
-                        Text("Vibration tap with every spoken alert").scaledFont(.caption)
-                    }
-                    Text(
-                        "A felt tap lands with each alert and faster-route offer — "
-                            + "for drivers who can't hear the voice, the tap IS the "
-                            + "announcement, and the banner carries the words."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    Text(
-                        "More help from the phone itself: Vocal Shortcuts (phone "
-                            + "Settings → Accessibility) can trigger any FLOWS Siri "
-                            + "command with any sound you can make — made for people "
-                            + "who find talking hard. Type to Siri types those same commands. "
-                            + "Live Speech can speak a typed reply out loud when FLOWS "
-                            + "asks a question."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    Button {
-                        showDemoGallery = true
-                    } label: {
-                        Label("Preview alerts & notifications", systemImage: "eye")
-                            .scaledFont(.caption, weight: .bold)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.blue)
-
-                    Divider()
-                    Text("Emergency")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 8) {
-                        // A name and a number are kept as typed: autocorrect offered
-                        // "Smithsonian" for Smithson, and one tap on the space bar
-                        // would have sent the crash text to the wrong name.
-                        TextField("Contact name", text: $model.emergencyContactName)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                                .textContentType(.name)
-                                .textInputAutocapitalization(.words)
-                            #endif
-                        TextField("Contact phone", text: $model.emergencyContactPhone)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                                .textContentType(.telephoneNumber)
-                                .keyboardType(.phonePad)
-                            #endif
-                        #if os(iOS)
-                            // iOS never exposes Medical ID contacts to apps — the
-                            // Contacts picker is the sanctioned import path.
-                            Button {
-                                showContactPicker = true
-                            } label: {
-                                Image(systemName: "person.crop.circle.badge.plus")
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.blue)
-                        #endif
-                    }
-                    // Short enough to show whole on a phone; the words under it say
-                    // who reads the notes.
-                    TextField(
-                        "Medical notes (allergies, health problems)",
-                        text: $model.medicalNotes
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    Text(
-                        "After a crash FLOWS asks out loud if you need help, and "
-                            + "keeps asking until you answer or close it. If you say "
-                            + "yes: one tap calls 911 (a phone never lets an app call "
-                            + "on its own). With a contact's phone number saved, a "
-                            + "ready-to-send text tells them where you are (map spot, "
-                            + "address, time, vehicle, notes), and one more tap calls "
-                            + "them. Apps can't read the Medical ID in the Health app, "
-                            + "so the notes here go in the text instead."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Toggle(isOn: $model.truckerUI) {
-                        Label("Trucker mode", systemImage: "truck.box.fill")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-                    // The truck route badge shows for everyone (truckerRouteID), so it
-                    // is not listed as something this switch adds.
-                    Text(
-                        "Adds showers, legal truck parking, truck-friendly motels, and "
-                            + "diesel-by-cost. The drive-bar radio works for everyone — "
-                            + "this just renames it trucker radio."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Vehicle")
-                        .scaledFont(size: 14, weight: .semibold)
-                    HStack(spacing: 8) {
-                        if let v = model.vehicle.profile {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(v.displayName.isEmpty ? "My vehicle" : v.displayName)
-                                    .scaledFont(.caption, weight: .semibold)
-                                // "left now", not "range": the editor's rated range
-                                // is tank times mileage, and this one follows how
-                                // the car is driven — two "range" numbers for one
-                                // truck read as a mistake.
-                                Text(
-                                    String(
-                                        "\(v.tankCapacityUnits.fixed(0)) \(v.fuelType == .electric ? "kWh" : "gal") tank · \(v.ratedMilesPerUnit.fixed(0)) mi/\(v.fuelType == .electric ? "kWh" : "gal") · about \((model.vehicle.expectedRangeMiles ?? v.ratedRangeMiles).fixed(0)) mi left now"
-                                    )
-                                )
-                                .scaledFont(.caption2)
-                                .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("No vehicle on file — add one for range tracking + fuel timing.")
-                                .scaledFont(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(model.vehicle.profile == nil ? "Add vehicle" : "Edit") {
-                            model.showSettings = false
-                            model.showVehicleEditor = true
-                        }
-                        .scaledFont(.caption, weight: .bold)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.blue)
-                    }
-
-                    Divider()
-                    Text("Map zoom while driving")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Picker("Map zoom", selection: $model.cameraZoomMode) {
-                        ForEach(AppModel.CameraZoomMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    if model.cameraZoomMode == .manual {
-                        HStack {
-                            Text(zoomLabel(model.manualZoomMeters))
-                                .scaledFont(.caption)
-                                .frame(width: 90, alignment: .leading)
-                            // Log scale: the useful range spans street level to
-                            // continent, and a linear slider spends most of its
-                            // travel in the far end nobody drives at.
-                            Slider(
-                                value: Binding(
-                                    get: { log10(model.manualZoomMeters) },
-                                    set: { model.manualZoomMeters = pow(10, $0) }),
-                                in: log10(150)...log10(200_000))
-                        }
-                    }
-                    Text(
-                        "Automatic follows the road: close together in town where "
-                            + "turns come fast, farther out on a highway between exits, "
-                            + "and tight on the turn itself. Walking always stays close. "
-                            + "Flying stays far until the airport. Pick another option to "
-                            + "hold one view — handy for seeing the walking and flying "
-                            + "views without walking or flying."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Toggle(isOn: $model.show3DMap) {
-                        Label("3D terrain", systemImage: "mountain.2.fill")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-                    Text(
-                        "Shows hills and mountains in 3D and tilts the map so you "
-                            + "can see them. Signs mark the steepest stretches of the "
-                            + "route you pick or drive with their slope."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Trip needs")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(isOn: $model.tripNeedsEnabled) {
-                        Text("Schedule recurring stops")
-                            .scaledFont(.caption)
-                    }
-                    if model.tripNeedsEnabled {
-                        HStack {
-                            Text(String("Rest every \(model.tripRestMinutes.fixed(0)) min"))
-                                .scaledFont(.caption)
-                                .frame(width: 130, alignment: .leading)
-                            Slider(value: $model.tripRestMinutes, in: 60...240, step: 15)
-                        }
-                        HStack {
-                            // %g keeps the half hour: the 3.5 h default read "4 h".
-                            Text(String("Food every \((model.tripFoodMinutes / 60).general) h"))
-                                .scaledFont(.caption)
-                                .frame(width: 130, alignment: .leading)
-                            Slider(value: $model.tripFoodMinutes, in: 90...360, step: 30)
-                        }
-                        HStack {
-                            Text(
-                                model.derivedFuelIntervalMiles.map {
-                                    (model.vehicle.profile?.fuelType == .electric
-                                        ? "Charge every ~" : "Fuel every ~") + "\($0.fixed(0)) mi"
-                                } ?? "Fuel: add a vehicle"
-                            )
-                            .scaledFont(.caption)
-                            .frame(width: 130, alignment: .leading)
-                            if model.vehicle.profile != nil {
-                                Slider(
-                                    value: Binding(
-                                        get: {
-                                            model.tripFuelMilesOverride
-                                                ?? model.derivedFuelIntervalMiles ?? 300
-                                        },
-                                        set: { model.tripFuelMilesOverride = $0 }),
-                                    in: 50...1200, step: 25)
-                            }
-                        }
-                        // Once moved, the slider had no way back to the vehicle's
-                        // own number — even after the vehicle changed.
-                        if model.tripFuelMilesOverride != nil, model.vehicle.profile != nil {
-                            Button("Use my vehicle's number") { model.tripFuelMilesOverride = nil }
-                                .buttonStyle(.plain)
-                                .scaledFont(.caption2, weight: .bold)
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                    Text(
-                        "Where these start: a rest stop about every 2 hours or 100 "
-                            + "miles keeps you alert, as road-safety experts advise. Food "
-                            + "about every 3½ hours stays ahead of the 30-minute break truck "
-                            + "drivers must take by hour 8. Fuel when about three-quarters "
-                            + "of your tank (or battery) is used, the way you drive — "
-                            + "sooner when towing. Change any of them here."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Favorites")
-                        .scaledFont(size: 14, weight: .semibold)
-                    if model.favorites.favorites.isEmpty {
-                        Text("Star a destination in the planner to save it here.")
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(model.favorites.favorites) { fav in
-                        HStack(spacing: 8) {
-                            Image(systemName: fav.symbol.systemImage)
-                                .foregroundStyle(.secondary)
-                            Text(fav.name).scaledFont(.caption)
-                            Spacer()
-                            Button {
-                                model.favorites.remove(fav)
-                            } label: {
-                                Image(systemName: "trash").scaledFont(.caption)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.red)
-                        }
-                    }
-
-                    Divider()
-                    // Key setup is for the few who want it: folded, so the drive's
-                    // own settings aren't buried under developer steps and web
-                    // addresses. The name stays: the music note and the stop list
-                    // point at it.
-                    DisclosureGroup(isExpanded: $keysOpen) {
-                        keyFields
-                    } label: {
-                        Text("Keys for extra info")
-                            .scaledFont(size: 14, weight: .semibold)
-                    }
-
-                    Divider()
-                    Text("Connected vehicle (cloud — Smartcar)")
-                        .scaledFont(size: 14, weight: .semibold)
-                    // The car's status, Refresh data and Disconnect stay in plain
-                    // view: a driver whose sign-in ran out must find them.
-                    smartcarStatusRow
-                    DisclosureGroup(
-                        isExpanded: Binding(
-                            get: {
-                                smartcarSetupOpen
-                                    ?? (model.smartcar.connectURL == nil && !model.smartcar.connected)
-                            },
-                            set: { smartcarSetupOpen = $0 })
-                    ) {
-                        smartcarSetup
-                    } label: {
-                        Text("Set up (one time)").scaledFont(.caption, weight: .semibold)
-                    }
-
-                    Divider()
-                    Text("Vehicle link (Bluetooth)")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Toggle(
-                        isOn: Binding(
-                            get: { model.vehicleLink.scanning },
-                            set: {
-                                model.vehicleLink.scanning = $0
-                                // Persisted: on by default, and a driver who turns it off
-                                // keeps it off on later launches.
-                                UserDefaults.standard.set($0, forKey: "flows.vehicleLinkScanning")
-                            })
-                    ) {
-                        Text("Listen for tire sensors and car plug-ins").scaledFont(.caption)
-                    }
-                    Text(model.vehicleLink.status).scaledFont(.caption2).foregroundStyle(.secondary)
-                    if !model.vehicleLink.tirePressuresPsi.isEmpty {
-                        Text(
-                            model.vehicleLink.tirePressuresPsi
-                                .sorted { $0.key < $1.key }
-                                .map { "\($0.key) \($0.value.fixed(0)) psi" }
-                                .joined(separator: " · ")
-                        )
-                        .font(.caption.monospacedDigit())
-                    }
-                    Text(
-                        "Bluetooth tire-pressure caps send each tire's pressure. A "
-                            + "Bluetooth reader plugged in under the dashboard (such as "
-                            + "OBDLink or Veepeak) sends the real fuel level."
-                    )
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Data sources & refresh")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        "Weather alerts: the National Weather Service, checked "
-                            + "every 4 minutes while you drive. Risk map: 20 years of "
-                            + "storm records from the national weather agency (NOAA). "
-                            + "Hills: height data from the U.S. map agency (USGS), "
-                            + "looked up for each trip. Low bridges: OpenStreetMap, "
-                            + "looked up for each trip. Flood areas: flood maps from "
-                            + "the national disaster agency (FEMA), looked up for each "
-                            + "trip. Missing data never rules out a route."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    // The risk map's vintage. The text above used to point at a
-                    // "generated time in Map Filter" that nothing ever displayed —
-                    // the value was published and never read. It was then shown as
-                    // the raw stamp ("2026-07-04T11:39:45Z"), which read like stale
-                    // live data; it is a long-term pattern, and says so.
-                    if let built = model.riskField.generatedUTC.flatMap({
-                        RiskFieldService.builtDate($0)
-                    }) {
-                        Text(
-                            "Risk map built \(built) from 20 years of storm records — "
-                                + "a long-term pattern, not live weather. Live warnings "
-                                + "come from the Weather Service."
-                        )
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-
-                    Divider()
-                    Text("Your everyday area")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        String(
-                            "Stops you use often within ~\(EverydayPlaces.shared.radiusMiles.fixed(0)) miles of "
-                                + "home are remembered on this device for instant results. "
-                                + "The area is learned from your trips and "
-                                + "never leaves your phone.")
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-
-                    Divider()
-                    Text("Attribution & licenses")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(
-                        "Maps, routing, search and traffic: Apple Maps — "
-                            + "© Apple Inc. and its data providers. The Apple logo and "
-                            + "Legal link on the map are required by Apple's terms and "
-                            + "cannot be removed by an app; tapping Legal there opens "
-                            + "Apple's full notices.\n"
-                            + "Places (fuel, food, lodging, medical, transit): Foursquare "
-                            + "Open Source Places, © Foursquare Labs, Inc., licensed under "
-                            + "Apache License 2.0.\n"
-                            + "Low-bridge clearances, weight limits, posted speed limits "
-                            + "and lane guidance: © OpenStreetMap contributors, available "
-                            + "under the Open Database License (ODbL) — "
-                            + "openstreetmap.org/copyright.\n"
-                            + "Train, bus and ferry times and fares: Amtrak and each city's "
-                            + "own bus, rail and ferry service, from the schedules and fares "
-                            + "they publish, found through MobilityData's free list of "
-                            + "transit schedules. Each service's own terms apply.\n"
-                            + "Ferries without a published timetable: the U.S. Bureau of "
-                            + "Transportation Statistics' National Census of Ferry Operators, "
-                            + "public domain.\n"
-                            + "Airports: OurAirports, public domain.\n"
-                            + "Average gas and diesel prices: U.S. Energy Information "
-                            + "Administration (EIA), weekly, public domain.\n"
-                            + "Police and fire calls: the City of San Francisco and the "
-                            + "City of Seattle's public 911 lists, public domain.\n"
-                            + "Chain logos: Brandfetch. Every logo and brand name belongs "
-                            + "to its owner; FLOWS is not affiliated with them.\n"
-                            + "Town locations for rental car links: U.S. Census Bureau, USGS "
-                            + "Geographic Names Information System, Natural Earth and NGA "
-                            + "GEOnet Names Server, public domain.\n"
-                            + "Government feeds (NWS, USGS, FEMA, SPC, NOAA, Census TIGER, "
-                            + "EPA, DOT WZDx, ECCC, SMN) are public-domain or open government "
-                            + "data. FLOWS is not affiliated with any of these agencies."
-                    )
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-
-                    Divider()
-                    // The rental partnership, said where anyone looking at the app's
-                    // sources and terms will find it — with the partner program's own
-                    // link, under FLOWS's code (the owner's rule for every disclosure).
-                    Text("Partner links")
-                        .scaledFont(size: 14, weight: .semibold)
-                    Text(RentalCars.partnerDisclosure)
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                    if let program = RentalCars.partnerProgramURL {
-                        Link("DiscoverCars partner program", destination: program)
-                            .scaledFont(.caption, weight: .semibold)
-                    }
-
+                    settingsPart1
+                    settingsPart2
+                    settingsPart3
+                    settingsPart4
                     Divider()
 
                     // WHAT FLOWS HAS LEARNED — the driver can see everything the app
@@ -5052,7 +5852,7 @@ struct SettingsSheet: View {
                         // them for a fold nobody has opened slowed Settings' opening.
                         if learnedOpen {
                             let summary = SeasonalRiskModel.shared.learningSummary
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: GoldenLive.gap(4)) {
                                 // "A key that never leaves it" was not true on a Mac,
                                 // whose login keychain rides Time Machine.
                                 Text(
@@ -5114,7 +5914,7 @@ struct SettingsSheet: View {
                                         systemImage: "trash")
                                 }
                                 .scaledFont(.caption, weight: .semibold)
-                                .padding(.top, 4)
+                                .goldenPadding(.top, 4)
                                 .alert(
                                     "Erase everything FLOWS has learned?",
                                     isPresented: $confirmingErase
@@ -5132,6 +5932,15 @@ struct SettingsSheet: View {
                                 } message: {
                                     Text("This can't be undone.")
                                 }
+                                // Weather by ZIP, not the person: counted here so the
+                                // driver sees it, kept apart because the erase button
+                                // leaves it alone (owner, 2026-11-17).
+                                Text(
+                                    "Weather readings kept by ZIP: \(RiskRecords.shared.readings). "
+                                        + "They are about the weather, not about you, so they stay."
+                                )
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
                                 if erasedConfirmation {
                                     Text("Erased. The app is back to knowing nothing about your travel.")
                                         .scaledFont(.caption)
@@ -5159,8 +5968,8 @@ struct SettingsSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         }
-                        .frame(maxHeight: 150)
-                        HStack(spacing: 12) {
+                        .goldenFrame(maxHeight: 150)
+                        HStack(spacing: GoldenLive.gap(12)) {
                             Button("Copy log") {
                                 let text = healthLines.joined(separator: "\n")
                                 #if os(macOS)
@@ -5191,16 +6000,63 @@ struct SettingsSheet: View {
                     }
                     .scaledFont(size: 13, weight: .semibold)
                     .task { healthLines = await FlowsDiag.shared.recent(120) }
+
+                    Divider()
+
+                    SourcesSection()
+
+                    Divider()
+
+                    // Redo Walkthrough: opens the first-run walkthrough again.
+                    // It starts from the answers saved last time.
+                    Button {
+                        Onboarding.reset()
+                        model.showSettings = false
+                    } label: {
+                        Label("Redo Walkthrough", systemImage: "arrow.counterclockwise")
+                            .scaledFont(size: 13, weight: .semibold)
+                            .goldenFrame(minHeight: Theme.tapMinimum, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.blue)
+
+                    // The tutorial again (H3): a tour of each screen's buttons.
+                    if Tutorial.isHere {
+                        Button {
+                            model.showSettings = false
+                            Tutorial.shared.start()
+                        } label: {
+                            Label("Take the Tutorial", systemImage: "questionmark.circle")
+                                .scaledFont(size: 13, weight: .semibold)
+                                .goldenFrame(minHeight: Theme.tapMinimum, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
+                    }
+                    // H4: say so when the intro pictures were removed after use.
+                    if (IntroContent.wasRemoved(.tutorial) && !Tutorial.isHere)
+                        || (IntroContent.wasRemoved(.walkthrough) && !WalkthroughArt.has(.cliffRoad))
+                    {
+                        Text(IntroContent.removedWords)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .padding(20)
+                .goldenPadding(20)
             }
+            // The page is always longer than its room, so its foot fades like
+            // every other scrolling list: a row cut at the edge reads as "more
+            // below". The page's own foot padding is wider than the fade, so
+            // the last row is never dim.
+            .footFade(true)
         }
         // The width floor is for the macOS panel — on an iPhone sheet a
         // 480 pt floor pushed the scroll area past a landscape window's
         // edge. The panel takes its height from the room the Mac window has
-        // (SettingsPanelCard).
+        // (SettingsWindowBody).
         #if os(macOS)
-            .frame(minWidth: 340)
+            .goldenFrame(minWidth: 340)
         #endif
         .sheet(isPresented: $showDemoGallery) {
             DemoAlertsView()
@@ -5216,7 +6072,7 @@ struct SettingsSheet: View {
         .presentationColorScheme(model.resolvedColorScheme)
         #if os(iOS)
             .sheet(isPresented: $showContactPicker) {
-                ContactPicker { name, phone in
+                ContactPicker(onAddress: { model.emergencyContactAddress = $0 }) { name, phone in
                     model.emergencyContactName = name
                     model.emergencyContactPhone = phone
                 }
@@ -5226,6 +6082,9 @@ struct SettingsSheet: View {
             // NOT inherit the presenter's appearance — say it again here or
             // settings opens bright white in a dark cab.
             .presentationColorScheme(model.resolvedColorScheme)
+            // The system switch draws its ring about 2 points past its own
+            // frame, so every switch stood out past the right text edge.
+            .toggleStyle(EdgeSwitchStyle())
         #endif
     }
 }
@@ -5235,12 +6094,13 @@ private struct TripSummaryPill: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: GoldenLive.gap(8)) {
             Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
                 .foregroundStyle(Theme.cta)
             Text(tripText)
                 .scaledFont(size: 13, weight: .semibold)
                 .lineLimit(1)
+            Spacer(minLength: 0)
             Button("Edit") {
                 // A trip still loaded under the choices (arrived, Done not
                 // pressed, when the next was planned) ends here as Done would
@@ -5268,9 +6128,15 @@ private struct TripSummaryPill: View {
             .scaledFont(size: 13, weight: .bold)
             .buttonStyle(.plain)
             .foregroundStyle(.blue)
+            WindowCloseButton(id: "trip-pill", label: "Tuck the trip summary away") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    _ = model.collapsedPanels.insert("summary")
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 40)
+        .goldenPadding(.leading, 14)
+        .goldenPadding(.trailing, 4)
+        .goldenFrame(maxWidth: .infinity, minHeight: 40)
         .background(Theme.cardBackground)
         .clipShape(Capsule())
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
@@ -5300,6 +6166,9 @@ private struct LegendCard: View {
     var inStack = false
     /// A hazard sweep is out for the area on screen.
     var checking = false
+    /// The width the registry gave the key; nil draws it at its own size.
+    var fillWidth: CGFloat?
+    private var drawWidth: CGFloat { fillWidth.map { max($0 - golden.padCard * 2, 0) } ?? golden.legendDrawWidth }
 
     /// Which free corner the legend snaps to (planning; the route screen
     /// stacks it under the trip pill). Regular layouts keep the web app's
@@ -5331,32 +6200,42 @@ private struct LegendCard: View {
     private var legendBox: some View {
         legendContent
             .allowsHitTesting(false)
+            // In its window the card is the scroll surface: the rows stay
+            // non-interactive, but the card area must be hit-testable or a
+            // shrunk window cannot be dragged or wheel-scrolled.
+            .background {
+                if inStack { Color.clear.contentShape(Rectangle()) }
+            }
             .overlay(alignment: .topTrailing) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         _ = model.collapsedPanels.insert("legend")
                     }
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .scaledFont(.body)
-                        .foregroundStyle(.secondary)
-                        // A fingertip target around the small glyph.
-                        .frame(width: Theme.tapMinimum, height: Theme.tapMinimum)
-                        .contentShape(Rectangle())
+                    CloseGlyph(lineSize: Self.titleSize)
                 }
                 .buttonStyle(.plain)
                 .help("Tuck the key away")
+                // The overlay spans the padded card, so without this the X sat
+                // at the card's corner, a line above the "Risk %" row it
+                // shares a line with.
+                .padding(golden.padCard)
             }
-            .chromeRegion("legend")
     }
 
+    /// The size of the "Risk %" words (caption2), which the X matches.
+    private static let titleSize = TextScale.baseSize(.caption2)
+
     private var legendContent: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(5)) {
+            HStack(spacing: GoldenLive.gap(6)) {
                 Text("Risk %")
                     .scaledFont(.caption2, weight: .bold)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                // Room for the X, which sits on this same line (overlaid
+                // top-right) and is no taller than these words.
+                Color.clear.frame(width: CloseGlyph.lineHeight * Self.titleSize / 15, height: 1)
             }
             // Continuous gradient — risk is a 0…1 scale, not four discrete
             // buckets — with a line at every 20%, so "Local risk score 62%"
@@ -5365,7 +6244,10 @@ private struct LegendCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 LinearGradient(
                     stops: [
-                        .init(color: Theme.riskClear, location: 0),
+                        // Clear is see-through, as on the map, where a clear
+                        // place draws nothing (owner, 2026-11-14).
+                        .init(color: Theme.riskClear.opacity(0), location: 0),
+                        .init(color: Theme.riskClear.opacity(0), location: 0.12),
                         .init(color: Theme.riskClear, location: 0.30),
                         .init(color: Theme.riskGreen, location: 0.40),
                         .init(color: Theme.riskYellow, location: 0.70),
@@ -5373,17 +6255,19 @@ private struct LegendCard: View {
                     ],
                     startPoint: .leading, endPoint: .trailing
                 )
-                .frame(width: golden.legendDrawWidth, height: 8)
+                .frame(width: drawWidth, height: golden.points(8))
                 .clipShape(Capsule())
+                // The see-through end still shows where the scale starts.
+                .overlay(Capsule().stroke(Color.secondary.opacity(0.6), lineWidth: 0.75))
                 .overlay(alignment: .leading) { percentLines }
-                .frame(height: 12)
+                .goldenFrame(height: 12)
                 percentLabels
                 HStack {
                     Text("Clear").scaledFont(size: 8)
                     Spacer()
                     Text("Severe").scaledFont(size: 8)
                 }
-                .frame(width: golden.legendDrawWidth)
+                .frame(width: drawWidth)
                 .foregroundStyle(.secondary)
             }
             // A colour ramp says nothing to a screen reader, and nothing to
@@ -5399,69 +6283,84 @@ private struct LegendCard: View {
                     + "for normal and yellow for elevated, to "
                     + "red for severe, with a mark at every 20 percent.")
             if model.showWeatherLayer && model.riskField.loaded {
-                Text("Hazards")
-                    .scaledFont(.caption2, weight: .bold)
-                    .foregroundStyle(.secondary)
                 // The area on screen is still being read: quiet so far is
-                // not the same as clear.
-                if checking {
+                // not the same as clear. The words sit on the right of the
+                // "Hazards" line, always in the layout and shown by opacity,
+                // so the card never changes height when the check starts or
+                // ends (W7).
+                HStack(spacing: GoldenLive.gap(4)) {
+                    Text("Hazards")
+                        .scaledFont(.caption2, weight: .bold)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
                     Text("Checking this area…")
                         .scaledFont(size: 9)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .opacity(checking ? 1 : 0)
+                        .accessibilityHidden(!checking)
                 }
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 72), spacing: 4)],
-                    alignment: .leading, spacing: 3
+                    columns: [GridItem(.adaptive(minimum: 72), spacing: GoldenLive.gap(4))],
+                    alignment: .leading, spacing: GoldenLive.gap(3)
                 ) {
                     ForEach(HazardStyle.legendKinds, id: \.self) { kind in
-                        HStack(spacing: 3) {
+                        HStack(spacing: GoldenLive.gap(3)) {
                             Image(systemName: kind.symbol)
                                 .scaledFont(size: 9, weight: .bold)
                                 .foregroundStyle(kind.color)
-                                .frame(width: 12)
+                                .goldenFrame(width: 12)
                             Text(kind.title).scaledFont(size: 9)
                         }
                         // Icon + name are one idea; read them as one.
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .frame(width: golden.legendDrawWidth)
+                .frame(width: drawWidth)
             }
         }
         // The key hugs its own content — without a width the header's
         // spacer would stretch the whole card across the window.
-        .frame(width: golden.legendDrawWidth)
+        .frame(width: drawWidth)
         .padding(golden.padCard)
         .background(Theme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: GoldenLive.gap(12), style: .continuous))
         .shadow(color: Theme.cardShadow, radius: 8, y: 3)
     }
 
-    /// The marks on the ramp: one line at each 20% (20, 40, 60, 80, 100),
+    /// The marks on the ramp: one line at each 20% (0, 20, 40, 60, 80, 100),
     /// a dark core with a light edge so it reads on green and on red.
     private var percentLines: some View {
-        let width = golden.legendDrawWidth
+        let width = drawWidth
         return ZStack(alignment: .leading) {
-            ForEach(1...5, id: \.self) { step in
+            ForEach(0...5, id: \.self) { step in
+                // Centred on its mark, kept inside the ramp at both ends.
+                let at: CGFloat = width * CGFloat(step) / 5 - 0.75
+                let x: CGFloat = min(max(at, 0), width - 1.5)
                 Rectangle()
                     .fill(Color.black.opacity(0.65))
-                    .frame(width: 1.5, height: 12)
+                    .goldenFrame(width: 1.5, height: 12)
                     .overlay(Rectangle().stroke(Color.white.opacity(0.7), lineWidth: 0.5))
-                    .offset(x: min(width * CGFloat(step) / 5, width - 1.5) - 0.75)
+                    .offset(x: x)
             }
         }
         .frame(width: width, height: 12, alignment: .leading)
         .allowsHitTesting(false)
     }
 
-    /// "20 40 60 80 100" under their lines (the "%" is in the title). Each
+    /// "0 20 40 60 80 100" under their lines (the "%" is in the title). Each
     /// number ends at its own line, in a fifth of the ramp no neighbour can
     /// reach, and shrinks to fit it: on a phone the ramp is ~80 pt, and
     /// "80" and "100%" printed on top of each other ("1800%") or cut off.
     private var percentLabels: some View {
-        let width = golden.legendDrawWidth
+        let width = drawWidth
         let slot = width / 5 - 1
         return ZStack(alignment: .leading) {
+            // The scale starts at 0, under the first line (owner, 2026-11-14).
+            Text("0")
+                .scaledFont(size: 8, weight: .semibold)
+                .monospacedDigit()
+                .lineLimit(1)
             ForEach(1...5, id: \.self) { step in
                 Text("\(step * 20)")
                     .scaledFont(size: 8, weight: .semibold)
@@ -5575,18 +6474,19 @@ struct VehicleEditorSheet: View {
             ScrollView { editorForm }
         #else
             editorForm
-                .frame(minWidth: 420)
+                .goldenFrame(minWidth: 420)
         #endif
     }
 
     private var editorForm: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(14)) {
             HStack {
                 Text(model.vehicle.profile == nil ? "Add vehicle" : "Edit vehicle")
                     .scaledFont(size: 17, weight: .bold)
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.plain)
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(.blue)
             }
             // Year → make → model IS the whole ask: those three answers
@@ -5609,10 +6509,14 @@ struct VehicleEditorSheet: View {
                 epaPickers
             } else {
                 // Make → model, filtered from the curated table.
-                HStack(spacing: 8) {
-                    Picker("Make", selection: $make) {
-                        ForEach(VehicleSpecs.makes, id: \.self) { Text($0).tag($0) }
-                        Text(Self.customMake).tag(Self.customMake)
+                HStack(spacing: GoldenLive.gap(8)) {
+                    // The same drawn label as Settings: a system menu button
+                    // came out larger than the sheet's own title.
+                    SettingsMenuPicker(name: "Make", chosen: make) {
+                        Picker("Make", selection: $make) {
+                            ForEach(VehicleSpecs.makes, id: \.self) { Text($0).tag($0) }
+                            Text(Self.customMake).tag(Self.customMake)
+                        }
                     }
                     .labelsHidden()
                     .onChange(of: make) { _, newMake in
@@ -5627,12 +6531,15 @@ struct VehicleEditorSheet: View {
                     if make == Self.customMake {
                         TextField("Year (e.g. 2022)", text: $vehicleYear)
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 110)
+                            .scaledFont(size: 14)
+                            .goldenFrame(width: 110)
                     }
                     if make != Self.customMake {
-                        Picker("Model", selection: $specModel) {
-                            ForEach(VehicleSpecs.models(make: make)) { spec in
-                                Text(spec.model).tag(spec.model)
+                        SettingsMenuPicker(name: "Model", chosen: specModel.isEmpty ? "Model" : specModel) {
+                            Picker("Model", selection: $specModel) {
+                                ForEach(VehicleSpecs.models(make: make)) { spec in
+                                    Text(spec.model).tag(spec.model)
+                                }
                             }
                         }
                         .labelsHidden()
@@ -5681,19 +6588,18 @@ struct VehicleEditorSheet: View {
             // Auto-filled values stay out of the way until asked for —
             // the pop-up is three pickers, not a wall of sliders.
             DisclosureGroup(isExpanded: $fineTune) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("Fuel", selection: $fuelType) {
-                        ForEach(FuelType.allCases) { fuel in
-                            Label(fuel.rawValue, systemImage: fuel.symbol).tag(fuel)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: GoldenLive.gap(12)) {
+                    WideOrTallChoice(
+                        title: "Fuel", selection: $fuelType,
+                        options: FuelType.allCases.map {
+                            .init(value: $0, title: $0.rawValue, symbol: $0.symbol)
+                        })
                     HStack {
                         Text(
                             String("Tank: \(tankUnits.fixed(0)) \(fuelType == .electric ? "kWh" : "gal")")
                         )
                         .scaledFont(.caption)
-                        .frame(width: 120, alignment: .leading)
+                        .goldenFrame(width: 120, alignment: .leading)
                         Slider(value: $tankUnits, in: fuelType == .electric ? 20...250 : 5...300, step: 1)
                     }
                     HStack {
@@ -5701,7 +6607,7 @@ struct VehicleEditorSheet: View {
                             String("Economy: \(milesPerUnit.fixed(1)) mi/\(fuelType == .electric ? "kWh" : "gal")")
                         )
                         .scaledFont(.caption)
-                        .frame(width: 120, alignment: .leading)
+                        .goldenFrame(width: 120, alignment: .leading)
                         Slider(
                             value: $milesPerUnit, in: fuelType == .electric ? 1...6 : 4...60,
                             step: fuelType == .electric ? 0.1 : 0.5)
@@ -5709,11 +6615,11 @@ struct VehicleEditorSheet: View {
                     HStack {
                         Text(String("Height: \(heightFeet.fixed(1)) ft"))
                             .scaledFont(.caption)
-                            .frame(width: 120, alignment: .leading)
+                            .goldenFrame(width: 120, alignment: .leading)
                         Slider(value: $heightFeet, in: VehicleSpecs.minimumHeightFeet...14, step: 0.1)
                     }
                 }
-                .padding(.top, 6)
+                .goldenPadding(.top, 6)
             } label: {
                 Text("Adjust the numbers for your exact vehicle")
                     .scaledFont(.caption, weight: .semibold)
@@ -5804,12 +6710,12 @@ struct VehicleEditorSheet: View {
                     dismiss()
                 }
                 .buttonStyle(PillCTAStyle())
-                .frame(width: 160)
+                .goldenFrame(width: 160)
                 .disabled(awaitingEPAPick)
                 .opacity(awaitingEPAPick ? 0.45 : 1)  // the pill style doesn't dim itself
             }
         }
-        .padding(20)
+        .goldenPadding(20)
     }
 
     /// Hand entry. Back from the EPA list without a model chosen there (and
@@ -5883,9 +6789,11 @@ struct VehicleEditorSheet: View {
 
     @ViewBuilder
     private var epaPickers: some View {
-        HStack(spacing: 8) {
-            Picker("Year", selection: $epaYear) {
-                ForEach(epaYears, id: \.self) { Text($0).tag($0) }
+        HStack(spacing: GoldenLive.gap(8)) {
+            SettingsMenuPicker(name: "Year", chosen: epaYear.isEmpty ? "Year" : epaYear) {
+                Picker("Year", selection: $epaYear) {
+                    ForEach(epaYears, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaYear) { _, y in
@@ -5916,8 +6824,10 @@ struct VehicleEditorSheet: View {
                     }
                 }
             }
-            Picker("Make", selection: $epaMake) {
-                ForEach(epaMakes, id: \.self) { Text($0).tag($0) }
+            SettingsMenuPicker(name: "Make", chosen: epaMake.isEmpty ? "Make" : epaMake) {
+                Picker("Make", selection: $epaMake) {
+                    ForEach(epaMakes, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaMake) { _, m in
@@ -5938,16 +6848,18 @@ struct VehicleEditorSheet: View {
             }
             // Only the driver's own pick passes through this setter; the
             // list's automatic first entries set the state directly.
-            Picker(
-                "Model",
-                selection: Binding(
-                    get: { epaModel },
-                    set: { picked in
-                        chosenEPAKey = "\(epaYear)|\(epaMake)|\(picked)"
-                        epaModel = picked
-                    })
-            ) {
-                ForEach(epaModels, id: \.self) { Text($0).tag($0) }
+            SettingsMenuPicker(name: "Model", chosen: epaModel.isEmpty ? "Model" : epaModel) {
+                Picker(
+                    "Model",
+                    selection: Binding(
+                        get: { epaModel },
+                        set: { picked in
+                            chosenEPAKey = "\(epaYear)|\(epaMake)|\(picked)"
+                            epaModel = picked
+                        })
+                ) {
+                    ForEach(epaModels, id: \.self) { Text($0).tag($0) }
+                }
             }
             .labelsHidden()
             .onChange(of: epaModel) { _, mo in
@@ -5986,7 +6898,7 @@ struct VehicleEditorSheet: View {
         } else if !epaModel.isEmpty, failedEPAKey == epaKey {
             // Save waits for this pick; say why, and offer the retry the
             // picker can't (choosing the same model again changes nothing).
-            HStack(spacing: 8) {
+            HStack(spacing: GoldenLive.gap(8)) {
                 Text("Couldn't look up this model.")
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
@@ -6050,20 +6962,20 @@ struct CrashCheckInCard: View {
         // The chrome places it (right above the drive bar while driving).
         // Its words scroll when the card is short; its buttons never do: a
         // short window used to cut them off first, Done included.
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: GoldenLive.gap(10)) {
             Label("Possible crash detected", systemImage: "car.side.rear.and.collision.and.car.side.front")
-                .scaledFont(size: 17, weight: .heavy)
+                .scaledFont(size: 15, weight: .heavy)
             // Up to a quarter of the window, so the card never takes every
             // other row's room; the rest scrolls.
             ScrollWhenTight(maxHeight: golden.size.height / 4) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: GoldenLive.gap(10)) {
                     if case .checkingIn(let attempt) = model.crash.state {
                         Text(
                             "Do you need assistance? Say “yes” or “I'm okay” — "
                                 + "or use the buttons. FLOWS keeps asking (attempt \(attempt)) "
                                 + "until you respond."
                         )
-                        .scaledFont(.footnote)
+                        .scaledFont(size: 15)
                     } else {
                         #if os(iOS)
                             Text(
@@ -6071,7 +6983,7 @@ struct CrashCheckInCard: View {
                                     contactName: model.emergencyContactName,
                                     hasContactPhone: !model.emergencyContactPhone.isEmpty)
                             )
-                            .scaledFont(.footnote)
+                            .scaledFont(size: 15)
                             Text(model.crash.emergencyReport())
                                 .font(.caption.monospaced())
                         #endif
@@ -6080,17 +6992,17 @@ struct CrashCheckInCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if case .checkingIn = model.crash.state {
-                HStack(spacing: 10) {
+                HStack(spacing: GoldenLive.gap(10)) {
                     Button("I'm OK") { model.crash.standDown() }
                         .scaledFont(size: 15, weight: .bold)
                         .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                        .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                         .background(Color.white.opacity(0.25))
                         .clipShape(Capsule())
                     Button("Get help") { model.crash.requestAssistance() }
                         .scaledFont(size: 15, weight: .heavy)
                         .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                        .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                         .background(Color.white)
                         .foregroundStyle(Theme.riskRed)
                         .clipShape(Capsule())
@@ -6100,12 +7012,12 @@ struct CrashCheckInCard: View {
                 // spare for nothing), the call buttons over Done when not.
                 // Plain buttons: laying the row out twice to measure is safe.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: GoldenLive.gap(8)) {
                         callButtons
                         doneButton
                     }
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
+                    VStack(spacing: GoldenLive.gap(8)) {
+                        HStack(spacing: GoldenLive.gap(8)) {
                             callButtons
                         }
                         doneButton
@@ -6128,7 +7040,7 @@ struct CrashCheckInCard: View {
             Button("Call 911") { model.crash.call911() }
                 .scaledFont(size: 15, weight: .heavy)
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                 .background(Color.white)
                 .foregroundStyle(Theme.riskRed)
                 .clipShape(Capsule())
@@ -6138,7 +7050,7 @@ struct CrashCheckInCard: View {
                 }
                 .scaledFont(size: 15, weight: .bold)
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                 .background(Color.white.opacity(0.25))
                 .clipShape(Capsule())
                 Button("Call contact") {
@@ -6146,7 +7058,7 @@ struct CrashCheckInCard: View {
                 }
                 .scaledFont(size: 15, weight: .bold)
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+                .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
                 .background(Color.white.opacity(0.25))
                 .clipShape(Capsule())
             }
@@ -6157,8 +7069,28 @@ struct CrashCheckInCard: View {
         Button("Done — dismiss") { model.crash.standDown() }
             .scaledFont(size: 14, weight: .bold)
             .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: 38)
+            .goldenFrame(maxWidth: .infinity, minHeight: 38)
             .background(Color.white.opacity(0.25))
             .clipShape(Capsule())
+    }
+}
+
+/// The fuel type choice in Settings. A wide window sets the choices side by
+/// side and a tall one stacks them (owner, 2026-11-15: options run along
+/// the axis that has the room).
+private struct FuelTypeChoice: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        WideOrTallChoice(
+            title: "Fuel type",
+            selection: Binding(
+                get: { model.poi.fuelType },
+                set: { model.poi.fuelType = $0 }),
+            // No "Not set" row (owner, 2026-11-17): until a fuel is picked
+            // no row is lit, and that says it.
+            options: FuelType.allCases.map {
+                .init(value: FuelType?.some($0), title: $0.rawValue, symbol: $0.symbol)
+            })
     }
 }

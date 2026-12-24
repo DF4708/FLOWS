@@ -104,6 +104,66 @@ final class RiskFieldService: ObservableObject {
         return field.summary(at: i)
     }
 
+    /// The ZIP's summary for a card about one hazard: the line shows only
+    /// when it speaks of that hazard (`speaksOf` answers for the family the
+    /// line names). A "Rain chance" card used to carry the ZIP's own line,
+    /// "Storms are common here in some seasons." (owner, 2026-11-17). A
+    /// line that names no family is already in plain words and shows.
+    func summary(at coord: CLLocationCoordinate2D, speaksOf: (String) -> Bool) -> String? {
+        guard let field, let i = field.nearest(coord) else { return nil }
+        if let family = field.summaryFamily(at: i), !speaksOf(family) { return nil }
+        return field.summary(at: i)
+    }
+
+    // MARK: how much a place's score moves (the card's "σ")
+
+    /// The 20-year climatology, kept for the spread; nil until loaded.
+    private(set) var climateYear: ClimateYear?
+
+    /// The ZIP under a coordinate (the nearest centroid within ~30 km).
+    func zip(at coord: CLLocationCoordinate2D) -> String? {
+        guard let field, let i = field.nearest(coord) else { return nil }
+        return field.zip(at: i)
+    }
+
+    /// The record families a hazard is filed under: the ones shown as this
+    /// hazard, else the one family that stands in for it, else none.
+    private func recordFamilies(kindName: String, families: [String]) -> [String] {
+        families.isEmpty ? [RiskSpread.standInFamily(kindName: kindName)].compactMap { $0 } : families
+    }
+
+    /// How much this hazard's score moves at this place in this season,
+    /// 0...0.5: the records file's spread (the last five years, the days
+    /// folded in since and the last thirty days), the largest among
+    /// `families`, the record families shown as this hazard. Without the
+    /// file, the five years alone; without them, the season's own spread.
+    /// Nil when the records do not know the place or the hazard.
+    func spread(
+        kindName: String, families: [String], at coord: CLLocationCoordinate2D,
+        now: Date = Date(), records: RiskRecords = .shared
+    ) -> Double? {
+        guard let zip = zip(at: coord) else { return nil }
+        let week = SeasonalRiskModel.week(now)
+        return recordFamilies(kindName: kindName, families: families).compactMap { family -> Double? in
+            if let kept = records.sigma(zip: zip, family: family, now: now) { return kept }
+            if let years = YearSpread.sigma(zip: zip, family: family, week: week) { return years }
+            guard let weekly = climateYear?.weekly(zip: zip, family: family) else { return nil }
+            return RiskSpread.seasonal(weekly: weekly, week: week)
+        }.max()
+    }
+
+    /// One reading of this hazard's score at a place, filed in the records
+    /// file under today for each of its record families.
+    func noteReading(
+        kindName: String, families: [String], at coord: CLLocationCoordinate2D, score: Double,
+        now: Date = Date(), records: RiskRecords = .shared
+    ) {
+        guard let zip = zip(at: coord) else { return }
+        for family in recordFamilies(kindName: kindName, families: families) {
+            records.note(zip: zip, family: family, score: score, now: now)
+        }
+    }
+
     /// ZIP entries whose centroid falls inside `region`, worst-score-first
     /// for the given family, capped — the choropleth overlay's working set.
     /// Memoized: mapLayer asks for the same working set at least twice per
@@ -242,14 +302,16 @@ final class RiskFieldService: ObservableObject {
         // Fourier coefficients. R-engine entries are the ones with polygon
         // rings — those carry live-engine scores and are never touched.
         // The rescore (33k zips × families) stays OFF the main actor.
-        await Task.detached(priority: .utility) {
+        // The table is kept after the rescore: a risk card reads a ZIP's whole
+        // year from it to say how much the score moves this season.
+        climateYear = await Task.detached(priority: .utility) { () -> ClimateYear? in
             let sp = flowsSignposter.beginInterval("rescore+grid")
             defer { flowsSignposter.endInterval("rescore+grid", sp) }
-            if let table = HarmonicClimatology.loadBundled() {
-                let week = SeasonalRiskModel.week()
-                let rebuilt = field.harmonicRescore(table: table, week: week)
-                riskLog.info("harmonic climatology: \(rebuilt) national zips rescored for week \(week)")
-            }
+            guard let table = HarmonicClimatology.loadBundled() else { return nil }
+            let week = SeasonalRiskModel.week()
+            let rebuilt = field.harmonicRescore(table: table, week: week)
+            riskLog.info("harmonic climatology: \(rebuilt) national zips rescored for week \(week)")
+            return ClimateYear(table)
         }.value
         self.field = field
         families = field.families
@@ -391,6 +453,19 @@ final class RiskField: Sendable {
         guard handle.has_summary(Int64(index)) else { return nil }
         return RiskSummaryText.plain(handle.summary(Int64(index)).text)
     }
+
+    /// The hazard family the entry's summary speaks of ("convective"); nil
+    /// when it has no summary or the line names no family.
+    func summaryFamily(at index: Int) -> String? {
+        guard handle.has_summary(Int64(index)) else { return nil }
+        let raw = handle.summary(Int64(index)).text
+        guard !raw.isEmpty else { return nil }
+        let family = flows_risk_summary_family(raw).text
+        return family.isEmpty ? nil : family
+    }
+
+    /// The ZIP code of an entry.
+    func zip(at index: Int) -> String { handle.zip(Int64(index)).text }
 
     func entry(_ index: Int) -> RiskFieldService.ZipEntry {
         let i = Int64(index)

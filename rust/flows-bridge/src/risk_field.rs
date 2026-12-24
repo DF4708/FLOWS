@@ -101,6 +101,7 @@ mod ffi {
 
     extern "Rust" {
         fn flows_risk_summary_plain(text: &str) -> String;
+        fn flows_risk_summary_family(text: &str) -> String;
     }
 }
 
@@ -115,6 +116,14 @@ use flows_core::risk_summary;
 /// text, never the line as given, so an old line can't reach the screen.
 pub fn flows_risk_summary_plain(text: &str) -> String {
     contain(String::new(), || risk_summary::plain(text))
+}
+
+/// The hazard family a summary line names ([`risk_summary::family`]), or the
+/// empty text for a line that names none.
+pub fn flows_risk_summary_family(text: &str) -> String {
+    contain(String::new(), || {
+        risk_summary::family(text).unwrap_or_default()
+    })
 }
 
 /// The field behind Swift's `RiskFieldService`.

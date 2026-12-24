@@ -72,12 +72,21 @@ enum BrandKnowledge {
         flows_places_text_is_shelter_noise(name)
     }
 
+    /// A real rest stop among what the rest-stop searches bring back: its
+    /// name says so (rest area, welcome center, service plaza, travel stop)
+    /// or the map files it as a stopping place, and it is no garage, ramp,
+    /// station or office (owner, 2026-11-13: "No Amtrak, no paid parking").
+    static func isRestStop(name: String, stopCategory: Bool) -> Bool {
+        flows_places_text_is_rest_stop(name, stopCategory)
+    }
+
     /// The bridge's three-valued answer: -1 unknown, 0 no, 1 yes.
     private static func tri(_ v: Int32) -> Bool? { v < 0 ? nil : v == 1 }
 
     /// Shelter types by the bridge's code, the general case last.
     private static let shelterTypeNames = [
         "Storm shelter", "Flood shelter", "Cooling center", "Warming center", "Emergency shelter",
+        "Indoors", "Place to park",
     ]
 }
 

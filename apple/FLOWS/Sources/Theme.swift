@@ -42,6 +42,9 @@ enum Theme {
     static let cta = adaptive(
         light: Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x11 / 255.0),
         dark: Color(red: 0xEC / 255.0, green: 0xED / 255.0, blue: 0xEF / 255.0))
+    /// The "Buy" button's pink: a paid offer from a partner looks like no
+    /// other button (owner, 2026-11-14). Deep enough for white lettering.
+    static let buyPink = Color(red: 0xD6 / 255.0, green: 0x33 / 255.0, blue: 0x6C / 255.0)
     /// Lettering ON a CTA pill — the inverse of whatever the pill is.
     static let onCTA = adaptive(
         light: .white,
@@ -58,8 +61,8 @@ enum Theme {
             red: 0x14 / 255.0, green: 0x17 / 255.0,
             blue: 0x1C / 255.0
         ).opacity(0.95))
-    /// The same card with nothing reading through it, for the drive
-    /// screen's card column (`solidCards`).
+    /// The card colour with no see-through of its own. The windows opened
+    /// from the drive bar draw it half see-through (`halfClearCards`).
     static let cardBackgroundSolid = adaptive(
         light: Color.white,
         dark: Color(red: 0x14 / 255.0, green: 0x17 / 255.0, blue: 0x1C / 255.0))
@@ -96,7 +99,8 @@ enum Theme {
     // ui.R theme-color meta
     static let chrome = Color(red: 0x0b / 255.0, green: 0x0e / 255.0, blue: 0x12 / 255.0)
 
-    static let cardRadius: CGFloat = 16
+    /// The corner of a card: 16 points beside 17 pt text, at its share.
+    @MainActor static var cardRadius: CGFloat { GoldenLive.gap(16) }
     static let tapMinimum: CGFloat = 44  // Apple HIG minimum hit target
     /// The golden ratio — every window-proportional size below derives from
     /// it, so chrome keeps the same visual proportions on any screen, shape,
@@ -115,40 +119,124 @@ extension EnvironmentValues {
     }
 }
 
+/// A short list of choices runs along the axis that has the room: side by
+/// side on a wide screen, stacked on a tall one (owner, 2026-11-15). The
+/// stack is plain rows with a check mark, so every choice shows at once.
+struct WideOrTallChoice<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let title: String
+        var symbol: String?
+    }
+
+    let title: String
+    @Binding var selection: Value
+    let options: [Option]
+    @Environment(\.golden) private var golden
+
+    var body: some View {
+        if golden.wide {
+            Picker(title, selection: $selection) {
+                ForEach(options.indices, id: \.self) { index in
+                    Text(options[index].title).tag(options[index].value)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        } else {
+            VStack(spacing: GoldenLive.gap(6)) {
+                ForEach(options.indices, id: \.self) { index in
+                    row(options[index])
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+        }
+    }
+
+    private func row(_ option: Option) -> some View {
+        let picked = option.value == selection
+        return Button {
+            selection = option.value
+        } label: {
+            HStack(spacing: GoldenLive.gap(10)) {
+                if let symbol = option.symbol {
+                    Image(systemName: symbol).goldenFrame(width: 28)
+                }
+                Text(option.title)
+                Spacer(minLength: 0)
+                if picked { Image(systemName: "checkmark") }
+            }
+            .scaledFont(.callout, weight: picked ? .semibold : .regular)
+            .foregroundStyle(picked ? Theme.onCTA : Color.primary)
+            .goldenPadding(.horizontal, 12)
+            .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+            .background(
+                picked ? Theme.cta : Color.primary.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: GoldenLive.gap(10), style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+}
+
 /// The web app's pill CTA (Search / Plan route buttons) as a ButtonStyle.
 struct PillCTAStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .bold))
-            .frame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
+            .goldenFont(size: 16, weight: .bold)
+            .goldenFrame(maxWidth: .infinity, minHeight: Theme.tapMinimum)
             .background(Theme.cta.opacity(configuration.isPressed ? 0.75 : 1.0))
             .foregroundStyle(Theme.onCTA)
             .clipShape(Capsule())
     }
 }
 
-private struct SolidCardsKey: EnvironmentKey {
+private struct HalfClearCardsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    /// Floating cards draw fully opaque: the drive screen's card column
-    /// sets it, so no card's words ever read through another's.
-    var solidCards: Bool {
-        get { self[SolidCardsKey.self] }
-        set { self[SolidCardsKey.self] = newValue }
+    /// Floating cards draw their background half see-through, and only the
+    /// background: the windows opened from the drive bar set it (owner,
+    /// 2026-11-14: they had a black background). One window shows at a time
+    /// there, so no card's words read through another's.
+    var halfClearCards: Bool {
+        get { self[HalfClearCardsKey.self] }
+        set { self[HalfClearCardsKey.self] = newValue }
     }
 }
 
 /// Floating card container matching .route-card / .notice-card.
 struct FloatingCard: ViewModifier {
     @Environment(\.golden) private var golden
-    @Environment(\.solidCards) private var solid
+    @Environment(\.halfClearCards) private var halfClear
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var glow: Color { colorScheme == .dark ? .black : .white }
 
     func body(content: Content) -> some View {
         content
             .padding(golden.padCard)
-            .background(solid ? Theme.cardBackgroundSolid : Theme.cardBackground)
+            // On a see-through window every word and icon gets a tight glow
+            // against its ink, so it reads over whatever part of the map
+            // shows through: a small black glow behind white words, a small
+            // white glow behind black words (owner, 2026-11-16).
+            .shadow(color: halfClear ? glow : .clear, radius: halfClear ? 1.5 : 0)
+            .shadow(color: halfClear ? glow.opacity(0.8) : .clear, radius: halfClear ? 3 : 0)
+            .background {
+                if halfClear {
+                    // Half see-through, over a blur: the map's colours come
+                    // through, its names do not (they read between the
+                    // window's own words).
+                    Rectangle().fill(.ultraThinMaterial)
+                        .overlay(Theme.cardBackgroundSolid.opacity(0.5))
+                } else {
+                    Theme.cardBackground
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .shadow(color: Theme.cardShadow, radius: 14, y: 5)
     }
@@ -333,11 +421,36 @@ struct ScrollWhenTight<Content: View>: View {
     var holdsNoState = false
     var maxHeight: CGFloat = .infinity
     var growsOnly = false
+    /// Show the scroll bar: for a long list whose end is far below (the
+    /// radio card).
+    var showsBar = false
+    /// Fade the foot out while the content is taller than `maxHeight`, so no
+    /// row shows cut in half at rest and the cut reads as "more below" (the
+    /// same cue the drive-screen windows give).
+    var fadesFoot = false
+    /// Show only this many rows at rest; the rest are a scroll away (owner,
+    /// 2026-11-16: the top three, so the road stays in view). Rows say which
+    /// they are with `.topRow(_:)`.
+    var topRows: Int?
+    /// Told when the list is rolled off its top and when it is back there,
+    /// so a list can hold its rows still under the finger (the food list
+    /// sorted itself again while it was being rolled, and lost its place).
+    var scrolled: (@MainActor (Bool) -> Void)? = nil
     @ViewBuilder var content: Content
+    @State private var rowEdges = TopRowEdges()
+    /// The room at rest, kept while the list is rolled: a top row that
+    /// grows a line off screen must not resize the list under the finger.
+    @State private var heldCap: CGFloat?
     /// The content's own height, measured inside the scroll view. Zero until
     /// the first measurement, so a new region opens instead of claiming the
     /// whole window for a moment.
     @State private var contentHeight: CGFloat = 0
+
+    /// The room at rest: the cap, or the foot of the last top row if lower.
+    private var cap: CGFloat {
+        guard let topRows, topRows > 0, let foot = rowEdges.bottoms[topRows - 1] else { return maxHeight }
+        return min(maxHeight, foot)
+    }
 
     var body: some View {
         if holdsNoState {
@@ -346,7 +459,7 @@ struct ScrollWhenTight<Content: View>: View {
                 ScrollView(showsIndicators: false) { content }
             }
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical, showsIndicators: showsBar) {
                 // A stack, so an empty region still measures (zero) and
                 // gives back its height when its last row goes.
                 VStack(spacing: 0) {
@@ -355,18 +468,137 @@ struct ScrollWhenTight<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
-                    contentHeight = growsOnly ? max(contentHeight, height) : height
+                    let next = growsOnly ? max(contentHeight, height) : height
+                    if abs(next - contentHeight) > 0.5 { contentHeight = next }
                 }
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.frame(in: .scrollView).minY < -8
+                } action: { away in
+                    heldCap = away ? cap : nil
+                    scrolled?(away)
+                }
+                .coordinateSpace(name: TopRowEdges.space)
+                .environment(rowEdges)
+                .environment(\.topRowsWanted, topRows)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: min(contentHeight, maxHeight))
+            .footFade((fadesFoot || topRows != nil) && contentHeight > (heldCap ?? cap) + 0.5)
+            .frame(maxHeight: min(contentHeight, heldCap ?? cap))
         }
     }
 }
 
-/// A fixed point size that STILL grows with the text-size setting.
+extension View {
+    /// Fade the foot of a list that is taller than its room, so a row cut
+    /// at the edge reads as "more below" and not as a drawing fault. One
+    /// fade for every scrolling list.
+    func footFade(_ on: Bool) -> some View {
+        mask(alignment: .bottom) {
+            if on {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .goldenFrame(height: 16)
+                }
+            } else {
+                Color.black
+            }
+        }
+    }
+
+    /// The same fade for a row that scrolls sideways: its right edge fades,
+    /// so a button cut there reads as "more this way". The row keeps a gap
+    /// that wide after its last button, so the end of the row is never dim.
+    /// Once the row has been rolled, its left edge fades the same way: the
+    /// button cut there reads as "more back that way".
+    func sideFade(leading: Bool = false) -> some View {
+        mask(alignment: .trailing) {
+            HStack(spacing: 0) {
+                if leading {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .goldenFrame(width: 16)
+                }
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .goldenFrame(width: 16)
+            }
+        }
+    }
+
+}
+
+/// A pop-up picker on a Settings page. On iOS the system draws a menu
+/// picker's label at its own size (larger than the bold title above it, and
+/// set in by 12 points), so there the label is ours: the chosen words at the
+/// title's size, on the same left edge as the words around it. A title is
+/// never smaller than the words under it (owner, 2026-11-15). The Mac keeps
+/// its own pop-up button.
+struct SettingsMenuPicker<PickerView: View>: View {
+    /// What the picker chooses ("Music app"), for VoiceOver.
+    let name: String
+    /// The chosen option's words.
+    let chosen: String
+    var symbol: String?
+    @ViewBuilder var picker: PickerView
+
+    var body: some View {
+        #if os(iOS)
+            Menu {
+                picker
+            } label: {
+                HStack(spacing: GoldenLive.gap(4)) {
+                    if let symbol {
+                        Image(systemName: symbol)
+                    }
+                    Text(chosen)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .scaledFont(size: 10, weight: .semibold)
+                }
+                .scaledFont(size: 14)
+                .goldenPadding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(name), \(chosen)")
+        #else
+            picker
+                .pickerStyle(.menu)
+                .labelsHidden()
+        #endif
+    }
+}
+
+/// A row of buttons that rolls sideways when it is wider than its room. Its
+/// right edge always fades; its left edge fades once the row has been rolled,
+/// so a button cut at either edge reads as "more that way".
+struct SideFadeRow<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var rolled = false
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+                .goldenPadding(.trailing, 16)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.onChange(
+                            of: proxy.frame(in: .named("sideFadeRow")).minX < -1, initial: true
+                        ) { _, now in
+                            rolled = now
+                        }
+                    }
+                }
+        }
+        .coordinateSpace(.named("sideFadeRow"))
+        .sideFade(leading: rolled)
+    }
+}
+
+/// A point size that follows the screen (its golden share, `GoldenScale.unit`)
+/// and STILL grows with the text-size setting, which is a small step up or
+/// down from that share.
 ///
-/// `.font(.system(size: 14))` is frozen: it ignores Dynamic Type and the
+/// `.goldenFont(size: 14)` is frozen: it ignores Dynamic Type and the
 /// in-app text-size slider entirely. That silently broke the promise the
 /// slider makes — nearly half the app's type never moved. `@ScaledMetric`
 /// scales the point size the same way body text scales, so the HUD keeps
@@ -396,9 +628,9 @@ private struct ScaledFont: ViewModifier {
             // slider's pinned step (the root clamps the environment to it) is
             // applied by hand. Before this, the text-size setting changed
             // nothing on a Mac.
-            let points = base * TextScale.factor(typeSize)
+            let points = base * TextScale.factor(typeSize) * GoldenLive.shared.unit
         #else
-            let points = size
+            let points = size * GoldenLive.shared.unit
         #endif
         content.font(.system(size: points, weight: weight, design: design))
     }
@@ -424,6 +656,83 @@ extension View {
             ScaledFont(
                 size: size, weight: weight, design: design,
                 relativeTo: style))
+    }
+}
+
+// MARK: - Sizes written in points, drawn as a share of the screen
+
+/// The screen's unit (`GoldenScale.unit`), kept in one observed place.
+/// A size helper reads it while a view's body runs, so that body draws
+/// again when the window changes size, and a row pays nothing for it: an
+/// environment read on every frame, padding and font made the Radio list
+/// open in over a second.
+@MainActor
+@Observable
+final class GoldenLive {
+    static let shared = GoldenLive()
+    private(set) var unit: CGFloat = 1
+
+    /// A scaled length in whole points. A bar that hugs its content asks
+    /// "does this fit?" twice, and a width with a fraction answers yes
+    /// while sizing and no once it is snapped to a pixel: the drive bar
+    /// drew its three-row form in the room planned for two.
+    nonisolated static func whole(_ length: CGFloat) -> CGFloat {
+        length.isFinite ? length.rounded() : length
+    }
+
+    /// The gap between rows or items inside a window, written in points
+    /// and drawn at its share in whole points.
+    static func gap(_ written: CGFloat) -> CGFloat { whole(written * shared.unit) }
+
+    func set(_ scale: GoldenScale) {
+        let next = scale.unit
+        if abs(next - unit) > 0.0005 { unit = next }
+    }
+}
+
+extension View {
+    /// `.frame(width:height:)` with sizes written in points beside 17 pt
+    /// body text and drawn as that share of the screen (owner, 2026-11-15:
+    /// one setting for every screen). A phone draws the points as written.
+    func goldenFrame(
+        width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center
+    ) -> some View {
+        let u = GoldenLive.shared.unit
+        return frame(
+            width: width.map { GoldenLive.whole($0 * u) }, height: height.map { GoldenLive.whole($0 * u) },
+            alignment: alignment)
+    }
+
+    /// The flexible `.frame(minWidth:…)`, sized the same way.
+    func goldenFrame(
+        minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil,
+        minHeight: CGFloat? = nil, idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil,
+        alignment: Alignment = .center
+    ) -> some View {
+        let u = GoldenLive.shared.unit
+        return frame(
+            minWidth: minWidth.map { GoldenLive.whole($0 * u) },
+            idealWidth: idealWidth.map { GoldenLive.whole($0 * u) },
+            maxWidth: maxWidth.map { GoldenLive.whole($0 * u) }, minHeight: minHeight.map { GoldenLive.whole($0 * u) },
+            idealHeight: idealHeight.map { GoldenLive.whole($0 * u) },
+            maxHeight: maxHeight.map { GoldenLive.whole($0 * u) },
+            alignment: alignment)
+    }
+
+    /// `.padding(_:_:)` with the length drawn as its share of the screen.
+    func goldenPadding(_ edges: Edge.Set = .all, _ length: CGFloat) -> some View {
+        padding(edges, GoldenLive.whole(length * GoldenLive.shared.unit))
+    }
+
+    func goldenPadding(_ length: CGFloat) -> some View {
+        padding(.all, GoldenLive.whole(length * GoldenLive.shared.unit))
+    }
+
+    /// `.font(.system(size:weight:design:))` drawn as its share of the screen.
+    func goldenFont(
+        size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default
+    ) -> some View {
+        font(.system(size: size * GoldenLive.shared.unit, weight: weight, design: design))
     }
 }
 
@@ -460,6 +769,11 @@ extension View {
     /// are registered too.
     func chromeRegion(_ id: String) -> some View {
         anchorPreference(key: ChromeFramesKey.self, value: .bounds) { [id: $0] }
+            #if FLOWS_SWEEP
+                // The screen sweep reads each region as it really drew: an
+                // anchor can stay on the frame from before a resize.
+                .modifier(SweepDrawnReport(id: id))
+            #endif
     }
 }
 
@@ -572,4 +886,218 @@ struct BalancedRowsLayout: Layout {
             start += count
         }
     }
+}
+
+#if FLOWS_SWEEP
+    /// Reports where a piece of chrome really drew, for the screen sweep.
+    ///
+    /// Each view on screen reports under its own token. When SwiftUI swaps one
+    /// view for another with the same id (a window closed and opened again in
+    /// one pass), the old one can leave AFTER the new one has reported; it
+    /// then took the new report away with it, and the sweep saw a window that
+    /// was on screen as missing. A view now removes only its own report.
+    private struct SweepDrawnReport: ViewModifier {
+        let id: String
+        @State private var token = UUID()
+        @State private var last: CGRect?
+        @ObservedObject private var pulse = SweepPulse.shared
+
+        func body(content: Content) -> some View {
+            content
+                // Read from the view update itself, on every move and again
+                // each time the sweep asks. `onGeometryChange` missed a move
+                // that followed another measurement in the same frame (the
+                // radio window growing from its title to its list): the
+                // screen drew the new box, the record kept the old.
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.onChange(
+                            of: SweepRead(
+                                frame: proxy.frame(in: .named("chrome")), pulse: pulse.count),
+                            initial: true
+                        ) { _, read in
+                            last = read.frame
+                            guard
+                                SweepState.shared.drawn[id] != read.frame
+                                    || SweepState.shared.drawnOwner[id] != token
+                            else { return }
+                            SweepState.shared.drawn[id] = read.frame
+                            SweepState.shared.drawnOwner[id] = token
+                            SweepState.shared.frameStamp &+= 1
+                        }
+                    }
+                }
+                .onAppear {
+                    // Back on screen at the frame it had before: no geometry
+                    // change fires, so report that frame again.
+                    guard let last else { return }
+                    SweepState.shared.drawn[id] = last
+                    SweepState.shared.drawnOwner[id] = token
+                    SweepState.shared.frameStamp &+= 1
+                }
+                .onDisappear {
+                    guard SweepState.shared.drawnOwner[id] == token else { return }
+                    SweepState.shared.drawn[id] = nil
+                    SweepState.shared.drawnOwner[id] = nil
+                    SweepState.shared.frameStamp &+= 1
+                }
+        }
+    }
+#endif
+
+#if os(iOS)
+    /// The system switch, pulled in by the 2 points its ring is drawn past
+    /// its own frame, so a column of switches ends on the same right edge as
+    /// the words and rules around it.
+    struct EdgeSwitchStyle: ToggleStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Toggle(configuration)
+                .toggleStyle(.switch)
+                .padding(.trailing, 2)
+        }
+    }
+#endif
+
+/// A column whose rows stand widest on top, each centred: the pop-ups under
+/// the live directions (owner, 2026-11-16). Rows of one width keep the order
+/// they were written in.
+struct WidestFirstVStack: Layout {
+    var spacing: CGFloat = 8
+
+    private func sizes(_ subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let all = sizes(subviews, width: proposal.width)
+        let gaps = spacing * CGFloat(max(all.count - 1, 0))
+        return CGSize(
+            width: all.map(\.width).max() ?? 0,
+            height: all.map(\.height).reduce(0, +) + gaps)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) {
+        let all = sizes(subviews, width: bounds.width)
+        let order = all.indices.sorted {
+            let a = all[$0].width.rounded()
+            let b = all[$1].width.rounded()
+            return a == b ? $0 < $1 : a > b
+        }
+        var y = bounds.minY
+        for index in order {
+            subviews[index].place(
+                at: CGPoint(x: bounds.midX, y: y), anchor: .top,
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
+            y += all[index].height + spacing
+        }
+    }
+}
+
+/// One pop-up drawn no wider than its words need (owner, 2026-11-16: "If a
+/// pop-up has blank space in its width, it should be shrunk, if possible, and
+/// fit within a golden-ratio division"). The width is the smallest golden cut
+/// of the offered width that still holds the content, centred in its place.
+struct GoldenHug: Layout {
+    /// Golden cuts of the whole: each step down by the golden ratio, with the
+    /// two golden cuts of the piece between two steps.
+    static let shares: [CGFloat] = {
+        let phi: CGFloat = 1.618_033_988_749_895
+        var out: [CGFloat] = []
+        var step: CGFloat = 1
+        for _ in 0..<4 {
+            out.append(step)
+            out.append(step * (1 - 1 / (phi * phi * phi * phi)))
+            out.append(step * (1 - 1 / (phi * phi * phi)))
+            step /= phi
+        }
+        return out
+    }()
+
+    static func width(content: CGFloat, offered: CGFloat) -> CGFloat {
+        let fits = shares.map { ($0 * offered).rounded() }.filter { $0 >= content - 0.5 }
+        return fits.min() ?? offered
+    }
+
+    private func width(_ subviews: Subviews, offered: CGFloat?) -> CGFloat {
+        let content = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        guard let offered, offered.isFinite else { return content }
+        return Self.width(content: content, offered: offered)
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let w = width(subviews, offered: proposal.width)
+        let h =
+            subviews.map {
+                $0.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            }.max() ?? 0
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) {
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+}
+
+/// Where each numbered row of a top-rows list ends, measured inside the
+/// list, so the list can stop at the foot of its third row.
+@MainActor
+@Observable
+final class TopRowEdges {
+    nonisolated static let space = "topRows"
+    var bottoms: [Int: CGFloat] = [:]
+}
+
+private struct TopRowsWantedKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
+extension EnvironmentValues {
+    /// How many rows the list around this row shows at rest.
+    fileprivate var topRowsWanted: Int? {
+        get { self[TopRowsWantedKey.self] }
+        set { self[TopRowsWantedKey.self] = newValue }
+    }
+}
+
+private struct TopRowMark: ViewModifier {
+    let index: Int
+    @Environment(TopRowEdges.self) private var edges: TopRowEdges?
+    @Environment(\.topRowsWanted) private var wanted
+
+    func body(content: Content) -> some View {
+        // Only the last row in view sets the cut. When every row of a long
+        // list reported its place, each report laid the list out again, and
+        // a 30 row radio list took over half a second to open.
+        if let wanted, index == wanted - 1 {
+            content.onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .named(TopRowEdges.space)).maxY
+            } action: { foot in
+                guard let edges, abs((edges.bottoms[index] ?? -1) - foot) > 0.5 else { return }
+                edges.bottoms[index] = foot
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Say which row of a `ScrollWhenTight(topRows:)` list this is (0 first).
+    func topRow(_ index: Int) -> some View { modifier(TopRowMark(index: index)) }
 }

@@ -32,6 +32,65 @@ final class VehicleSettingsTests: XCTestCase {
         XCTAssertEqual(FilterLimits.feetAndInches(meters: .nan), "—")
     }
 
+    func testAFailingBridgeSaysWhetherItIsLowOrOnlyShortOfRoom() {
+        // A 13'6" vehicle keeps 2 ft of room: a 14'5" bridge fails the
+        // filter, but it is not lower than the vehicle and must not say so.
+        let limits = FilterLimits(vehicleHeightMeters: 162 * inch, clearanceMarginMeters: 24 * inch)
+        XCTAssertEqual(limits.tooLowWords(lowest: 173 * inch), "less than 2'0\" of room over your vehicle")
+        XCTAssertEqual(limits.tooLowWords(lowest: 163 * inch), "less than 2'0\" of room over your vehicle")
+        // At the vehicle's height or under it, and with no number at all.
+        XCTAssertEqual(limits.tooLowWords(lowest: 162 * inch), "too low for your vehicle")
+        XCTAssertEqual(limits.tooLowWords(lowest: 150 * inch), "too low for your vehicle")
+        XCTAssertEqual(limits.tooLowWords(lowest: nil), "too low for your vehicle")
+    }
+
+    func testBridgesTheRecordsCannotAnswerForAreCounted() {
+        XCTAssertEqual(FilterLimits.uncheckedWords(0), "bridges not checked")
+        XCTAssertEqual(FilterLimits.uncheckedWords(1), "1 bridge not checked")
+        XCTAssertEqual(FilterLimits.uncheckedWords(3), "3 bridges not checked")
+        // A road with no bridge in the federal table: nothing fails, nothing
+        // is left unchecked.
+        let limits = FilterLimits(vehicleHeightMeters: 162 * inch, clearanceMarginMeters: 24 * inch)
+        XCTAssertEqual(limits.bridgeVerdicts([]), FilterLimits.BridgeVerdicts())
+    }
+
+    func testTheNextStopChipNamesNoFoodTheDriverDidNotPick() {
+        // The schedule draws a kind of food for each stop; the chip says
+        // "Food" alone (owner, 2026-11-17).
+        for category in FoodCategory.allCases {
+            XCTAssertEqual(TripNeeds.Need.food(category).chipLabel, "Food")
+        }
+        XCTAssertEqual(TripNeeds.Need.rest.chipLabel, TripNeeds.Need.rest.label)
+    }
+
+    func testTheLaneArrowsWaveEndsOnTheSolidGreen() {
+        // Light, then solid, then dark, then solid again, once a period.
+        let p = LanePulse.period
+        XCTAssertEqual(LanePulse.level(at: 0), 0, accuracy: 1e-9)
+        XCTAssertEqual(LanePulse.level(at: p / 4), 1, accuracy: 1e-9)
+        XCTAssertEqual(LanePulse.level(at: 3 * p / 4), -1, accuracy: 1e-9)
+        for step in 0..<200 {
+            let now = Double(step) * 0.137
+            // The wave is asked to stop now: it runs on to the next moment it
+            // equals the solid green, never more than half a wave away.
+            let settle = LanePulse.settleTime(after: now)
+            XCTAssertGreaterThanOrEqual(settle, now)
+            XCTAssertLessThanOrEqual(settle - now, p / 2 + 1e-9)
+            XCTAssertEqual(LanePulse.level(at: settle), 0, accuracy: 1e-9)
+            // While moving over: the wave. After, until it settles: still the
+            // wave, so nothing jumps. From then on: the solid green.
+            XCTAssertEqual(LanePulse.drawnLevel(at: now, moving: true, settleAt: nil), LanePulse.level(at: now))
+            let mid = (now + settle) / 2
+            if mid < settle {
+                XCTAssertEqual(
+                    LanePulse.drawnLevel(at: mid, moving: false, settleAt: settle), LanePulse.level(at: mid))
+            }
+            XCTAssertEqual(LanePulse.drawnLevel(at: settle, moving: false, settleAt: settle), 0)
+            XCTAssertEqual(LanePulse.drawnLevel(at: settle + 5, moving: false, settleAt: settle), 0)
+            XCTAssertEqual(LanePulse.drawnLevel(at: now, moving: false, settleAt: nil), 0)
+        }
+    }
+
     func testTheHeightSlidersCanLandOnThirteenSix() {
         // A stepped slider only lands on floor + n × 0.25.
         let floor = VehicleSpecs.heightSliderFloorFeet
@@ -70,17 +129,17 @@ final class VehicleSettingsTests: XCTestCase {
     // MARK: towing's filters
 
     func testTowingOffTakesBackOnlyWhatTowingAdded() {
-        var filters: Set<RouteFilter> = [.avoidTraffic, .lowBridges]
+        var filters: Set<RouteFilter> = [.noTolls, .lowBridges]
         var hold = TowingFilterHold()
         hold.towingOn(&filters)
         XCTAssertTrue(RouteFilter.towingSafety.isSubset(of: filters))
         hold.towingOff(&filters)
         // The driver's own Low bridges survives unhitching.
-        XCTAssertEqual(filters, [.avoidTraffic, .lowBridges])
+        XCTAssertEqual(filters, [.noTolls, .lowBridges])
     }
 
     func testAFilterTheDriverTouchesWhileTowingIsTheirs() {
-        var filters: Set<RouteFilter> = [.avoidTraffic]
+        var filters: Set<RouteFilter> = [.noTolls]
         var hold = TowingFilterHold()
         hold.towingOn(&filters)
         // Switched off and back on by hand while towing.
@@ -89,7 +148,7 @@ final class VehicleSettingsTests: XCTestCase {
         hold.driverChose(.bridgeWeight)
         filters.insert(.bridgeWeight)
         hold.towingOff(&filters)
-        XCTAssertEqual(filters, [.avoidTraffic, .bridgeWeight])
+        XCTAssertEqual(filters, [.noTolls, .bridgeWeight])
     }
 
     func testTheTowingCardNamesOnlyTheFiltersOn() {
@@ -105,10 +164,10 @@ final class VehicleSettingsTests: XCTestCase {
             RouteFilter.towingSummary(active: [.lowBridges, .noHighWinds]),
             "Route filters set: avoiding low bridges and high winds.")
         XCTAssertEqual(
-            RouteFilter.towingSummary(active: [.lowBridges, .avoidTraffic]),
+            RouteFilter.towingSummary(active: [.lowBridges, .noTolls]),
             "Route filters set: avoiding low bridges.")
         XCTAssertEqual(
-            RouteFilter.towingSummary(active: [.avoidTraffic]),
+            RouteFilter.towingSummary(active: [.noTolls]),
             "Towing route filters are off.")
     }
 

@@ -129,6 +129,22 @@ pub fn plain(text: &str) -> String {
     }
 }
 
+/// The hazard family an old trainer line names ("convective" for "Seasonal
+/// baseline: elevated convective risk (climatology)"), lower case; `None`
+/// for any other text. The map's tap card shows a ZIP's line only on the
+/// card for that hazard: a "Rain chance" card carried "Storms are common
+/// here in some seasons." (owner, 2026-11-17).
+///
+/// Deterministic; allocates the answer; panics: none.
+#[must_use]
+pub fn family(text: &str) -> Option<String> {
+    let lower = text.trim_start().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix(OLD_SEASONAL)
+        .or_else(|| lower.strip_prefix(OLD_HISTORICAL))?;
+    old_label(rest).map(str::to_string)
+}
+
 /// The family label in an old line's tail: the word(s) between "elevated"
 /// and "risk" (" elevated convective risk (climatology)" → "convective").
 fn old_label(tail: &str) -> Option<&str> {

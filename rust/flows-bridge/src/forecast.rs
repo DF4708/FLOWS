@@ -43,7 +43,31 @@ mod ffi {
             elevation_meters: f64,
             has_elevation: bool,
         ) -> Vec<f64>;
+        fn flows_wind_level(
+            sustained_mph: f64,
+            has_sustained: bool,
+            gust_mph: f64,
+            has_gust: bool,
+        ) -> f64;
     }
+}
+
+/// How hard the wind is on a tall vehicle: 0 calm, 1 hard to hold the lane,
+/// 2 dangerous, and -1 when neither the steady wind nor the gust is known.
+/// A fault inside reads as 1: a wind check that broke never passes a road.
+pub fn flows_wind_level(
+    sustained_mph: f64,
+    has_sustained: bool,
+    gust_mph: f64,
+    has_gust: bool,
+) -> f64 {
+    contain(flows_core::wind_stability::LEVEL_HARD, || {
+        flows_core::wind_stability::wind_level(
+            has_sustained.then_some(sustained_mph),
+            has_gust.then_some(gust_mph),
+        )
+        .unwrap_or(-1.0)
+    })
 }
 
 use crate::contain;

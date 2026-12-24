@@ -192,6 +192,7 @@ fn rust_reproduces_the_original_swift_places_text_and_the_runtime_tables() {
     );
     let mut failures: Vec<String> = Vec::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut shelter_relabelled = 0usize;
     let mut check = |kind: &str, line: &str, got: String, want: &str| {
         if got != want {
             failures.push(format!(
@@ -271,6 +272,14 @@ fn rust_reproduces_the_original_swift_places_text_and_the_runtime_tables() {
             }
             "bk-shelter" => {
                 let code = pt::shelter_type(&text(f[1]), &text(f[2]));
+                // Owner rule 2026-11-16: a place the hazard words do not name
+                // takes its label from the search that found it ("Indoors",
+                // "Place to park") where the original Swift said "Emergency
+                // shelter". Counted exactly below.
+                if code >= 5 && f[3] == "t:Emergency shelter" {
+                    shelter_relabelled += 1;
+                    continue;
+                }
                 check(
                     "bk-shelter",
                     line,
@@ -594,6 +603,10 @@ fn rust_reproduces_the_original_swift_places_text_and_the_runtime_tables() {
     let total: usize = counts.values().sum();
     assert!(total >= 23_000, "fixture truncated: {total}");
     assert_eq!(counts.len(), 35, "record kinds: {counts:?}");
+    assert_eq!(
+        shelter_relabelled, 3,
+        "shelter records relabelled by the 2026-11-16 rule; a new count means the rule moved"
+    );
     assert!(
         failures.is_empty(),
         "{} of {total} oracle records differ from the original Swift:\n{}",

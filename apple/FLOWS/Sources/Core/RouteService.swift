@@ -56,6 +56,19 @@ struct PlannedRoute: Identifiable, Sendable {
     let sourceName: String
     let destinationName: String
     var planKind: RoutePlanKind = .standard
+    /// A road through stops (or a via detour) is several requests joined: the
+    /// roads after the first, in driving order. Distance, time and steps read
+    /// the whole; the head is `route`.
+    var tails: [SharedMapRoute] = []
+    /// The joints are stops the driver asked for (not a via point or the
+    /// edge of a windy stretch): the directions say "arrive" at each.
+    var stopsAtJoints = false
+    /// The first road after the head (the one-stop case).
+    var tail: SharedMapRoute? {
+        get { tails.first }
+        set { tails = newValue.map { [$0] } ?? [] }
+    }
+    private var tailSeconds: TimeInterval { tails.reduce(0) { $0 + $1.route.expectedTravelTime } }
 
     init(
         route: MKRoute, sourceName: String, destinationName: String,
@@ -120,6 +133,34 @@ struct PlannedRoute: Identifiable, Sendable {
     /// Peak per-family field scores along the corridor (wind, qpf_flood, …)
     /// — powers the hazard-specific route filters.
     var familyPeaks: [String: Double] = [:]
+    /// Mean wind against the direction of travel along the road, mph (a
+    /// tailwind is negative), from the forecasts the scorer already fetched.
+    /// nil = no forecast gave a wind direction. Feeds the fuel estimate.
+    var headwindMph: Double?
+    /// The strongest gust the forecasts give along the road, mph; nil = no
+    /// forecast carried gusts.
+    var peakGustMph: Double?
+    /// The wind is hard on a tall vehicle somewhere along this road: the
+    /// steady wind reaches the forecast's yellow cut (28 mph), or a gust
+    /// reaches 46 mph, where the Weather Service's Wind Advisory begins
+    /// (`flows_core::wind_stability`). What "No high winds" refuses.
+    var windIsHard: Bool {
+        (familyPeaks["wind"] ?? 0) >= FlowsCore.riskYellowMin
+            || flows_wind_level(0, false, peakGustMph ?? 0, peakGustMph != nil) >= 1
+    }
+    /// The check points where the forecast wind is hard on a tall vehicle
+    /// (the same cut as `windIsHard`), in driving order. Empty when the wind
+    /// is calm, or hard only by an alert with no forecast point under it.
+    var windySamples: [CLLocationCoordinate2D] = []
+    /// The windy stretch with one check point of room on each side: where a
+    /// road through the wind leaves the fast road and comes back to it.
+    var windyStretch: (start: CLLocationCoordinate2D, end: CLLocationCoordinate2D)?
+    /// Built to take local roads only through the windy stretch (owner,
+    /// 2026-11-17): offered while No high winds is on and no road is calm.
+    var windLocal = false
+    /// Asked for to go around the windy stretch. One that is windy as well
+    /// answers nothing and is not offered.
+    var aroundWind = false
     /// Physical attributes from public data (RouteAttributes) — hydrated
     /// async like the weather; nil = unknown (never excludes a route).
     var maxGradePercent: Double?
@@ -141,6 +182,28 @@ struct PlannedRoute: Identifiable, Sendable {
     /// limits ride one query) — the card says "no map data" instead of
     /// spinning on "checking…" forever.
     var clearanceDataUnavailable = false
+    /// The federal bridge table's bridges on this road, whatever the vehicle
+    /// (`BridgeTable.rows`): eight numbers a bridge. The driver's height and
+    /// weight are judged against them when a filter asks (`FilterLimits`).
+    var bridgeRows: [Double] = []
+    /// How much of the road that table covers: 1 all of it, 2 only the part
+    /// inside the United States, 0 the table did not open; nil = not looked
+    /// up yet.
+    var bridgeCover: Int?
+    /// True when nothing checked some of this road's bridges: the federal
+    /// table does not cover all of it and the posted-sign lookup failed. A
+    /// bridge filter never passes such a road (owner, 2026-11-17).
+    var bridgesUnchecked: Bool { attributesScored && bridgeCover != 1 && clearanceDataUnavailable }
+    /// A rough dollar figure for the toll roads this route drives (the same
+    /// Overpass sweep finds them; `RouteAttributes.tollStretches`). nil =
+    /// not known: the sweep failed, or it found no toll road where Apple
+    /// says the route has tolls. The card then says "Tolls" with no dollars.
+    var tollEstimateUSD: Double?
+    /// Where each toll stretch starts on the road: the map's blue toll marks.
+    var tollMarks: [CLLocationCoordinate2D] = []
+    /// Where the driver stops to be inspected (a country border's control
+    /// post on this road): the map's red marks, one per border.
+    var inspectionMarks: [CLLocationCoordinate2D] = []
     /// Fraction of sampled corridor points inside FEMA A*/V* flood zones.
     var femaFloodFraction: Double?
     /// The route runs through a road its state reports fully closed (WZDx:
@@ -182,13 +245,27 @@ struct PlannedRoute: Identifiable, Sendable {
     /// neither take the learned driving pace nor teach it.
     var isWalk: Bool { route.transportType == .walking || isWalkingEstimate }
     var etaOverride: TimeInterval?
-    var eta: TimeInterval { etaOverride ?? route.expectedTravelTime }  // traffic-aware unless overridden
-    var distanceMeters: Double { route.distance }
+    var eta: TimeInterval {
+        etaOverride ?? (route.expectedTravelTime + tailSeconds)
+    }  // traffic-aware unless overridden
+    var distanceMeters: Double { route.distance + tails.reduce(0) { $0 + $1.route.distance } }
     var riskBand: RiskBand { FlowsCore.riskBand(score: weatherRisk) }
     /// Apple's route descriptor, e.g. "I-90 E" — the "via …" line on cards.
     var via: String { route.name }
-    var hasTolls: Bool { route.hasTolls }
-    var hasHighways: Bool { route.hasHighways }
+    var hasTolls: Bool { route.hasTolls || tails.contains { $0.route.hasTolls } }
+    var hasHighways: Bool { route.hasHighways || tails.contains { $0.route.hasHighways } }
+
+    /// Feet climbed and feet descended along the road, summed from the grade
+    /// table (zero until it lands). Feeds the fuel estimate.
+    var climbAndDescentFeet: (up: Double, down: Double) {
+        var up = 0.0
+        var down = 0.0
+        for seg in gradeProfile {
+            let rise = (seg.endMile - seg.startMile) * 5280 * seg.gradePercent / 100
+            if rise > 0 { up += rise } else { down -= rise }
+        }
+        return (up, down)
+    }
 
     /// Fraction of corridor samples per band — the card's stacked risk strip.
     /// Samples are uniformly spaced, so count-fractions ≈ distance-fractions.
@@ -256,6 +333,10 @@ struct PlannedRoute: Identifiable, Sendable {
         milesByBand = scored.milesByBand
         hazardSummaries = scored.hazardSummaries
         familyPeaks = scored.familyPeaks
+        headwindMph = scored.headwindMph
+        peakGustMph = scored.peakGustMph
+        windySamples = scored.windySamples
+        windyStretch = scored.windyStretch
     }
 
     /// Fold in the physical-attribute pass (`AppModel.attributeScored`) from
@@ -268,6 +349,11 @@ struct PlannedRoute: Identifiable, Sendable {
         clearancesMeters = hydrated.clearancesMeters
         weightLimitsLbs = hydrated.weightLimitsLbs
         clearanceDataUnavailable = hydrated.clearanceDataUnavailable
+        bridgeRows = hydrated.bridgeRows
+        bridgeCover = hydrated.bridgeCover
+        tollEstimateUSD = hydrated.tollEstimateUSD
+        tollMarks = hydrated.tollMarks
+        inspectionMarks = hydrated.inspectionMarks
         femaFloodFraction = hydrated.femaFloodFraction
         evChargingGapMiles = hydrated.evChargingGapMiles
         evChargingUncheckedMiles = hydrated.evChargingUncheckedMiles
@@ -348,21 +434,14 @@ enum RouteFilter: String, CaseIterable, Identifiable {
     case noHighways = "No highways"
     case bridgeWeight = "No weak bridges"
     case noHighWinds = "No high winds"
-    case avoidTraffic = "Avoid traffic"
     case lowBridges = "No low bridges"
     case mountainGrades = "No steep hills"
-    case tourist = "Tourist stops"
     // ("Trucker" is NOT a filter — it's a dedicated route designation; see
     // AppModel.truckerRouteID.)
 
     var id: String { rawValue }
 
-    /// `routes` are what Avoid traffic compares a route with (see
-    /// `avoidsTraffic`); no others means nothing to avoid.
-    func passes(
-        _ route: PlannedRoute, limits: FilterLimits = FilterLimits(),
-        among routes: [PlannedRoute] = []
-    ) -> Bool {
+    func passes(_ route: PlannedRoute, limits: FilterLimits = FilterLimits()) -> Bool {
         switch self {
         case .noTolls:
             return !route.hasTolls
@@ -376,25 +455,20 @@ enum RouteFilter: String, CaseIterable, Identifiable {
             return !route.hasHighways
         case .bridgeWeight:
             // Every posted weight limit on the corridor must take the rig's
-            // total weight (vehicle + towed). Unknown data never excludes.
+            // total weight (vehicle + towed), and so must every posted bridge
+            // in the federal table. A road nothing could check does not fit
+            // (owner, 2026-11-17); one still being looked up is not judged yet.
             return limits.passesWeightLimits(route.weightLimitsLbs)
+                && !route.bridgesUnchecked
+                && limits.bridgeVerdicts(route.bridgeRows).weight == 0
         case .noHighWinds:
-            return !route.weatherScored
-                || (route.familyPeaks["wind"] ?? 0) < FlowsCore.riskYellowMin
-
-        case .avoidTraffic:
-            return Self.avoidsTraffic(
-                ratio: route.congestionRatio, highways: route.hasHighways,
-                among: routes.map { (ratio: $0.congestionRatio, highways: $0.hasHighways) })
+            return !route.weatherScored || !route.windIsHard
         case .lowBridges:
             return limits.passesClearances(route.clearancesMeters)
+                && !route.bridgesUnchecked
+                && limits.bridgeVerdicts(route.bridgeRows).height == 0
         case .mountainGrades:
             return limits.passesGrade(route.maxGradePercent)
-        case .tourist:
-            // Enrichment, not exclusion: no route is filtered out — the filter
-            // pins attractions along the corridor and surfaces per-route
-            // counts so scenic options rank visibly (AppModel side effect).
-            return true
         }
     }
 }
@@ -415,6 +489,14 @@ extension RouteFilter {
     /// touches some highway, so every route broke No highways once, the
     /// calmest-then-fastest tie-break picked the interstate, and the map
     /// highlighted a highway under a lit No highways chip.
+    /// Whether the road `id` is one the driver is being offered right now:
+    /// it is in the shown list, or the list is empty and it is the closest
+    /// match. Trip Options and its GO hold only for an offered road, so a
+    /// filter that hides a road after the driver picked it closes them.
+    static func stillOffered<ID: Equatable>(_ id: ID, shown: [ID], closest: ID?) -> Bool {
+        shown.contains(id) || (shown.isEmpty && closest == id)
+    }
+
     static func closestMatch(
         in routes: [PlannedRoute], filters: Set<RouteFilter>,
         limits: FilterLimits
@@ -426,6 +508,9 @@ extension RouteFilter {
         return routes.min { a, b in
             let (va, vb) = (broken(a), broken(b))
             if va != vb { return va < vb }
+            // No road is calm: the one that takes local roads through the
+            // windy part comes first (slower there, where gusts push hardest).
+            if filters.contains(.noHighWinds), a.windLocal != b.windLocal { return a.windLocal }
             let (ha, hb) = (onHighways(a), onHighways(b))
             if ha != hb { return ha < hb }
             if a.weatherRisk != b.weatherRisk { return a.weatherRisk < b.weatherRisk }
@@ -455,9 +540,8 @@ extension RouteFilter {
     }
 
     /// The filters that judge a route. On foot only No highways does: the
-    /// chips are hidden while walking, and a driving filter left on (Avoid
-    /// traffic is on by default and times a walk against car speeds) threw
-    /// out every walk with nothing on screen to turn it off.
+    /// chips are hidden while walking, and a driving filter left on threw out
+    /// every walk with nothing on screen to turn it off.
     static func judging(_ filters: Set<RouteFilter>, walking: Bool) -> Set<RouteFilter> {
         walking ? filters.intersection([.noHighways]) : filters
     }
@@ -470,25 +554,36 @@ extension RouteFilter {
     {
         (filters.union(forced), forced.subtracting(filters))
     }
+}
 
-    /// How far a route's congestion ratio may sit above the calmest route
-    /// on the same kind of road and still pass Avoid traffic.
-    static let trafficAllowance = 0.3
+/// Traffic is always judged (P2), no chip. A route is busier when it crawls
+/// clearly worse than the calmest route on the same kind of road (highways or
+/// not); the calmest of each kind never is. Walks are never busier: the ratio
+/// times a walk against car speeds. The same rule thins the choices list and
+/// words the card line "More traffic than a similar route right now".
+enum RouteTraffic {
+    /// How far a congestion ratio may sit above the calmest route on the
+    /// same kind of road before the route counts as busier.
+    static let allowance = 0.3
 
-    /// Avoid traffic, judged against the other routes on offer. The ratio
-    /// sets the live-traffic time against a free-flow guess for the road
-    /// class, which can't tell a slow street from a jammed one: as a fixed
-    /// 1.35 cutoff it threw out every in-town route at 2 am, Local roads
-    /// with them, and could empty the list. So a route fails only when it
-    /// crawls clearly worse than the calmest route on the same kind of road
-    /// (highways or not); the calmest of each kind always passes. Pure,
-    /// pinned by tests.
-    static func avoidsTraffic(
-        ratio: Double, highways: Bool,
-        among others: [(ratio: Double, highways: Bool)]
+    /// `route` is busier than the routes in `others` (it may be among them).
+    /// No others of its kind means nothing to compare: not busier.
+    static func busier(_ route: PlannedRoute, among others: [PlannedRoute]) -> Bool {
+        guard !route.isWalk else { return false }
+        return busier(
+            ratio: route.congestionRatio, highways: route.hasHighways,
+            among: others.filter { !$0.isWalk }.map { (ratio: $0.congestionRatio, highways: $0.hasHighways) })
+    }
+
+    /// The same rule on bare numbers. The ratio sets the live-traffic time
+    /// against a free-flow guess for the road class, which cannot tell a slow
+    /// street from a jammed one, so only a clear gap to the calmest road of
+    /// the same kind counts. Pure.
+    static func busier(
+        ratio: Double, highways: Bool, among others: [(ratio: Double, highways: Bool)]
     ) -> Bool {
         let calmest = others.filter { $0.highways == highways }.map(\.ratio).min() ?? ratio
-        return ratio <= min(calmest, ratio) + trafficAllowance
+        return ratio > min(calmest, ratio) + allowance
     }
 }
 
@@ -525,9 +620,7 @@ struct TowingFilterHold: Equatable {
 /// returned corridors (a few hundred sampled points, not a graph).
 @MainActor
 final class RouteService: ObservableObject {
-    @Published private(set) var isPlanning = false
-
-    private let geocoder = CLGeocoder()
+    @Published var isPlanning = false
 
     /// Geocode free text ("ZIP, county, or city" — same contract as the web
     /// planner) into a coordinate.
@@ -546,40 +639,60 @@ final class RouteService: ObservableObject {
         if let point = CoordinateInput.parse(query) {
             return (point, CoordinateInput.displayName(point))
         }
-        do {
-            let placemarks = try await geocoder.geocodeAddressString(query)
-                .filter { $0.location != nil }
-            let pm: CLPlacemark?
-            if let near {
-                pm = placemarks.min {
-                    POIRanking.meters($0.location!.coordinate, near)
-                        < POIRanking.meters($1.location!.coordinate, near)
-                }
-            } else {
-                pm = placemarks.first
-            }
-            guard let pm, let loc = pm.location else {
-                throw RouteError.notFound(query)
-            }
-            let name = pm.locality ?? pm.name ?? query
-            return (loc.coordinate, name)
-        } catch {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = query
-            if let near {
-                request.region = MKCoordinateRegion(
-                    center: near, latitudinalMeters: 200_000, longitudinalMeters: 200_000)
-            }
-            guard
-                let item = (try? await MKLocalSearch(request: request).start())?
-                    .mapItems.first
-            else { throw error }  // surface the ORIGINAL failure
+        // T1: a FRESH geocoder per call (two calls on one shared geocoder
+        // cancel each other), under a time limit (a geocoder that never
+        // answers must not hold the plan).
+        let first = await Deadline.race(Deadline.geocodeSeconds) {
+            await Self.appleGeocode(query, near: near)
+        }
+        if let first { return first }
+        let second = await Deadline.race(Deadline.searchSeconds) {
+            await Self.searchGeocode(query, near: near)
+        }
+        if let second {
             FlowsDiag.logThrottled(
                 key: "geocode.fallback", .info, "geocode",
-                "CLGeocoder failed — MKLocalSearch answered the plan query")
-            let pm = item.placemark
-            return (pm.coordinate, pm.locality ?? item.name ?? query)
+                "CLGeocoder gave nothing — MKLocalSearch answered the plan query")
+            return second
         }
+        throw RouteError.notFound(query)
+    }
+
+    /// CLGeocoder's answer, nearest-first when `near` is known; nil when it
+    /// finds nothing or fails. A new geocoder every call.
+    nonisolated private static func appleGeocode(
+        _ query: String, near: CLLocationCoordinate2D?
+    ) async -> (CLLocationCoordinate2D, String)? {
+        let geocoder = CLGeocoder()
+        guard let placemarks = try? await geocoder.geocodeAddressString(query) else { return nil }
+        let located = placemarks.filter { $0.location != nil }
+        let pm: CLPlacemark?
+        if let near {
+            pm = located.min {
+                POIRanking.meters($0.location!.coordinate, near)
+                    < POIRanking.meters($1.location!.coordinate, near)
+            }
+        } else {
+            pm = located.first
+        }
+        guard let pm, let loc = pm.location else { return nil }
+        return (loc.coordinate, pm.locality ?? pm.name ?? query)
+    }
+
+    /// MKLocalSearch's answer to the same words (a different Apple service).
+    nonisolated private static func searchGeocode(
+        _ query: String, near: CLLocationCoordinate2D?
+    ) async -> (CLLocationCoordinate2D, String)? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        if let near {
+            request.region = MKCoordinateRegion(
+                center: near, latitudinalMeters: 200_000, longitudinalMeters: 200_000)
+        }
+        guard let item = (try? await MKLocalSearch(request: request).start())?.mapItems.first
+        else { return nil }
+        let pm = item.placemark
+        return (pm.coordinate, pm.locality ?? item.name ?? query)
     }
 
     /// Plan DISTINCT route strategies with live traffic and return
@@ -630,12 +743,12 @@ final class RouteService: ObservableObject {
         // fallback + notice always engage (Apple errors long walking asks).
         if walking {
             guard
-                let resp = try? await MKDirections(request: request(kind: .standard))
-                    .calculate()
+                let found = await Self.calculate(
+                    { request(kind: .standard) }, seconds: Deadline.otherDirectionsSeconds)
             else { return [] }
-            return resp.routes.map {
+            return found.map {
                 PlannedRoute(
-                    route: $0, sourceName: fromName, destinationName: toName,
+                    route: $0.route, sourceName: fromName, destinationName: toName,
                     planKind: .standard)
             }
         }
@@ -651,30 +764,47 @@ final class RouteService: ObservableObject {
         let beyondEveryday =
             POIRanking.meters(from, to)
             > EverydayStore.defaultMiles * 1609.344
-        async let standardResp = MKDirections(request: request(kind: .standard)).calculate()
-        async let localResp = try? MKDirections(request: request(kind: .avoidHighways)).calculate()
-        async let tollFreeResp =
+        // T1: every request runs under a time limit; none can hang the plan.
+        async let standardResp = Self.calculateStrict(
+            { request(kind: .standard) }, seconds: Deadline.directionsSeconds)
+        async let localResp = Self.calculate(
+            { request(kind: .avoidHighways) }, seconds: Deadline.otherDirectionsSeconds)
+        async let tollFreeResp: [SharedMapRoute]? =
             (includeTollFree || beyondEveryday)
-            ? (try? MKDirections(request: request(kind: .tollFree)).calculate()) : nil
+            ? await Self.calculate(
+                { request(kind: .tollFree) }, seconds: Deadline.otherDirectionsSeconds) : nil
 
-        let standard = try await standardResp
-        guard !standard.routes.isEmpty else { throw RouteError.noRoute }
+        guard let standardAnswer = await standardResp else {
+            FlowsDiag.log(.warn, "plan", "standard directions timed out")
+            throw RouteError.tookTooLong
+        }
+        FlowsDiag.log(.info, "plan", "standard directions answered")
+        let standard = try standardAnswer.get()
+        guard !standard.isEmpty else { throw RouteError.noRoute }
 
-        var planned = standard.routes.map {
+        var planned = standard.map {
             PlannedRoute(
-                route: $0, sourceName: fromName, destinationName: toName,
+                route: $0.route, sourceName: fromName, destinationName: toName,
                 planKind: .standard)
         }
         // Merge the other profiles, dropping geometric near-duplicates of a
         // standard alternate (same length and ETA to within a bucket).
         var seen = Set(planned.map { Self.dedupeKey($0.route) })
-        for r in (await tollFreeResp)?.routes ?? [] where seen.insert(Self.dedupeKey(r)).inserted {
+        for shared in (await tollFreeResp) ?? []
+        where seen.insert(Self.dedupeKey(shared.route)).inserted
+            && !Self.hasTwin(shared.route, in: planned, tollFreeOnly: true)
+        {
+            let r = shared.route
             planned.append(
                 PlannedRoute(
                     route: r, sourceName: fromName,
                     destinationName: toName, planKind: .tollFree))
         }
-        for r in (await localResp)?.routes ?? [] where seen.insert(Self.dedupeKey(r)).inserted {
+        for shared in (await localResp) ?? []
+        where seen.insert(Self.dedupeKey(shared.route)).inserted
+            && !Self.hasTwin(shared.route, in: planned, tollFreeOnly: false)
+        {
+            let r = shared.route
             planned.append(
                 PlannedRoute(
                     route: r, sourceName: fromName,
@@ -699,8 +829,56 @@ final class RouteService: ObservableObject {
         return capped.sorted { $0.eta < $1.eta }
     }
 
+    /// One directions request under a time limit; nil on a failure or a
+    /// timeout (the best-effort profiles).
+    nonisolated static func calculate(
+        _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
+    ) async -> [SharedMapRoute]? {
+        let answer = await calculateStrict(build, seconds: seconds)
+        return try? answer?.get()
+    }
+
+    /// The same, keeping the failure so the plan can say it. nil = timed out.
+    nonisolated static func calculateStrict(
+        _ build: @escaping @Sendable () -> MKDirections.Request, seconds: Double
+    ) async -> Result<[SharedMapRoute], Error>? {
+        await Deadline.race(seconds) {
+            do {
+                let response = try await MKDirections(request: build()).calculate()
+                return .success(response.routes.map { SharedMapRoute($0) })
+            } catch {
+                return .failure(error)
+            }
+        }
+    }
+
+    /// The same named road within two minutes and a mile of one already kept
+    /// is the same choice to a driver: the buckets below miss a pair that
+    /// straddles an edge, and a second "I-94 E" one minute slower showed as
+    /// its own card. A toll-free answer is only a twin of a road that has no
+    /// tolls itself, so a short dodge around a toll booth keeps its card.
+    nonisolated static func hasTwin(
+        _ route: MKRoute, in kept: [PlannedRoute], tollFreeOnly: Bool
+    ) -> Bool {
+        kept.contains {
+            (!tollFreeOnly || !$0.route.hasTolls)
+                && sameChoice(
+                    name: route.name, meters: route.distance, seconds: route.expectedTravelTime,
+                    asName: $0.route.name, meters: $0.route.distance,
+                    seconds: $0.route.expectedTravelTime)
+        }
+    }
+
+    nonisolated static func sameChoice(
+        name: String, meters: Double, seconds: TimeInterval,
+        asName other: String, meters otherMeters: Double, seconds otherSeconds: TimeInterval
+    ) -> Bool {
+        !name.isEmpty && name == other && abs(meters - otherMeters) <= 1_609.344
+            && abs(seconds - otherSeconds) <= 120
+    }
+
     /// Routes within ~400 m and ~45 s of each other are the same road choice.
-    nonisolated private static func dedupeKey(_ route: MKRoute) -> String {
+    nonisolated static func dedupeKey(_ route: MKRoute) -> String {
         "\(Int(route.distance / 400))|\(Int(route.expectedTravelTime / 45))"
     }
 
@@ -734,7 +912,8 @@ final class RouteService: ObservableObject {
         return routes.map { r in
             guard r.etaOverride == nil, !r.isWalk else { return r }
             var out = r
-            out.etaOverride = r.route.expectedTravelTime * multiplier
+            out.etaOverride =
+                (r.route.expectedTravelTime + r.tails.reduce(0) { $0 + $1.route.expectedTravelTime }) * multiplier
             return out
         }
     }
@@ -816,12 +995,15 @@ enum RouteError: LocalizedError {
     case noRoute
     /// No fix, no typed start and nothing known to start from.
     case noStart
+    /// A step passed its time limit (Deadline); the plan says so in plain words.
+    case tookTooLong
 
     var errorDescription: String? {
         switch self {
         case .notFound(let q): return "Couldn't find “\(q)”. Try a ZIP, city, or county."
         case .noRoute: return "No drivable route found between those points."
         case .noStart: return "No starting point yet. Type where you're starting from."
+        case .tookTooLong: return "Planning took too long. Check your internet and try again."
         }
     }
 
@@ -897,21 +1079,29 @@ enum CheapestRoute {
     }
 }
 
-/// Which route earns the "Efficient" chip: the least fuel burned, which with
-/// one vehicle is the shortest road. A walk burns none, so walks earn no fuel
-/// chip at all — the key points already say which walk is shortest. Pure,
-/// pinned by tests.
+/// Which route earns the "Efficient" chip: the least fuel burned. The burn
+/// is the route's own estimate (speed, stops in traffic, hills, wind:
+/// `TripCosts.routeFuelUnits`); where no estimate exists the road's length
+/// stands in, so the shortest road wins. A walk burns none, so walks earn no
+/// fuel chip at all — the key points already say which walk is shortest.
+/// Pure, pinned by tests.
 enum EfficientRoute {
     struct Candidate: Equatable {
         let id: UUID
         let meters: Double
         var isWalk = false
+        /// Gallons (or kWh) the route burns; nil = not known, length decides.
+        var fuelUnits: Double? = nil
     }
 
-    /// The shortest drive; nil for no candidates or for walks.
+    /// The drive that burns least; nil for no candidates or for walks.
     static func pick(_ candidates: [Candidate]) -> UUID? {
-        DesignationCall.pick(
-            candidates, id: \.id, row: { [$0.meters, DesignationCall.flag($0.isWalk)] },
+        // One yardstick for the whole list: fuel only when every drive has
+        // an estimate, else length for all (never gallons against meters).
+        let allKnown = candidates.allSatisfy { $0.isWalk || $0.fuelUnits != nil }
+        return DesignationCall.pick(
+            candidates, id: \.id,
+            row: { [allKnown ? ($0.fuelUnits ?? $0.meters) : $0.meters, DesignationCall.flag($0.isWalk)] },
             call: { rows, n in rows.lent { flows_designation_efficient($0, n) } })
     }
 }
@@ -1000,5 +1190,58 @@ enum TruckerDesignation {
                 ]
             },
             call: { rows, n in rows.lent { flows_designation_trucker($0, n) } })
+    }
+}
+
+/// The wind a road drives into: the mean, over the check points whose
+/// forecast gave a wind speed and direction, of the wind against the road's
+/// heading there. Pure; the arithmetic is the drive screen's own
+/// (`DriveEfficiency.headwindMph`).
+enum RouteWind {
+    static func meanHeadwindMph(
+        samples: [CLLocationCoordinate2D], forecasts: [Int: ForecastConditions]
+    ) -> Double? {
+        guard samples.count > 1 else { return nil }
+        var sum = 0.0
+        var count = 0
+        for (i, c) in forecasts {
+            guard let mph = c.windMph, let from = c.windFromDegrees, samples.indices.contains(i)
+            else { continue }
+            // The heading at a check point: toward the next one (the last
+            // point looks back at the one before it).
+            let a = i + 1 < samples.count ? samples[i] : samples[i - 1]
+            let b = i + 1 < samples.count ? samples[i + 1] : samples[i]
+            let heading = EnforcementCameras.bearingDegrees(from: a, to: b)
+            sum += DriveEfficiency.headwindMph(
+                windMph: mph, windFromDegrees: from, headingDegrees: heading)
+            count += 1
+        }
+        return count > 0 ? sum / Double(count) : nil
+    }
+
+    /// The strongest gust any check point's forecast gives, mph; nil when
+    /// none carried gusts.
+    static func peakGustMph(forecasts: [Int: ForecastConditions]) -> Double? {
+        forecasts.values.compactMap(\.gustMph).filter { $0.isFinite && $0 >= 0 }.max()
+    }
+
+    /// The check points whose forecast wind is hard (steady or gust, the cut
+    /// of `flows_core::wind_stability`), in driving order, and the stretch
+    /// they span with one check point of room on each side.
+    static func windy(
+        samples: [CLLocationCoordinate2D], forecasts: [Int: ForecastConditions]
+    ) -> (
+        points: [CLLocationCoordinate2D],
+        stretch: (start: CLLocationCoordinate2D, end: CLLocationCoordinate2D)?
+    ) {
+        let hard = forecasts.filter { i, c in
+            samples.indices.contains(i)
+                && flows_wind_level(c.windMph ?? 0, c.windMph != nil, c.gustMph ?? 0, c.gustMph != nil) >= 1
+        }.keys.sorted()
+        guard let first = hard.first, let last = hard.last else { return ([], nil) }
+        return (
+            hard.map { samples[$0] },
+            (samples[max(first - 1, 0)], samples[min(last + 1, samples.count - 1)])
+        )
     }
 }

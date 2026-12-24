@@ -99,11 +99,16 @@ targets:
         NSAppleMusicUsageDescription: >-
           FLOWS plays and controls your Apple Music while you drive, on the
           phone and in CarPlay.
+        INAlternativeAppNames:
+          - INAlternativeAppName: Flow
+            INAlternativeAppNamePronunciation: flow
         NSMicrophoneUsageDescription: >-
           When FLOWS asks a question out loud — a crash check-in, or a
           faster-route offer — it listens briefly for your spoken yes-or-no
           reply; the mic buttons listen for what to play (a music ask, a
-          radio station). Nothing records outside those short moments.
+          radio station). If you turn on "Hey Flows" in Settings, it also
+          listens for those words, only while FLOWS is open and only on this
+          iPhone. Nothing records outside those moments.
         NSSpeechRecognitionUsageDescription: >-
           Understands short spoken answers ("yes", "no", "I'm okay") and
           asks ("classic country", "the weather radio") to crash check-ins,
@@ -148,6 +153,13 @@ targets:
         # com.flows.app is registered to another team on Apple's portal —
         # device provisioning needs an id OUR team can claim.
         PRODUCT_BUNDLE_IDENTIFIER: com.wizeman555.flows
+        # H4: a device build carries no walkthrough or tutorial pictures. An
+        # app cannot delete files inside itself, so they are delivered into
+        # its data folder by scripts/install_intro_content.sh and removed
+        # after use. The simulator keeps them in the app.
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]": "wt_*.webp tut_*.webp tutorial.tsv"
+        # The window sweep driver (UI/Sweep) exists in Debug builds only.
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "$(inherited) FLOWS_SWEEP"
         PRODUCT_NAME: FLOWS            # menu bar / app name, not the target name
         TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
         SUPPORTS_MACCATALYST: NO
@@ -259,7 +271,7 @@ targets:
         NSMicrophoneUsageDescription: >-
           Hears your spoken answer after a crash check-in or a route offer,
           and your music and radio asks — only while FLOWS is listening for
-          one, never in the background.
+          one, and only while FLOWS is open.
         CFBundleURLTypes:
           - CFBundleURLName: com.flows.app.mac
             CFBundleURLSchemes:
@@ -276,6 +288,11 @@ targets:
         com.apple.security.personal-information.location: true
         com.apple.security.automation.apple-events: true
         com.apple.security.device.bluetooth: true
+        # The printer button: without this the sandbox drops the print job
+        # with no window and no error ("Print directions" did nothing).
+        com.apple.security.print: true
+        # "Save PDF" writes the one file the person picks in the save window.
+        com.apple.security.files.user-selected.read-write: true
         # Sandbox: allow Apple Events to Music.app only (hands-free music).
         com.apple.security.temporary-exception.apple-events:
           - com.apple.Music
@@ -287,6 +304,7 @@ targets:
         SWIFT_STRICT_MEMORY_SAFETY: YES
         OTHER_SWIFT_FLAGS: "$(inherited) -Werror StrictMemorySafety"
         PRODUCT_BUNDLE_IDENTIFIER: com.flows.app.mac
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "$(inherited) FLOWS_SWEEP"
         PRODUCT_NAME: FLOWS            # menu bar / app name, not the target name
         # Real signing identity, NOT ad-hoc: TCC keys permission grants to the
         # app's designated requirement. Ad-hoc signatures change every build,
@@ -325,6 +343,8 @@ targets:
       - path: FLOWS/Sources/Core/EverydayRadius.swift
       - path: FLOWS/Sources/Core/HarmonicClimatology.swift
       - path: FLOWS/Sources/Core/PlacesStore.swift
+      - path: FLOWS/Sources/Core/PlaceSpread.swift
+      - path: FLOWS/Sources/Core/RoadSide.swift
       - path: FLOWS/Sources/Core/LatitudeBands.swift
       - path: FLOWS/Sources/Core/ClimateProfiles.swift
       - path: FLOWS/Sources/Core/BadgeClustering.swift
@@ -341,6 +361,7 @@ targets:
       - path: FLOWS/Sources/Core/FilterLimits.swift
       - path: FLOWS/Sources/Core/RiskTiming.swift
       - path: FLOWS/Sources/Core/AlertLengthLearning.swift
+      - path: FLOWS/Sources/Core/RiskSpread.swift
       - path: FLOWS/Sources/Core/VehicleProfile.swift
       - path: FLOWS/Sources/Core/VehicleSpecs.swift
       - path: FLOWS/Sources/Core/FuelPrices.swift
@@ -355,6 +376,7 @@ targets:
       - path: FLOWS/Sources/Core/LiveHazardFeeds.swift
       - path: FLOWS/Sources/Core/LiveHazardScoring.swift
       - path: FLOWS/Sources/Core/RatingsAndCost.swift
+      - path: FLOWS/Sources/Core/OpenHours.swift
       - path: FLOWS/Sources/Core/BrandKnowledge.swift
       - path: FLOWS/Sources/Core/LogoCache.swift
       - path: FLOWS/Sources/Core/SecureStore.swift
@@ -396,6 +418,7 @@ targets:
       - path: FLOWS/Sources/Core/RoadEfficiencyLearning.swift
       - path: FLOWS/Sources/Core/ManeuverSymbol.swift
       - path: FLOWS/Sources/Core/LaneData.swift
+      - path: FLOWS/Sources/Core/LaneTiming.swift
       - path: FLOWS/Sources/Core/RadioTuning.swift
       - path: FLOWS/Sources/Core/DaylightClock.swift
       - path: FLOWS/Sources/Core/EscalationPolicy.swift
@@ -408,6 +431,7 @@ targets:
       # Pure layout math — golden-ratio metrics and the gutter beside a
       # centred panel — which the chrome-fit tests pin.
       - path: FLOWS/Sources/Core/GoldenScale.swift
+      - path: FLOWS/Sources/UI/WindowLayout.swift
       - path: FLOWS/Sources/Core/ThrottledNet.swift
       - path: FLOWS/Sources/Core/TruckerRadio.swift
       - path: FLOWS/Sources/Core/RadioBrowser.swift
@@ -433,6 +457,7 @@ targets:
       - path: FLOWS/Sources/Core/RouteService.swift
       - path: FLOWS/Sources/Core/SiriSchemaRules.swift
       - path: FLOWS/Sources/Core/SpeechVoiceRules.swift
+      - path: FLOWS/Sources/Core/Deadline.swift
       - path: FLOWSTests
     dependencies:
       - target: RustBridge

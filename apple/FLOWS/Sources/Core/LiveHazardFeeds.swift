@@ -364,6 +364,22 @@ enum HazardFeedScores {
     }
 }
 
+/// Which Overpass mirror answered last. The ladder starts there, so one
+/// dead host is not waited on again by every lookup (seen 2026-11-16: two
+/// of three hosts down made each answer seventeen seconds late).
+actor OverpassLadder {
+    static let shared = OverpassLadder()
+    private var first = 0
+
+    /// The mirrors in the order to try them: the last good one first.
+    func order(_ count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        return (0..<count).map { ($0 + first) % count }
+    }
+
+    func answered(_ index: Int) { first = index }
+}
+
 /// Fetch + cache layer for the live feeds (viewport-scoped, polite TTLs).
 actor LiveHazardFeedFetcher {
     static let shared = LiveHazardFeedFetcher()
@@ -1242,15 +1258,19 @@ actor LiveHazardFeedFetcher {
     nonisolated static func overpassElements(_ query: String) async
         -> [[String: Any]]?
     {
-        for endpoint in overpassEndpoints {
-            guard var comps = URLComponents(string: endpoint) else { continue }
+        for index in await OverpassLadder.shared.order(overpassEndpoints.count) {
+            guard var comps = URLComponents(string: overpassEndpoints[index]) else { continue }
             comps.queryItems = [URLQueryItem(name: "data", value: query)]
             guard let u = comps.url,
                 let (data, resp) = try? await ThrottledNet.fetch(u),
                 (resp as? HTTPURLResponse)?.statusCode == 200,
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                // A server that ran out of time answers 200 with a remark and no
+                // rows: that is no answer, so the next mirror is asked.
+                json["remark"] == nil,
                 let elements = json["elements"] as? [[String: Any]]
             else { continue }
+            await OverpassLadder.shared.answered(index)
             return elements
         }
         return nil
@@ -1263,8 +1283,8 @@ actor LiveHazardFeedFetcher {
     nonisolated static func overpassElements(post query: String) async
         -> [[String: Any]]?
     {
-        for endpoint in overpassEndpoints {
-            guard let url = URL(string: endpoint) else { continue }
+        for index in await OverpassLadder.shared.order(overpassEndpoints.count) {
+            guard let url = URL(string: overpassEndpoints[index]) else { continue }
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.timeoutInterval = 12
@@ -1273,8 +1293,12 @@ actor LiveHazardFeedFetcher {
             guard let (data, resp) = try? await ThrottledNet.fetch(request),
                 (resp as? HTTPURLResponse)?.statusCode == 200,
                 let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                // A server that ran out of time answers 200 with a remark and no
+                // rows: that is no answer, so the next mirror is asked.
+                json["remark"] == nil,
                 let elements = json["elements"] as? [[String: Any]]
             else { continue }
+            await OverpassLadder.shared.answered(index)
             return elements
         }
         return nil
@@ -1416,6 +1440,47 @@ actor LiveHazardFeedFetcher {
         laneCache[key] = lanes
         if laneCache.count > 200 { CacheEviction.dropHalf(&laneCache) }
         return lanes
+    }
+
+    // MARK: highway exits ahead: OSM motorway_junction nodes
+
+    private var junctionCache: [String: [CLLocationCoordinate2D]] = [:]
+
+    /// The highway exits (OpenStreetMap `motorway_junction` nodes) in the box
+    /// around these route points, for the lane reminder's gap between exits
+    /// (LaneTiming). The box is widened outward to a hundredth of a degree,
+    /// so the query names an area about a kilometre coarse and not the road
+    /// being driven. nil when the lookup failed, which is not "no exits" and
+    /// is not kept.
+    func motorwayJunctions(around points: [CLLocationCoordinate2D]) async -> [CLLocationCoordinate2D]? {
+        guard let first = points.first else { return [] }
+        var south = first.latitude
+        var north = first.latitude
+        var west = first.longitude
+        var east = first.longitude
+        for p in points {
+            south = min(south, p.latitude)
+            north = max(north, p.latitude)
+            west = min(west, p.longitude)
+            east = max(east, p.longitude)
+        }
+        let s = Int((south * 100).rounded(.down))
+        let n = Int((north * 100).rounded(.up))
+        let w = Int((west * 100).rounded(.down))
+        let e = Int((east * 100).rounded(.up))
+        let key = "\(s)|\(w)|\(n)|\(e)"
+        if let cached = junctionCache[key] { return cached }
+        let query =
+            "[out:json][timeout:10];node[\"highway\"=\"motorway_junction\"]"
+            + "(\(Double(s) / 100),\(Double(w) / 100),\(Double(n) / 100),\(Double(e) / 100));out skel 600;"
+        guard let elements = await LiveHazardFeedFetcher.overpassElements(query) else { return nil }
+        let found = elements.compactMap { el -> CLLocationCoordinate2D? in
+            guard let lat = el["lat"] as? Double, let lon = el["lon"] as? Double else { return nil }
+            return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        }
+        junctionCache[key] = found
+        if junctionCache.count > 40 { CacheEviction.dropHalf(&junctionCache) }
+        return found
     }
 
     // MARK: air + UV — Open-Meteo per ~0.5° cell (30-min TTL)
@@ -1598,21 +1663,57 @@ actor LiveHazardFeedFetcher {
         for row in rows {
             // Field names in the registry have drifted across versions —
             // probe the plausible keys defensively.
-            let state =
-                ((row["state"] as? String)
-                ?? (row["issuingorganization"] as? String) ?? "").uppercased()
-            let needsKey = ((row["needapikey"] as? String) ?? "").lowercased()
-            let active = ((row["active"] as? String) ?? "true").lowercased()
-            guard state.count == 2, needsKey != "yes", needsKey != "true",
-                active != "false", active != "no",
+            // The registry now writes the state out ("new york") and its
+            // yes/no fields as true/false; older rows had "NY" and words.
+            // Read both: with only the old shapes no feed was kept, and
+            // every route said its closed roads could not be checked.
+            // One row can serve several states ("New Hampshire, Vermont, Maine").
+            let states = ((row["state"] as? String) ?? (row["issuingorganization"] as? String) ?? "")
+                .split(separator: ",").compactMap { stateCode(String($0)) }
+            let needsKey = flag(row["needapikey"]) ?? false
+            let active = flag(row["active"]) ?? true
+            let format = ((row["format"] as? String) ?? "geojson").lowercased()
+            guard !states.isEmpty, !needsKey, active, format == "geojson",
                 let urlStr = (row["url"] as? String)
                     ?? ((row["url"] as? [String: Any])?["url"] as? String),
                 let url = URL(string: urlStr)
             else { continue }
-            out.append((state, url))
+            for state in states { out.append((state, url)) }
         }
         return out
     }
+
+    /// A registry yes/no field: a JSON true/false, or the words older rows used.
+    static func flag(_ value: Any?) -> Bool? {
+        if let b = value as? Bool { return b }
+        guard let s = (value as? String)?.lowercased() else { return nil }
+        if ["true", "yes"].contains(s) { return true }
+        if ["false", "no"].contains(s) { return false }
+        return nil
+    }
+
+    /// A registry state field as its two letters: "NY", "ny" or "New York".
+    /// Nil for anything that is not one of the states the boxes cover.
+    static func stateCode(_ raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespaces)
+        if s.count == 2 { return stateBBoxes[s.uppercased()] == nil ? nil : s.uppercased() }
+        guard let code = stateNames[s.lowercased()], stateBBoxes[code] != nil else { return nil }
+        return code
+    }
+
+    private static let stateNames: [String: String] = [
+        "alabama": "AL", "arizona": "AZ", "arkansas": "AR", "california": "CA", "colorado": "CO",
+        "connecticut": "CT", "delaware": "DE", "district of columbia": "DC", "florida": "FL",
+        "georgia": "GA", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+        "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
+        "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
+        "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV", "new hampshire": "NH",
+        "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "north carolina": "NC",
+        "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR", "pennsylvania": "PA",
+        "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", "tennessee": "TN",
+        "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
+        "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY", "alaska": "AK", "hawaii": "HI",
+    ]
 
     /// DOT-reported full closures inside a bbox: WZDx GeoJSON features whose
     /// vehicle_impact is all-lanes-closed. Feeds fetched per state, 15-min TTL,

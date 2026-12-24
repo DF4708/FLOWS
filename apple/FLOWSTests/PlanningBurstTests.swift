@@ -462,6 +462,9 @@ final class PlanningBurstTests: XCTestCase {
         let memory = AlertLengthMemory(directory: dir)
         let iso = ISO8601DateFormatter()
         let parse: (String) -> Date? = { iso.date(from: $0) }
+        // The storms are over a week after they end, and are then forgotten:
+        // the day is fixed, or this test fails from 2026-12-10 on.
+        let today = try XCTUnwrap(parse("2026-12-01T12:00:00Z"))
         func storm(
             _ n: Int, hours: Int, action: String = "NEW",
             extra: [String: Any] = [:]
@@ -483,17 +486,17 @@ final class PlanningBurstTests: XCTestCase {
 
         // Twenty storms of 54 hours: half way, in ratio, from 27 to 54.
         let twenty = (1...20).map { storm($0, hours: 54) }
-        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse))
+        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
             27 * 2.0.squareRoot(), accuracy: 1e-9)
         // The same list again, and an update of one storm under a new
         // message id, count nothing twice.
-        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse))
+        memory.record(AlertLengthLearning.samples(from: twenty, parse: parse), now: today)
         memory.record(
             AlertLengthLearning.samples(
-                from: [storm(7, hours: 54, action: "CON")], parse: parse))
+                from: [storm(7, hours: 54, action: "CON")], parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
@@ -515,7 +518,7 @@ final class PlanningBurstTests: XCTestCase {
                 ] as [String: Any],
             ]
         }
-        memory.record(AlertLengthLearning.samples(from: [underWay(7), underWay(99)], parse: parse))
+        memory.record(AlertLengthLearning.samples(from: [underWay(7), underWay(99)], parse: parse), now: today)
         XCTAssertEqual(memory.eventCount, 20)
         XCTAssertEqual(
             memory.usualHours(event: "Winter Storm Warning"),
@@ -565,6 +568,112 @@ final class PlanningBurstTests: XCTestCase {
         XCTAssertEqual(memory.eventCount, 0)
         XCTAssertEqual(memory.usualHours(event: "Winter Storm Warning"), 27, accuracy: 1e-9)
         XCTAssertEqual(AlertLengthMemory(directory: dir).eventCount, 0)
+    }
+
+    /// The risk card shows the percent and how much it moves ("47% | σ2%",
+    /// owner, 2026-11-17). The spread starts from the last five years; the
+    /// records file keeps the last thirty days a ZIP was read and folds
+    /// older days into the history, at a size that never changes.
+    func testRiskSpreadComesFromTheRecordsFileOfTwoTables() throws {
+        XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: 0.02), "47% | σ2%")
+        XCTAssertEqual(RiskSpread.badge(score: 0.47, sigma: nil), "47%")
+        // A spread under one point is small, not zero.
+        XCTAssertEqual(RiskSpread.badge(score: 0.43, sigma: 0.003), "43% | σ<1%")
+        XCTAssertEqual(
+            RiskSpread.spoken(score: 0.43, sigma: 0.003),
+            "Risk 43 percent, usually within 1 point of that")
+        // Rain is not a family in the records; it borrows the wet-weeks one.
+        XCTAssertEqual(RiskSpread.standInFamily(kindName: "Rain chance"), "qpf_flood")
+        XCTAssertNil(RiskSpread.standInFamily(kindName: "Fog"))
+        XCTAssertNil(RiskSpread.standInFamily(kindName: ""))
+        XCTAssertEqual(
+            RiskSpread.spoken(score: 0.47, sigma: 0.02),
+            "Risk 47 percent, usually within 2 points of that")
+
+        // A flat year has no spread; a year that swings has one.
+        XCTAssertEqual(
+            try XCTUnwrap(RiskSpread.seasonal(weekly: [Double](repeating: 0.3, count: 52), week: 10)), 0,
+            accuracy: 1e-7)
+        let swing = (0..<52).map { $0 % 2 == 0 ? 0.2 : 0.4 }
+        XCTAssertEqual(try XCTUnwrap(RiskSpread.seasonal(weekly: swing, week: 10)), 0.1, accuracy: 0.005)
+        XCTAssertNil(RiskSpread.seasonal(weekly: [], week: 10))
+
+        // A small five-year table: two ZIPs, two families, a spread of 0.05
+        // (25 over 500) everywhere.
+        func word(_ n: Int) -> [UInt8] { (0..<4).map { UInt8((n >> ($0 * 8)) & 0xFF) } }
+        func table(zips: [String]) -> Data {
+            var bytes = Array("FLHS".utf8)
+            for n in [1, zips.count, 4, 2, 5] { bytes += word(n) }
+            for name in ["wind", "fire"] { bytes += [UInt8(name.utf8.count)] + Array(name.utf8) }
+            for zip in zips { bytes += Array(zip.utf8) }
+            bytes += [UInt8](repeating: 25, count: zips.count * 4 * 2)
+            return Data(bytes)
+        }
+        let seed = table(zips: ["53703", "80903"])
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flows-records-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("flows_records.bin")
+        func size() throws -> Int {
+            try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int)
+        }
+        let records = RiskRecords(directory: dir, seed: seed)
+        let made = try size()
+        // The lead (40), the names (10), two ZIPs, their cells and thirty days.
+        XCTAssertEqual(made, 40 + 10 + 2 * 5 + 2 * 4 * 2 * 16 + 2 * (4 + 30 * 2))
+        XCTAssertEqual(records.readings, 0)
+        // Mid-January 2027: every day below is in the year's first season.
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func day(_ n: Int) -> Date { start.addingTimeInterval(Double(n) * 86_400) }
+        // Nothing read yet: the five years as they are.
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: start)), 0.05, accuracy: 1e-9)
+        // The same day twice is one reading, and the day keeps the higher.
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.1, now: start))
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.2, now: start.addingTimeInterval(60)))
+        XCTAssertEqual(records.readings, 1)
+        XCTAssertTrue(records.note(zip: "53703", family: "wind", score: 0.6, now: day(1)))
+        XCTAssertEqual(records.readings, 2)
+        // By hand: 455 days of history at 0.05, then 0.2 and 0.6.
+        let two = ((0.05 * 0.05 * 455 + 0.4 * 0.4 / 2) / 457).squareRoot()
+        XCTAssertEqual(
+            try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: day(1))), two, accuracy: 1e-3)
+        // The other family and the other ZIP are untouched.
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "53703", family: "fire", now: day(1))), 0.05, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(records.sigma(zip: "80903", family: "wind", now: day(1))), 0.05, accuracy: 1e-9)
+        // Refused: a score out of range, a place or family not kept, a clock
+        // set back.
+        XCTAssertFalse(records.note(zip: "53703", family: "wind", score: 1.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "99999", family: "wind", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "", family: "wind", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "53703", family: "Rain", score: 0.4, now: day(1)))
+        XCTAssertFalse(records.note(zip: "53703", family: "wind", score: 0.4, now: day(0)))
+        XCTAssertNil(records.sigma(zip: "99999", family: "wind", now: day(1)))
+        XCTAssertNil(records.sigma(zip: "53703", family: "Rain", now: day(1)))
+        XCTAssertEqual(records.readings, 2)
+        // Forty more days: the first days age out of the thirty and into the
+        // history, the spread stays the same answer, and the file's size
+        // does not change.
+        for n in 2..<42 {
+            XCTAssertTrue(records.note(zip: "53703", family: "wind", score: n % 2 == 0 ? 0.2 : 0.6, now: day(n)))
+        }
+        XCTAssertEqual(records.readings, 42)
+        let swung = try XCTUnwrap(records.sigma(zip: "53703", family: "wind", now: day(41)))
+        XCTAssertEqual(swung, ((0.05 * 0.05 * 455 + 42 * 0.2 * 0.2) / 497).squareRoot(), accuracy: 2e-3)
+        XCTAssertEqual(try size(), made)
+        // Kept across launches.
+        let again = RiskRecords(directory: dir, seed: seed)
+        XCTAssertEqual(again.readings, 42)
+        XCTAssertEqual(try XCTUnwrap(again.sigma(zip: "53703", family: "wind", now: day(41))), swung, accuracy: 1e-12)
+        // Another ZIP list (a new table in an app update) starts the file over.
+        let wider = RiskRecords(directory: dir, seed: table(zips: ["53703", "80903", "94103"]))
+        XCTAssertEqual(wider.readings, 0)
+        XCTAssertGreaterThan(try size(), made)
+        // No table at all: nothing is kept and nothing is answered.
+        let none = RiskRecords(directory: dir.appendingPathComponent("none"), seed: Data())
+        XCTAssertFalse(none.note(zip: "53703", family: "wind", score: 0.4, now: start))
+        XCTAssertNil(none.sigma(zip: "53703", family: "wind", now: start))
+        XCTAssertEqual(none.readings, 0)
     }
 
     /// With no end given, an alert runs as long as its kind usually does,
@@ -1008,5 +1117,57 @@ final class PlanningBurstTests: XCTestCase {
         // A route driven more since than before keeps the newer record.
         newer.routes[shared] = record(41)
         XCTAssertEqual(newer.joined(withOlder: older).routes[shared]?.tripCount, 41)
+    }
+
+    /// The reminder to move over (owner, 2026-11-17): an exit waits for the
+    /// count of exits before it speaks; with none known it starts two miles
+    /// out and holds the lane for the last mile; in a city it shrinks with
+    /// the gap between exits; and it never steps back within one maneuver.
+    func testLaneReminderWaitsForTheGapAndOnlyMovesForward() {
+        let mile = 1_609.344
+        let exit = "Take exit 12 on the right"
+        var t = LaneReminderTracker()
+        XCTAssertNil(t.update(step: 3, instruction: exit, distance: 3 * mile, speedMps: 29, lanes: []))
+        XCTAssertTrue(t.needsExits(step: 3))
+        XCTAssertFalse(t.needsExits(step: 4))
+        // Inside two miles, the count not back yet: still nothing.
+        XCTAssertNil(t.update(step: 3, instruction: exit, distance: 1.9 * mile, speedMps: 29, lanes: []))
+        // The lookup failed: the default stands.
+        t.settle(step: 3, exits: nil, stretchMeters: 3 * mile)
+        XCTAssertFalse(t.needsExits(step: 3))
+        let move = t.update(step: 3, instruction: exit, distance: 1.9 * mile, speedMps: 29, lanes: [])
+        XCTAssertEqual(move?.phase, .move)
+        XCTAssertEqual(move?.text, "Start moving to the right lane for your exit.")
+        let held = t.update(step: 3, instruction: exit, distance: 0.9 * mile, speedMps: 29, lanes: [])
+        XCTAssertEqual(held?.phase, .inLane)
+        XCTAssertEqual(held?.text, "Be in the right lane for your exit.")
+        // A position jump back out, or a slow stretch: the phase holds.
+        let back = t.update(step: 3, instruction: exit, distance: 1.5 * mile, speedMps: 4, lanes: [])
+        XCTAssertEqual(back?.phase, .inLane)
+
+        // A new maneuver starts over. Sixteen exits in four miles: a quarter
+        // mile to start, the last eighth in the lane.
+        XCTAssertNil(t.update(step: 4, instruction: exit, distance: 3.9 * mile, speedMps: 24.5, lanes: []))
+        t.settle(step: 4, exits: 16, stretchMeters: 3.9 * mile + 2_000)
+        XCTAssertNil(t.update(step: 4, instruction: exit, distance: 0.3 * mile, speedMps: 24.5, lanes: []))
+        XCTAssertEqual(
+            t.update(step: 4, instruction: exit, distance: 0.2 * mile, speedMps: 24.5, lanes: [])?.phase, .move)
+        XCTAssertEqual(
+            t.update(step: 4, instruction: exit, distance: 0.1 * mile, speedMps: 24.5, lanes: [])?.phase,
+            .inLane)
+        // A late answer for an old maneuver changes nothing.
+        t.settle(step: 3, exits: 1, stretchMeters: mile)
+        XCTAssertFalse(t.needsExits(step: 4))
+
+        // No side known: nothing is said. An arrival: nothing.
+        var quiet = LaneReminderTracker()
+        XCTAssertNil(
+            quiet.update(step: 0, instruction: "Continue on Main St", distance: 300, speedMps: 13, lanes: []))
+        XCTAssertNil(
+            quiet.update(
+                step: 1, instruction: "Arrive at your destination on the right", distance: 300, speedMps: 13,
+                lanes: []))
+        quiet.reset()
+        XCTAssertFalse(quiet.needsExits(step: 1))
     }
 }

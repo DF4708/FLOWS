@@ -216,6 +216,7 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         }
         // A newer turn direction makes any still waiting stale.
         if topic == SpeechTopic.turn { _ = queue.cancel(topic: SpeechTopic.turn) }
+        if topic == SpeechTopic.lane { _ = queue.cancel(topic: SpeechTopic.lane) }
         if SpeechTopic.isUrgent(topic) {
             if let now = queue.enqueueFirst(text, topic: topic) {
                 start(now)
@@ -295,12 +296,13 @@ final class VoiceAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func start(_ entry: SpeechLineQueue<String>.Entry) {
-        let utterance = AVSpeechUtterance(string: entry.line)
+        let utterance = SpokenText.utterance(entry.line)
         utterance.rate = spokenRate
         utterance.voice = spokenVoice
         #if os(iOS)
             if let personalVoice { utterance.voice = personalVoice }
         #endif
+        SpokenText.noteVoice(of: utterance)
         playing = (entry.serial, utterance, .now, false)
         duckOwnAudio(true)
         synthesizer.speak(utterance)

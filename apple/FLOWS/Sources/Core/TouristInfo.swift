@@ -80,6 +80,14 @@ enum TouristInfo {
         }
     }
 
+    /// The posted price from the table, or nil when the table has none for this
+    /// place. The card shows no "Cost to get in" block for nil (D-K): the
+    /// generic "Prices vary" lines are not a price.
+    static func knownFeeNote(name: String?, table: FeeTable) -> String? {
+        let note = feeNote(name: name, table: table)
+        return [parkDefault, siteDefault, pricesVary].contains(note) ? nil : note
+    }
+
     /// The card header's words, in `tourist_info::Kind`'s order.
     static let kindWords = [
         "National park", "Museum", "Theme park", "Zoo", "Aquarium", "Park", "Landmark", "State park",

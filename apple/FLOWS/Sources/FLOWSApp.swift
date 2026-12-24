@@ -59,18 +59,7 @@ final class AppModel: ObservableObject {
     var hybridOptionKey = ""
     /// Route emphasized on the map while choosing (tap a card to change);
     /// alternates draw gray underneath, Apple/Google Maps style.
-    @Published var highlightedRouteID: UUID? {
-        didSet {
-            // Tourist filter follows the highlight: attractions re-search along
-            // the newly-highlighted route so the map pins ITS stops. (Each
-            // card's count comes from its own sweep: touristCounts.)
-            if routeFilters.contains(.tourist), mode == .choosing,
-                oldValue != highlightedRouteID
-            {
-                refreshTouristSpots()
-            }
-        }
-    }
+    @Published var highlightedRouteID: UUID?
 
     /// The driver tapped the highlighted card. Until then the highlight is
     /// the app's own pick and follows the top card when the list changes —
@@ -82,68 +71,6 @@ final class AppModel: ObservableObject {
     func highlightChosen(_ id: UUID) {
         highlightIsDriverChoice = true
         highlightedRouteID = id
-    }
-
-    /// (Re)pin attractions along the highlighted route (tourist filter).
-    func refreshTouristSpots() {
-        guard
-            let route = routeChoices.first(where: { $0.id == highlightedRouteID })
-                ?? routeChoices.first
-        else { return }
-        poi.beginCorridorSearch(along: route)
-        let origin = lastPlanEndpoints?.from
-        touristListTask = Task { await poi.request(.tourist, aheadOf: origin) }
-    }
-
-    /// The highlighted route's own tourist sweep — the counts wait for it.
-    private var touristListTask: Task<Void, Never>?
-
-    /// Each route's own count of attractions near ITS road, from a sweep
-    /// along that route (POIService.touristCount) — what the tourist order
-    /// and the cards' counts read. Counting the pins, which follow the
-    /// highlight, gave the tapped card the most and moved it to the top.
-    @Published private(set) var touristCounts: [UUID: Int] = [:]
-    private var touristCountTask: Task<Void, Never>?
-
-    /// Count the routes that have no count yet, one at a time, then let an
-    /// untapped highlight follow the top card the new order may bring.
-    /// A count MapKit would not finish is asked again after a pause, up to
-    /// three times: the order waits for every card, and one throttled
-    /// search held it off until the driver changed something.
-    func refreshTouristCounts(attempt: Int = 0) {
-        touristCountTask?.cancel()
-        // Roads through a closure are never offered: no MapKit searches on them.
-        let pending = passableChoices.filter { touristCounts[$0.id] == nil }
-        guard !pending.isEmpty else { return }
-        touristCountTask = Task { [weak self] in
-            // The list on screen goes first: the counts share MapKit's paced
-            // search queue, and running beside it kept the list waiting about
-            // a minute.
-            await self?.touristListTask?.value
-            guard !Task.isCancelled else { return }
-            var missed = false
-            for route in pending {
-                // A plan left for Edit or GO needs no more counts.
-                guard let self, self.mode == .choosing else { return }
-                let count = await self.poi.touristCount(along: route)
-                guard !Task.isCancelled else { return }
-                // A count MapKit would not finish stays unknown (asked
-                // again), never a stored zero.
-                guard let count else {
-                    missed = true
-                    continue
-                }
-                self.touristCounts[route.id] = count
-            }
-            guard let self, self.mode == .choosing else { return }
-            self.ensureHighlightValid()
-            guard missed, attempt < 3 else { return }
-            try? await Task.sleep(for: .seconds(30))
-            guard !Task.isCancelled, self.mode == .choosing,
-                self.routeFilters.contains(.tourist)
-            else { return }
-            self.refreshTouristCounts(attempt: attempt + 1)
-        }
     }
 
     let location = LocationService()
@@ -526,9 +453,46 @@ final class AppModel: ObservableObject {
                 heightFeet: vehicleHeightFeet,
                 fuelType: v.fuelType)
     }
+    /// The vehicle's weight with nothing loaded: the left end of the vehicle
+    /// weight sliders. The maker's figure for a table vehicle, else an
+    /// estimate from its most loaded weight (2,000 lb with no rating at all).
+    var vehicleEmptyWeight: (lbs: Double, published: Bool) {
+        let spec = vehicle.profile.flatMap { VehicleSpecs.spec(make: $0.make, model: $0.model) }
+        if let spec, let lbs = spec.emptyWeightLbs, lbs > 0, spec.emptyWeightPublished {
+            return (lbs, true)
+        }
+        // A box truck with no maker figure: the rental truck of its box size.
+        if let box = boxTruckSize { return (box.emptyLbs, false) }
+        if let spec, let lbs = spec.emptyWeightLbs, lbs > 0 { return (lbs, false) }
+        return (TowingLimits.estimatedEmptyWeightLbs(gvwrLbs: towingRatings.gvwrLbs), false)
+    }
+    /// The vehicle weight sliders' left end: the empty weight on the next
+    /// 100 lb step, kept under the sliders' right end.
+    var vehicleWeightSliderFloor: Double {
+        min((vehicleEmptyWeight.lbs / 100).rounded(.up) * 100, vehicleWeightSliderTop - 1000)
+    }
+    /// The vehicle weight the towing checks use: what the driver set, never
+    /// under the empty weight (not set counts as empty, not as nothing).
+    var towingVehicleWeightLbs: Double {
+        max(towVehicleWeightLbs, vehicleEmptyWeight.lbs)
+    }
+    /// Where each towing slider passes a rating, given the other slider: the
+    /// red line on the Towing card. nil with no rating to draw from.
+    var towingVehicleMostLbs: Double? {
+        let r = towingRatings
+        return TowingLimits.sliderMost(
+            ownRatingLbs: r.gvwrLbs, combinedRatingLbs: r.effectiveGCWR,
+            otherWeightLbs: towTrailerWeightLbs)
+    }
+    var towingTrailerMostLbs: Double? {
+        let r = towingRatings
+        return TowingLimits.sliderMost(
+            ownRatingLbs: r.towCapacityLbs, combinedRatingLbs: r.effectiveGCWR,
+            otherWeightLbs: towingVehicleWeightLbs)
+    }
     var towingViolations: [TowingLimits.Violation] {
         TowingLimits.check(
-            vehicleWeightLbs: towVehicleWeightLbs,
+            vehicleWeightLbs: towingVehicleWeightLbs,
             towedWeightLbs: towTrailerWeightLbs,
             ratings: towingRatings)
     }
@@ -538,6 +502,16 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.object(forKey: "flows.refuelCheckIns") as? Bool ?? true
     {
         didSet { UserDefaults.standard.set(refuelCheckInsEnabled, forKey: "flows.refuelCheckIns") }
+    }
+
+    /// False only while the debug demo trip feeds its own fixes: a made-up
+    /// drive must not teach the driver's habits, trail or choices.
+    var realDrive: Bool {
+        #if FLOWS_SWEEP
+            return !location.scripted
+        #else
+            return true
+        #endif
     }
 
     /// DEMO: inject a synthetic AMBER red alert (with vehicle + child
@@ -717,6 +691,7 @@ final class AppModel: ObservableObject {
         voiceInUse = SpeechVoiceRules.voice(
             picked: voiceID, among: installedVoices, language: VoiceAnnouncer.spokenLanguage)
         VoiceAnnouncer.shared.setVoice(id: voiceInUse?.id)
+        applyVoiceSlot()
     }
 
     /// Settings → Voice → "Hear it": one line in the picked voice and speed.
@@ -744,9 +719,10 @@ final class AppModel: ObservableObject {
     {
         didSet { UserDefaults.standard.set(textSizeIndex, forKey: "flows.textSizeIndex") }
     }
-    /// Highest slider step the current window width can hold — measured at
-    /// the app root, read by the Settings slider for its range.
-    @Published var textSizeMaxIndex: Int = TextScale.steps.count - 1
+    /// Highest slider step a screen can hold, set at the app root and read
+    /// by the Settings slider for its range. It starts at the cap, so the
+    /// first frame never draws a larger stored step.
+    @Published var textSizeMaxIndex: Int = TextScale.maxStepIndex(forWidthPoints: 0)
 
     /// Guidance state for the spoken turns: last step announced, and
     /// whether its close-in reminder has fired.
@@ -818,6 +794,10 @@ final class AppModel: ObservableObject {
     {
         didSet { SecureStore.set(emergencyContactPhone, for: "emergencyContactPhone") }
     }
+    /// Where the contact lives (owner, 2026-11-14). Kept like the name.
+    @Published var emergencyContactAddress = SecureStore.get("emergencyContactAddress") ?? "" {
+        didSet { SecureStore.set(emergencyContactAddress, for: "emergencyContactAddress") }
+    }
     // Health data -> Keychain, not plaintext UserDefaults (backed up, readable).
     @Published var medicalNotes =
         SecureStore.migrateFromDefaults(key: "medicalNotes", defaultsKey: "flows.medicalNotes")
@@ -829,6 +809,51 @@ final class AppModel: ObservableObject {
     /// Map Filter state — the web app's primary-map selector.
     @Published var overlayFamily = "environmental"
     @Published var showRiskField = true
+
+    /// A box truck's box length in feet; 0 until the driver picks one. Picking
+    /// one sets the height to that size's and turns the low-bridge check on
+    /// (owner, 2026-11-14: size feeds the height limits by default).
+    @Published var boxTruckLengthFeet: Double =
+        UserDefaults.standard.double(forKey: "flows.boxTruckLengthFeet")
+    {
+        didSet {
+            UserDefaults.standard.set(boxTruckLengthFeet, forKey: "flows.boxTruckLengthFeet")
+            guard boxTruckLengthFeet != oldValue, let box = boxTruckSize else { return }
+            vehicleHeightFeet = box.clearanceFeet
+            routeFilters.insert(.lowBridges)
+        }
+    }
+    /// How tall the trailer stands, in feet; 0 means none given. Counted by
+    /// the low-bridge check while towing, when it is the taller of the two.
+    @Published var trailerHeightFeet: Double =
+        UserDefaults.standard.double(forKey: "flows.trailerHeightFeet")
+    {
+        didSet {
+            UserDefaults.standard.set(trailerHeightFeet, forKey: "flows.trailerHeightFeet")
+            if trailerHeightFeet > 0, trailerHeightFeet != oldValue {
+                routeFilters.insert(.lowBridges)
+            }
+        }
+    }
+    /// The picked box size, for a box truck only.
+    var boxTruckSize: TowingLimits.BoxTruckSize? {
+        guard vehicleShape == .box, boxTruckLengthFeet > 0 else { return nil }
+        return TowingLimits.boxTruckSize(lengthFeet: boxTruckLengthFeet)
+    }
+    /// How tall the vehicle itself stands, where FLOWS has a figure: a box
+    /// truck's size, else the maker's height for a table vehicle. The static
+    /// red line on the Vehicle limits height slider.
+    var vehicleStandsFeet: Double? {
+        if let box = boxTruckSize { return box.clearanceFeet }
+        return vehicle.profile.flatMap { VehicleSpecs.spec(make: $0.make, model: $0.model) }?.heightFeet
+    }
+    /// The height the low-bridge check uses: the vehicle, or a taller trailer
+    /// while towing.
+    var rigHeightFeet: Double {
+        TowingLimits.rigHeightFeet(
+            vehicleFeet: vehicleHeightFeet, trailerFeet: trailerHeightFeet,
+            towing: towingActive || towTrailerWeightLbs > 0)
+    }
 
     /// Driver-tunable filter limits (right-hand sliders; persisted).
     @Published var vehicleHeightFeet: Double =
@@ -906,14 +931,14 @@ final class AppModel: ObservableObject {
                 ratedMaxLbs: towingRatings.gvwrLbs)
             + towTrailerWeightLbs
         return FilterLimits(
-            vehicleHeightMeters: vehicleHeightFeet * 0.3048,
+            vehicleHeightMeters: rigHeightFeet * 0.3048,
             maxGradePercent: FilterLimits.degreesToPercent(maxGradeDegrees),
             rigWeightLbs: rig > 0 ? rig : nil)
     }
     /// Independent weather layer: snow/rain/storm blotches by type.
     @Published var showWeatherLayer = true
-    /// Active route filters on the choices screen. Avoid-traffic defaults ON.
-    @Published var routeFilters: Set<RouteFilter> = [.avoidTraffic] {
+    /// Active route filters on the choices screen.
+    @Published var routeFilters: Set<RouteFilter> = [] {
         didSet {
             // Touching the filters brings back a slider card a map click hid.
             if oldValue != routeFilters { filterCardsHidden = false }
@@ -934,6 +959,8 @@ final class AppModel: ObservableObject {
     /// bar). On the model so rotation can't forget them; cleared when the
     /// screen changes underneath them (new plan, GO, trip end).
     ///
+    /// The phone call FLOWS just placed, for the call window; nil with none.
+    @Published var activeCall: ActiveCall?
     /// ORDERED, like a stack of pancakes under the gear: closing a panel
     /// puts its icon at the BOTTOM of the pile, below the ones closed
     /// earlier; opening one takes its icon out of the pile. The gear always
@@ -944,12 +971,57 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.stringArray(forKey: "flows.collapsedPanels") ?? [])
     {
         didSet {
+            // A window brought back is no longer one FLOWS put away.
+            autoTuckedPanels.formIntersection(collapsedPanels.order)
             // A driver who tucked something away meant it — remember across
             // sessions rather than springing it back on the next launch.
+            // (A window FLOWS itself put away to show the road is not the
+            // driver's choice and is not remembered.)
             UserDefaults.standard.set(
-                collapsedPanels.order,
+                collapsedPanels.order.filter { !autoTuckedPanels.contains($0) },
                 forKey: "flows.collapsedPanels")
         }
+    }
+
+    /// The windows FLOWS tucked by itself so the road stays in view (owner,
+    /// 2026-11-14). They come back when the route screen is left.
+    private(set) var autoTuckedPanels: Set<String> = []
+
+    /// Windows the driver brought back from their icons on the route screen.
+    /// FLOWS does not tuck these again by itself: a window opened by hand
+    /// used to close two seconds later when the road was short of room.
+    /// Forgotten when the route screen is left.
+    private(set) var handOpenedPanels: Set<String> = []
+
+    func noteHandOpened(_ id: String) {
+        guard mode == .choosing else { return }
+        handOpenedPanels.insert(id)
+    }
+
+    /// Tucks a window to make room for the road. Not the driver's choice, so
+    /// it is not remembered.
+    func autoTuck(_ id: String) {
+        guard !collapsedPanels.contains(id), !handOpenedPanels.contains(id) else { return }
+        autoTuckedPanels.insert(id)
+        collapsedPanels.insert(id)
+    }
+
+    /// A small screen shows one menu at a time: these make way for the one
+    /// just opened. Not the driver's choice, so it is not remembered, and
+    /// one of them opened by hand earlier still steps aside.
+    func tuckToMakeWay(_ ids: [String]) {
+        for id in ids where !collapsedPanels.contains(id) {
+            handOpenedPanels.remove(id)
+            autoTuckedPanels.insert(id)
+            collapsedPanels.insert(id)
+        }
+    }
+
+    /// Brings back every window FLOWS tucked by itself.
+    func restoreAutoTucked() {
+        handOpenedPanels = []
+        guard !autoTuckedPanels.isEmpty else { return }
+        collapsedPanels.subtract(autoTuckedPanels)
     }
 
     // MARK: music provider
@@ -972,7 +1044,7 @@ final class AppModel: ObservableObject {
             // counting them silenced the "which service?" question forever
             // after the first tunnel, and saving them made a handoff the
             // pick the next launch came back with. A pick of the driver's
-            // own (the Settings picker binds here directly) also ends any
+            // own (a play press on a Radio row) also ends any
             // pending switch-back.
             if !settingProviderProgrammatically {
                 UserDefaults.standard.set(musicProvider.rawValue, forKey: "flows.musicProvider")
@@ -982,12 +1054,10 @@ final class AppModel: ObservableObject {
             MusicController.shared.provider = musicProvider
         }
     }
-    /// False until the driver picks a service (Settings picker, or the ask
-    /// that appears on the first play press).
+    /// False until the driver picks a service (a play press on a row of
+    /// the radio card).
     @Published var musicProviderChosen: Bool =
         UserDefaults.standard.string(forKey: "flows.musicProvider") != nil
-    /// First play press: the "what do you play music with?" card.
-    @Published var showMusicProviderPrompt = false
 
     /// OPTIONAL Spotify Web API token (Settings → Keys for extra info) —
     /// in-app play/pause/skip for Spotify on iOS. A bearer token is a
@@ -1544,7 +1614,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Play pressed: gate on the one-time provider ask, then play through
+    /// Play pressed: play through
     /// the chosen service (Apple Music in-app; other services open their app).
     func playMusic() {
         // The radio needs no ask. It is FLOWS's own player — no account, no
@@ -1555,7 +1625,7 @@ final class AppModel: ObservableObject {
         // question fires while nothing has been explicitly PICKED, and the
         // radio is a default rather than a pick. So a driver whose station
         // was already playing (the arrows start one) pressed pause and got
-        // a "what do you play music with?" card instead — every time.
+        // a question card instead — every time.
         if musicProvider == .radio {
             if radio.playingChannelID == nil, radio.lastPlayed == nil {
                 playLocalStationsRadio()  // nothing tuned yet
@@ -1564,15 +1634,15 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        // Every other service opens an app or needs an account, so the
-        // one-time ask still earns its place there.
+        // No service picked yet: Radio is where one is picked (owner,
+        // 2026-11-16: all music and radio go through Radio).
         guard musicProviderChosen else {
-            showMusicProviderPrompt = true
+            showRadioCardRequested = true
             return
         }
         if musicControllable {
             // Refused Apple Music: the system player ignores play, so say
-            // why instead of doing nothing (the music card shows the way in).
+            // why instead of doing nothing (the radio card shows the way in).
             if MusicController.shared.appleMusicRefused {
                 VoiceAnnouncer.shared.announce(
                     "FLOWS is not allowed to play Apple Music. You can turn it on in Settings.")
@@ -1584,20 +1654,163 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Set when something (the play button, the provider picker) wants the
-    /// EMERGENCY radio card open; the HUD consumes and clears it.
+    /// Set when something (the play button) wants the
+    /// radio card open; the HUD consumes and clears it.
     @Published var showRadioCardRequested = false
 
-    /// First-play choice: remember it, then do what play was about to do.
-    func chooseMusicProvider(_ provider: MusicProvider) {
-        cancelOfflineHandoff()  // their pick outranks a pending switch-back
-        musicProvider = provider
-        showMusicProviderPrompt = false
-        if musicControllable {
-            MusicController.shared.playPause()
-        } else {
-            provider.openApp()
+    // MARK: the radio card's streaming rows (owner, 2026-11-14)
+
+    /// The service a play press is starting right now, if any.
+    @Published private(set) var musicSwitching: MusicProvider?
+    /// Why a service's play press changed nothing, shown under the rows.
+    @Published var musicSwitchNote: String?
+
+    /// A play press on a service that is not the picked one. The new service
+    /// is started FIRST; only when it is really playing does the pick move,
+    /// the old one stop, and the card's marks and title change. If it does
+    /// not start, nothing on the card changes and whatever was playing keeps
+    /// playing.
+    @discardableResult
+    func switchMusicProvider(to provider: MusicProvider) async -> Bool {
+        guard musicSwitching == nil else { return false }
+        musicSwitching = provider
+        defer { musicSwitching = nil }
+        musicSwitchNote = nil
+        guard await MusicController.shared.startAndConfirm(provider) else {
+            musicSwitchNote = "\(provider.displayName) did not start. Nothing was changed."
+            return false
         }
+        cancelOfflineHandoff()  // their pick outranks a pending switch-back
+        MusicController.shared.pauseForRadio()  // the old service, still the picked one here
+        musicProvider = provider
+        MusicController.shared.stopRadioForMusic()
+        MusicController.shared.refreshAfterSwitch()
+        RadioHabits.shared.used(.streaming)
+        return true
+    }
+
+    /// A streaming kind button: the service's own kept-fresh playlists of
+    /// that kind, one after another, back to the first after the last. Where
+    /// the service's catalog cannot be reached from here, the old ask (a
+    /// search, or the library's songs of that kind) plays instead.
+    func playStreamKind(_ kind: BroadcastRadio.Kind, on target: MusicProvider) {
+        cancelOfflineHandoff()
+        RadioHabits.shared.usedStreamKind(kind.rawValue)
+        if musicProvider != target { musicProvider = target }
+        Task { [weak self] in
+            if target == .spotify, SpotifyRemote.shared.linked {
+                MusicController.shared.stopRadioForMusic()
+                if await SpotifyRemote.shared.playTopPlaylists(kind.title) {
+                    self?.lastMusicAsk = kind.title
+                    VoiceAnnouncer.shared.announce("Playing \(kind.title) on Spotify.")
+                    return
+                }
+            } else if target == .appleMusic, await MusicKitCatalog.playTopPlaylists(kind) {
+                MusicController.shared.stopRadioForMusic()
+                self?.lastMusicAsk = kind.title
+                VoiceAnnouncer.shared.announce("Playing \(kind.title).")
+                return
+            }
+            self?.playMusicAsk(kind.title)
+        }
+    }
+
+    /// A playlist the driver added: plays in order, looping.
+    func playCustomPlaylist(_ list: RadioHabits.Playlist) {
+        guard let provider = MusicProvider(rawValue: list.provider) else { return }
+        cancelOfflineHandoff()
+        RadioHabits.shared.usedPlaylist(id: list.id)
+        if provider == .spotify {
+            if SpotifyRemote.shared.linked {
+                Task { [weak self] in
+                    MusicController.shared.stopRadioForMusic()
+                    if await SpotifyRemote.shared.playContext(uri: list.key, name: list.name),
+                        self?.musicProvider != provider
+                    {
+                        self?.musicProvider = provider
+                    }
+                }
+                return
+            }
+            #if os(macOS)
+                if MusicController.shared.playSpotifyOnMac(uri: list.key), musicProvider != provider {
+                    musicProvider = provider
+                }
+            #endif
+            return
+        }
+        if MusicController.shared.playAppleMusicPlaylist(named: list.key), musicProvider != provider {
+            musicProvider = provider
+        }
+    }
+
+    /// The service "+ Add" sent the driver to, and when; cleared when FLOWS
+    /// is back in front and has looked at what is playing there.
+    @Published private(set) var playlistAdd: (provider: MusicProvider, at: Date)?
+    /// What "+ Add" is waiting for, or what it found.
+    @Published var playlistAddNote: String?
+
+    /// "+ Add": open the streaming app. The playlist the driver starts there
+    /// becomes a button when they come back.
+    func beginPlaylistAdd(on target: MusicProvider) {
+        playlistAdd = (target, Date())
+        playlistAddNote = "Start a playlist in \(target.displayName), then come back here."
+        target.openApp()
+    }
+
+    /// FLOWS is in front again: keep the playlist now playing in the
+    /// streaming app, if there is one.
+    func finishPlaylistAdd() async {
+        // A permission window going away also brings FLOWS to the front.
+        guard let waiting = playlistAdd, Date().timeIntervalSince(waiting.at) > 2 else { return }
+        playlistAdd = nil
+        let target = waiting.provider
+        let found: (key: String, name: String)? =
+            target == .spotify
+            ? await SpotifyRemote.shared.playlistOnAir()
+            : MusicController.shared.appleMusicPlaylistOnAir()
+        guard let found else {
+            playlistAddNote =
+                "No playlist was playing in \(target.displayName), so nothing was added."
+            return
+        }
+        RadioHabits.shared.addPlaylist(provider: target.rawValue, key: found.key, name: found.name)
+        if musicProvider != target { musicProvider = target }
+        MusicController.shared.stopRadioForMusic()
+        MusicController.shared.refreshAfterSwitch()
+        playlistAddNote = "Added \(found.name)."
+    }
+
+    // MARK: the weather radio that turns itself on (owner, 2026-11-14)
+
+    /// The alerts that have already turned the weather radio on.
+    private var forcedRadioAlerts: Set<String> = []
+
+    /// Inside a red area under a weather alert, the Emergency radio weather
+    /// station comes on by itself: once for each alert.
+    private func forceWeatherRadioIfInRed(
+        samples: [CLLocationCoordinate2D], alertIDs: [String?], risks: [Double]
+    ) {
+        guard let pos = effectivePosition else { return }
+        let marks = zip(zip(samples, alertIDs), risks).map { pair, risk in
+            ForcedWeatherRadio.Mark(
+                meters: POIRanking.meters(pair.0, pos),
+                band: FlowsCore.riskBand(score: risk), alertID: pair.1)
+        }
+        guard
+            let alert = ForcedWeatherRadio.alertToPlay(
+                marks: marks, alreadyPlayed: forcedRadioAlerts)
+        else { return }
+        forcedRadioAlerts.insert(alert)
+        // Already listening to it.
+        if radio.isWeatherStation(radio.playingChannelID), !radio.isPaused { return }
+        guard
+            let channel = radio.nearestChannel(to: pos)?.channel
+                ?? radio.nearestChannel(stateCode: currentStateCode)
+        else { return }
+        radio.play(channel)
+        VoiceAnnouncer.shared.announce(
+            "You are in a red area. The weather radio is on: \(channel.name).")
     }
 
     /// Menus tied to the CURRENT trip: these come back when the screen
@@ -1648,7 +1861,6 @@ final class AppModel: ObservableObject {
     func dismissFloatingPanels() {
         showSettings = false
         showTowingCard = false
-        showMusicProviderPrompt = false
         poi.pendingFoodChoice = false
         poi.pendingFuelChoice = false
         poi.pendingStoreChoice = false
@@ -1746,11 +1958,12 @@ final class AppModel: ObservableObject {
         func candidate(_ r: PlannedRoute) -> TruckerDesignation.Candidate {
             TruckerDesignation.Candidate(
                 id: r.id,
-                clearsBridges: semi.passesClearances(r.clearancesMeters),
+                clearsBridges: semi.passesClearances(r.clearancesMeters)
+                    && semi.bridgeVerdicts(r.bridgeRows).height != 2,
                 hasHighways: r.hasHighways,
                 avoidsHighways: r.planKind == .avoidHighways,
                 gradeOK: semi.passesGrade(r.maxGradePercent),
-                windOK: (r.familyPeaks["wind"] ?? 0) < FlowsCore.riskYellowMin,
+                windOK: !r.windIsHard,
                 eta: r.eta,
                 isWalk: r.isWalk)
         }
@@ -1786,7 +1999,15 @@ final class AppModel: ObservableObject {
     /// The rows each field was filled from, when they carry their own place
     /// (PlannerPick) — kept here with the text so Edit round-trips them too.
     var plannerSourcePick: PlannerPick?
-    var plannerDestinationPick: PlannerPick?
+    var plannerDestinationPick: PlannerPick? {
+        didSet {
+            // After a place is picked the next press is Plan route: the
+            // alerts along the way start loading before it (owner 2026-11-15).
+            guard let pick = plannerDestinationPick, mode == .planning else { return }
+            let start = plannerUseGPS ? location.coordinate : plannerSourcePick?.coordinate
+            if let start { alerts.prefetchCorridor(from: start, to: pick.coordinate) }
+        }
+    }
     /// Start from the GPS fix (on) or from a typed place (off: the planner
     /// shows "From where?" above "Where to?"). Here so Edit keeps it.
     @Published var plannerUseGPS = true
@@ -1799,7 +2020,72 @@ final class AppModel: ObservableObject {
     @Published private(set) var headingBack = false
     /// A stop added on the route screen (a tourist stop, a place tapped on
     /// the map): GO drives there first, then on to the destination.
-    @Published var plannedStop: MKMapItem?
+    /// Several may be added; they are kept in the order they lie on the road
+    /// (`plannedStops`), and `plannedStop` is the first of them.
+    var plannedStop: MKMapItem? {
+        get { plannedStops.first?.item }
+        set { plannedStops = newValue.map { [PlannedStop(item: $0, milesAlong: 0)] } ?? [] }
+    }
+    /// The stops added on the route screen, in driving order. Each Add
+    /// re-plans the roads through them (`addToTrip`); `removePlannedStop(at:)`
+    /// takes one off and re-plans.
+    @Published var plannedStops: [PlannedStop] = []
+
+    /// The stops of the trip being driven, kept pinned on the map in the
+    /// added-stop colour until the trip ends (owner 2026-11-15: an added
+    /// place stays pinned on the route). Stops picked on the route screen
+    /// come with their list pictures; one added on the drive wears a pin, or
+    /// the pump when it is a fuel stop.
+    @Published private(set) var drivePins: [PlannedStop] = []
+
+    /// Whether a place is already a stop of the trip being driven: the same
+    /// name within about 60 yards.
+    func isDriveStop(name: String, coordinate: CLLocationCoordinate2D) -> Bool {
+        drivePins.contains { pin in
+            let c = pin.item.placemark.coordinate
+            return pin.name == name && abs(c.latitude - coordinate.latitude) < 0.0005
+                && abs(c.longitude - coordinate.longitude) < 0.0005
+        }
+    }
+
+    private func pinOnDrive(
+        name: String, coordinate: CLLocationCoordinate2D, item: MKMapItem?, fuel: Bool
+    ) {
+        guard !isDriveStop(name: name, coordinate: coordinate) else { return }
+        let pinned: MKMapItem
+        if let item {
+            pinned = item
+        } else {
+            pinned = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+            pinned.name = name
+        }
+        drivePins.append(
+            PlannedStop(
+                item: pinned, milesAlong: 0, isFuel: fuel,
+                symbol: fuel ? "fuelpump.fill" : "mappin"))
+    }
+    /// The roads are being re-planned through the stops.
+    @Published private(set) var stopsPlanning = false
+    /// The road the stops were placed along (the one shown before the first).
+    private var stopBaseRoute: PlannedRoute?
+    /// Newest re-plan wins.
+    private var stopReplanToken = 0
+    /// Stops still to drive after the one being driven to (set at GO).
+    private var stopQueue: [(coordinate: CLLocationCoordinate2D, name: String, isFuel: Bool)] = []
+
+    struct PlannedStop: Identifiable, Equatable {
+        let id = UUID()
+        let item: MKMapItem
+        /// Miles along the road where the stop lies, for ordering.
+        let milesAlong: Double
+        /// A fuel station picked from the Fuel stations list: it counts in
+        /// the fuel plan.
+        var isFuel = false
+        /// The picture the stop wears on the map (its Trip Options list icon).
+        var symbol = "mappin"
+        var name: String { item.name ?? "Stop" }
+        static func == (a: PlannedStop, b: PlannedStop) -> Bool { a.id == b.id }
+    }
 
     /// Set when the final destination is reached; HUD shows the arrived
     /// banner until the driver dismisses it.
@@ -1899,6 +2185,7 @@ final class AppModel: ObservableObject {
         trafficOfferNeedsWeigh = false
         trafficOfferDeclined = false
         stagedFasterRoute = nil
+        trafficStretch = nil  // the slow stretch goes with its offer: jam cleared, new road, trip over
         if case .fasterRoute? = pendingVoiceOffer { pendingVoiceOffer = nil }
     }
 
@@ -1974,6 +2261,8 @@ final class AppModel: ObservableObject {
         /// 0…1 severity — decides whether an ordinary open building is
         /// enough shelter or the hazard needs a solid one.
         var severityScore: Double = 0.5
+        /// NWS storm-motion text, read by `LiveWarning.motion`.
+        var motion: String? = nil
 
         // CLLocationCoordinate2D isn't Equatable — compare by value.
         static func == (lhs: ImminentWarning, rhs: ImminentWarning) -> Bool {
@@ -1983,6 +2272,7 @@ final class AppModel: ObservableObject {
                 && lhs.detail == rhs.detail
                 && lhs.sourceURL == rhs.sourceURL
                 && lhs.expires == rhs.expires
+                && lhs.motion == rhs.motion
                 && lhs.onset == rhs.onset
                 && lhs.etaSeconds == rhs.etaSeconds
                 && lhs.reachSpeedMph == rhs.reachSpeedMph
@@ -2159,7 +2449,7 @@ final class AppModel: ObservableObject {
             if let cached = scannerCorridorCache, cached.routeID == route.id {
                 corridor = cached.points
             } else {
-                corridor = RouteService.samplePoints(of: route.route.polyline, everyMeters: 15_000)
+                corridor = RouteService.samplePoints(of: route.fullPolyline, everyMeters: 15_000)
                 scannerCorridorCache = (route.id, corridor)
             }
         } else {
@@ -2232,8 +2522,8 @@ final class AppModel: ObservableObject {
         var isOver: Bool { remaining <= 0 }
     }
 
-    /// Set while the driver has chosen to sit out a hazard. The directions
-    /// window shows its countdown.
+    /// Set while the driver has chosen to sit out a hazard. The yellow shelter
+    /// strip under the directions shows its countdown.
     @Published private(set) var shelterSession: ShelterSession?
 
     /// Start sheltering, and CLOSE the warning.
@@ -2339,7 +2629,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var tripRestMinutes: Double =
-        UserDefaults.standard.object(forKey: "flows.tripRestMinutes") as? Double ?? 120
+        UserDefaults.standard.object(forKey: "flows.tripRestMinutes") as? Double ?? TripNeedsDefaults.restMinutes
     {
         didSet {
             UserDefaults.standard.set(tripRestMinutes, forKey: "flows.tripRestMinutes")
@@ -2347,7 +2637,7 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var tripFoodMinutes: Double =
-        UserDefaults.standard.object(forKey: "flows.tripFoodMinutes") as? Double ?? 210
+        UserDefaults.standard.object(forKey: "flows.tripFoodMinutes") as? Double ?? TripNeedsDefaults.foodMinutes
     {
         didSet {
             UserDefaults.standard.set(tripFoodMinutes, forKey: "flows.tripFoodMinutes")
@@ -2431,13 +2721,32 @@ final class AppModel: ObservableObject {
         return TripNeeds.next(after: tripNeedsMile, in: tripNeedSchedule)
     }
 
+    /// The driving instruments are a car's: a vehicle on file, not on foot,
+    /// not a passenger.
+    var drivingInstrumentsApply: Bool {
+        vehicle.profile != nil && !walkingMode
+            && navigation.route?.isWalkingEstimate != true && !isPassengerTransit
+    }
+
+    /// The next need for the chip. The rest window (or its bed icon) is the
+    /// one rest mark while it stands: the chip beside it read "Rest in 140
+    /// mi" by the slider while the window read "Rest in 100 mi" by the rest
+    /// rules. The chip then shows the next food or fuel stop.
+    var nextTripNeedForChip: TripNeeds.Event? {
+        guard RestPresence.applies(restState) else { return nextTripNeed }
+        let others = tripNeedSchedule.filter { $0.need != .rest }
+        guard !others.isEmpty else { return nil }
+        return TripNeeds.next(after: tripNeedsMile, in: others)
+    }
+
     /// Trip-needs chip tapped: run the POI search that need calls for.
     func requestTripNeed(_ event: TripNeeds.Event) async {
         collapsedPanels.remove("stops")  // a fresh search reopens the list
         switch event.need {
-        case .food(let category):
-            poi.activeKind = .food
-            await poi.chooseFood(category, aheadOf: effectivePosition)
+        case .food:
+            // The food picker, not the kind the schedule drew: the driver
+            // never picked that one (owner, 2026-11-17).
+            await poi.request(.food, aheadOf: effectivePosition)
         case .fuel(let type):
             poi.activeKind = .gas
             await poi.chooseFuel(type, aheadOf: effectivePosition)
@@ -2463,7 +2772,13 @@ final class AppModel: ObservableObject {
     /// driver can switch off (owner, 2026-10-01: "No flood risk" is gone;
     /// a route through an actually flooded road is not a route).
     var passableChoices: [PlannedRoute] {
-        routeChoices.filter { !$0.throughClosedRoad }
+        // The local-roads-through-the-wind road is an answer to No high
+        // winds only: with the filter off it is just a slow road.
+        let windOn = routeFilters.contains(.noHighWinds)
+        return routeChoices.filter {
+            !$0.throughClosedRoad && (windOn || !$0.windLocal)
+                && !($0.aroundWind && $0.weatherScored && $0.windIsHard)
+        }
     }
 
     /// Every route found runs through a closed or flooded road: the screen
@@ -2473,22 +2788,7 @@ final class AppModel: ObservableObject {
     }
 
     var filteredChoices: [PlannedRoute] {
-        var out = RouteFilter.listed(passableChoices, judged: judgingFilters, limits: judgingLimits)
-        // Tourist filter CHANGES the ordering: the route with more attractions
-        // within reach leads (ties fall back to ETA) — scenic beats fast while
-        // the driver is explicitly asking for tourist stops. Only once every
-        // card has its own count: half-counted routes can't be compared.
-        if routeFilters.contains(.tourist) {
-            let counts = out.compactMap { touristCounts[$0.id] }
-            if counts.count == out.count, counts.contains(where: { $0 > 0 }) {
-                out.sort {
-                    let (a, b) = (touristCounts[$0.id] ?? 0, touristCounts[$1.id] ?? 0)
-                    if a != b { return a > b }
-                    return $0.eta < $1.eta
-                }
-            }
-        }
-        return out
+        RouteFilter.listed(passableChoices, judged: judgingFilters, limits: judgingLimits)
     }
 
     /// The filters that judge the cards right now (RouteFilter.judging).
@@ -2504,10 +2804,6 @@ final class AppModel: ObservableObject {
         towingFilterHold.driverChose(filter)  // towing-off no longer takes it back
         if routeFilters.contains(filter) {
             routeFilters.remove(filter)
-            if filter == .tourist {
-                poi.clearResults()
-                touristCountTask?.cancel()
-            }
         } else {
             routeFilters.insert(filter)
             // A limit chip turned on by hand: the driver wants the limits
@@ -2518,14 +2814,6 @@ final class AppModel: ObservableObject {
                     limitsHabit[limitsHabit.count - 1] = last | LimitsCardHabit.touched
                 }
             }
-            // Tourist stops: pin parks/monuments/museums along the corridor
-            // the moment the filter lights up — the map immediately shows what
-            // the trip could include (Mammoth Cave on a Louisville→Nashville
-            // run), and cards gain per-route attraction counts.
-            if filter == .tourist, mode == .choosing {
-                refreshTouristSpots()
-                refreshTouristCounts()
-            }
             if filter == .noTolls, mode == .choosing,
                 !routeChoices.contains(where: { !$0.hasTolls && $0.planKind != .avoidHighways }),
                 let ep = lastPlanEndpoints
@@ -2535,9 +2823,12 @@ final class AppModel: ObservableObject {
             // If the active combination just emptied the list, try to
             // FORMULATE a route with those options considered (combined
             // request-level preferences + more alternates).
-            if filteredChoices.isEmpty, mode == .choosing, let ep = lastPlanEndpoints {
-                Task { await formulateConstrainedRoute(ep) }
+            if filteredChoices.count < Self.legalRoutesWanted, mode == .choosing,
+                let ep = lastPlanEndpoints
+            {
+                Task { await fillToLegalRoutes(ep) }
             }
+            if filter == .noHighWinds { Task { await searchPastWind() } }
         }
         ensureHighlightValid()
     }
@@ -2554,9 +2845,8 @@ final class AppModel: ObservableObject {
         let limits = judgingLimits
         let judged = judgingFilters
         // Among the roads on offer, as the list judges them (passableChoices).
-        let peers = RouteFilter.trafficPeers(passableChoices, judged: judged, limits: limits)
         return RouteFilter.allCases.filter {
-            judged.contains($0) && !$0.passes(route, limits: limits, among: peers)
+            judged.contains($0) && !$0.passes(route, limits: limits)
         }
     }
 
@@ -2589,8 +2879,10 @@ final class AppModel: ObservableObject {
             self.ensureHighlightValid()
             // Only when the limits have emptied the list: otherwise the
             // driver still has roads that fit and a replan would just churn.
-            guard self.filteredChoices.isEmpty, let ep = self.lastPlanEndpoints else { return }
-            await self.formulateConstrainedRoute(ep)
+            guard self.filteredChoices.count < Self.legalRoutesWanted,
+                let ep = self.lastPlanEndpoints
+            else { return }
+            await self.fillToLegalRoutes(ep)
         }
     }
     private var limitReplanTask: Task<Void, Never>?
@@ -2673,7 +2965,57 @@ final class AppModel: ObservableObject {
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
         restartRiskHydration()
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }  // new cards need theirs
+    }
+
+    /// Owner 2026-11-13: at least this many legal roads after the filters.
+    static let legalRoutesWanted = 3
+
+    /// Whether each road passes the driver's limits and No highways.
+    private func legalJudge() -> ([PlannedRoute]) -> [Bool] {
+        let limits = judgingLimits
+        let avoid = routeFilters.contains(.noHighways)
+        return { RouteVariety.legal($0, limits: limits, avoidHighways: avoid) }
+    }
+
+    private var lastDetourTopUp: (key: String, at: Date)?
+
+    /// Fewer than three roads pass the filters: ask the router again with the
+    /// filters in mind, then add detours through a point beside the middle of
+    /// the trip until three pass or the search is spent.
+    private func fillToLegalRoutes(
+        _ ep: (
+            from: CLLocationCoordinate2D, fromName: String,
+            to: CLLocationCoordinate2D, toName: String
+        )
+    ) async {
+        await formulateConstrainedRoute(ep)
+        guard !walkingMode, mode == .choosing,
+            filteredChoices.count < Self.legalRoutesWanted
+        else { return }
+        let limits = judgingLimits
+        let key =
+            Self.routerAskKey(ep.from, ep.to, tollFree: routeFilters.contains(.noTolls))
+            + "|\(routeFilters.map(\.rawValue).sorted())|\(limits.vehicleHeightMeters)|\(limits.maxGradePercent)|\(limits.rigWeightLbs ?? 0)"
+        if let last = lastDetourTopUp, last.key == key, Date().timeIntervalSince(last.at) < 300 { return }
+        lastDetourTopUp = (key, Date())
+        routeSearchesInFlight += 1
+        defer { routeSearchesInFlight -= 1 }
+        let walking = walkingMode
+        let more = await router.addDetours(
+            to: routeChoices, from: ep.from, fromName: ep.fromName, to: ep.to,
+            toName: ep.toName, legal: legalJudge())
+        let known = Set(routeChoices.map(\.id))
+        let planned = RouteService.applyPersonalPace(
+            more.routes.filter { !known.contains($0.id) }, multiplier: DrivingProfileStore.shared.etaMultiplier)
+        let fresh = planned.filter { candidate in
+            !routeChoices.contains {
+                abs($0.eta - candidate.eta) < 45
+                    && abs($0.distanceMeters - candidate.distanceMeters) < 400
+            }
+        }
+        guard !fresh.isEmpty, mode == .choosing, stillThePlan(ep, walking: walking) else { return }
+        routeChoices.append(contentsOf: fresh)
+        restartRiskHydration()
     }
 
     private func supplementTollFree(
@@ -2710,7 +3052,70 @@ final class AppModel: ObservableObject {
         // untracked Task here stacked a second retry ladder that present()
         // could not cancel, re-scoring every route against NWS again.
         restartRiskHydration()
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }  // new cards need theirs
+    }
+
+    /// How far the wind search has gone for the plan on screen: 1 after the
+    /// roads around the wind were asked for, 2 after the local-roads road.
+    private var windSearch: (key: String, stage: Int)?
+
+    /// Whether the wind search has run out for this plan with every road
+    /// still windy: the card then says so plainly.
+    var windCoversEveryRoad: Bool {
+        guard routeFilters.contains(.noHighWinds), routeSearchesInFlight == 0,
+            let ep = lastPlanEndpoints, let done = windSearch,
+            done.key == Self.routerAskKey(ep.from, ep.to, tollFree: false), done.stage >= 2
+        else { return false }
+        return !passableChoices.isEmpty && passableChoices.allSatisfy { $0.weatherScored && $0.windIsHard }
+    }
+
+    /// No high winds is on and every scored road is windy (owner,
+    /// 2026-11-17). First: ask for roads that go around the windy stretch.
+    /// Then, when those are windy too: one road that takes local roads only
+    /// through the windy part. Each step runs once per plan; the new roads
+    /// are scored like any other and the calm ones pass the filter.
+    private func searchPastWind() async {
+        guard !walkingMode, mode == .choosing, routeFilters.contains(.noHighWinds),
+            let ep = lastPlanEndpoints
+        else { return }
+        let roads = passableChoices
+        guard !roads.isEmpty, roads.allSatisfy({ $0.weatherScored && $0.windIsHard }),
+            let lead = roads.first(where: { !$0.windySamples.isEmpty && !$0.windLocal })
+        else { return }
+        let key = Self.routerAskKey(ep.from, ep.to, tollFree: false)
+        let stage = windSearch.flatMap { $0.key == key ? $0.stage : nil } ?? 0
+        guard stage < 2 else { return }
+        windSearch = (key, stage + 1)
+        routeSearchesInFlight += 1
+        defer { routeSearchesInFlight -= 1 }
+        let walking = walkingMode
+        var found: [PlannedRoute] = []
+        if stage == 0 {
+            found = await router.windDetours(
+                pool: routeChoices, windy: lead.windySamples,
+                from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+        }
+        if found.isEmpty, let stretch = lead.windyStretch {
+            // Nothing new went around the wind: straight to the local road.
+            windSearch = (key, 2)
+            if let local = await router.localThroughWind(
+                stretch: stretch, from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+            {
+                found = [local]
+            }
+        }
+        let fresh = RouteService.applyPersonalPace(
+            found, multiplier: DrivingProfileStore.shared.etaMultiplier
+        ).filter { candidate in
+            !routeChoices.contains {
+                abs($0.eta - candidate.eta) < 45
+                    && abs($0.distanceMeters - candidate.distanceMeters) < 400
+            }
+        }
+        guard !fresh.isEmpty, mode == .choosing, stillThePlan(ep, walking: walking),
+            routeFilters.contains(.noHighWinds)
+        else { return }
+        routeChoices.append(contentsOf: fresh)
+        restartRiskHydration()
     }
 
     /// Whether car routes asked for `ep` still belong on the list: the plan
@@ -2743,6 +3148,32 @@ final class AppModel: ObservableObject {
         lastPlanEndpoints
     }
 
+    /// A delivery's roads, asked for ahead of its Yes: what `plan` asks the
+    /// router, without anything the screen shows or the app remembers.
+    func quietPlan(
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String
+    ) async throws -> (routes: [PlannedRoute], notice: String?) {
+        let routes = try await router.planRoutes(
+            from: from, fromName: fromName, to: to, toName: toName,
+            includeTollFree: routeFilters.contains(.noTolls))
+        return await router.addDetours(
+            to: routes, from: from, fromName: fromName, to: to, toName: toName,
+            legal: legalJudge())
+    }
+
+    /// A quiet plan is about to be shown: remember it as `plan` does.
+    func adoptQuietPlan(
+        from: CLLocationCoordinate2D, fromName: String,
+        to: CLLocationCoordinate2D, toName: String, notice: String?
+    ) {
+        alerts.prefetchCorridor(from: from, to: to)
+        lastRouterAsk = (Self.routerAskKey(from, to, tollFree: routeFilters.contains(.noTolls)), Date())
+        plannerNotice = notice
+        lastPlanEndpoints = (from, fromName, to, toName)
+        recents.record(name: toName, coordinate: to)
+    }
+
     /// Planning entry point used by the planner UI: remembers endpoints and
     /// includes a toll-free variant up front when that filter is already on.
     /// Journals its phases: a planning freeze on a Mac was reported and the
@@ -2750,7 +3181,8 @@ final class AppModel: ObservableObject {
     /// which step never returned.
     func plan(
         from: CLLocationCoordinate2D, fromName: String,
-        to: CLLocationCoordinate2D, toName: String
+        to: CLLocationCoordinate2D, toName: String,
+        via: (coordinate: CLLocationCoordinate2D, name: String)? = nil
     ) async throws -> [PlannedRoute] {
         // Cache warmer at the ONE choke point every planning path passes
         // through — planner submit, favorite tap, the walk↔drive replan, and
@@ -2773,13 +3205,30 @@ final class AppModel: ObservableObject {
         // showing the OLD A→B routes while lastPlanEndpoints pointed at the
         // NEW destination — a later filter toggle then appended routes to the
         // wrong destination into the visible list.
-        let routes = try await router.planRoutes(
+        var varietyNotice: String?
+        // A stop asked for on the way: the roads go through it (head and tail).
+        if let via, !walking {
+            let joined = try await router.planVia(
+                from: from, fromName: fromName, via: via.coordinate, to: to, toName: toName)
+            try superseded()
+            plannerNotice = nil
+            lastPlanEndpoints = (from, fromName, to, toName)
+            recents.record(name: toName, coordinate: to)
+            return joined
+        }
+        var routes = try await router.planRoutes(
             from: from, fromName: fromName, to: to, toName: toName,
             includeTollFree: routeFilters.contains(.noTolls),
             walking: walking)
         try superseded()
         if !walking {
             lastRouterAsk = (Self.routerAskKey(from, to, tollFree: routeFilters.contains(.noTolls)), Date())
+            let more = await router.addDetours(
+                to: routes, from: from, fromName: fromName, to: to, toName: toName,
+                legal: legalJudge())
+            routes = more.routes
+            varietyNotice = more.notice
+            try superseded()
         }
         // Apple's pedestrian router refuses long walks — but "too far to walk"
         // is not an answer. Route along LOCAL ROADS (avoid-highways: walkers
@@ -2827,7 +3276,7 @@ final class AppModel: ObservableObject {
             }
             return estimates
         }
-        plannerNotice = nil
+        plannerNotice = varietyNotice
         if !routes.isEmpty {
             lastPlanEndpoints = (from, fromName, to, toName)
             recents.record(name: toName, coordinate: to)
@@ -2976,6 +3425,12 @@ final class AppModel: ObservableObject {
             .store(in: &serviceSubscriptions)
         location.$denied.removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &serviceSubscriptions)
+        // The coloured slow stretch belongs to the road it was read on: any
+        // other route (a leg swap, a reroute off the line, the end of the
+        // trip) takes it off the map, with nothing waiting on the offer.
+        navigation.$route.map { $0?.id }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.trafficStretch = nil }
             .store(in: &serviceSubscriptions)
         location.$latest.dropFirst()
             .sink { [weak self] fix in
@@ -3150,7 +3605,7 @@ final class AppModel: ObservableObject {
                 defer { self.lastHabitFix = fix }
                 // Breadcrumbs record in EVERY mode — the offline way-back
                 // trail must exist before you realize you need it.
-                self.breadcrumbs.record(fix.coordinate)
+                if self.realDrive { self.breadcrumbs.record(fix.coordinate) }
                 // Speed history feeds the crash decision — kept in every
                 // mode so an impact right at GO still has "before" speed.
                 self.recordSpeed(fix)
@@ -3175,7 +3630,7 @@ final class AppModel: ObservableObject {
                 // A walk teaches nothing about the vehicle: it burned no fuel,
                 // and its pace dragged the speed and idle shape (and so the
                 // next drive's range and fuel stops) toward walking.
-                if self.navigation.route?.isWalk != true {
+                if self.navigation.route?.isWalk != true, self.realDrive {
                     self.vehicle.recordFix(
                         speedMps: max(fix.speed, 0),
                         deltaMeters: min(delta, 500))  // GPS jump guard
@@ -3192,8 +3647,10 @@ final class AppModel: ObservableObject {
                 self.refreshCloudFuelIfDue()
                 self.updateFuelRecommendation()
                 self.updateFuelWarning()  // last-chance matching-fuel stops
+                self.updateFuelLines()  // a yellow or red line crossed with no fill
                 self.updatePostedSpeedLimit(fix)  // the HUD speed sign
                 self.updateUpcomingLanes()  // lane row at the maneuver
+                self.updateLaneReminder(fix)  // "start moving over", "be in the lane"
                 self.updateCorridorWind(near: fix.coordinate)
                 // Saved corridors age out as they stop being useful:
                 // arrived, left far behind, or simply stale. Every 500 m —
@@ -3316,12 +3773,28 @@ final class AppModel: ObservableObject {
         smartcar.wantedVehicle = { [weak self] in
             self?.vehicle.profile.map { ($0.make, $0.model) }
         }
+        smartcar.signedIn = { LinkSetup.shared.smartcarConnected() }
         let key = yelpAPIKey
         Task { await YelpLink.shared.setKey(key) }
         let gKey = googlePlacesAPIKey
         Task { await GooglePlacesLink.shared.setKey(gKey) }
         Task { await self.smartcar.refreshData() }  // reconnects silently if tokens exist
         Self.shared = self
+        // "Hey Flows, play ...": the words after the phrase are a music ask,
+        // nothing else; said alone, FLOWS asks what to play.
+        WakePhraseListener.shared.onWake = { [weak self] said in
+            guard let self else { return }
+            let ask = said.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !ask.isEmpty {
+                self.playMusicAsk(ask)
+                return
+            }
+            VoiceAnnouncer.shared.announce("What do you want to hear?")
+            VoiceReply.shared.listenForDictation { [weak self] heard in
+                guard let heard, !heard.isEmpty else { return }
+                self?.playMusicAsk(heard)
+            }
+        }
     }
 
     /// Seamless towing auto-detect: poll the telemetry ladder each GPS tick;
@@ -3375,13 +3848,65 @@ final class AppModel: ObservableObject {
     /// Cumulative driving time since the last 30-minute break (HOS timer).
     @Published private(set) var drivingSeconds: Double = 0
     /// Prompt shown after a stop at a gas station: "Did you fill up?"
-    @Published var refuelPrompt = false
+    @Published var refuelPrompt = false {
+        didSet { fuelPrompt = refuelPrompt ? (fuelPrompt ?? FuelPrompt()) : nil }
+    }
+    // The prompts and plans the trip screens read (Core/TripSurface.swift).
+    @Published var fuelPrompt: FuelPrompt?
+    @Published var shortFuelPrompt: ShortFuelPrompt?
+    @Published var chargePrompt = false
+    @Published var trafficAheadPrompt: TrafficAheadPrompt?
+    /// The slow part of the road ahead while a jam is known; the map colours it.
+    @Published var trafficStretch: TrafficStretch?
+    @Published var tooLongPrompt: String?
+    @Published var fuelPlan: FuelPlan?
+    // A delivery from a link (Core/DeliverySurface.swift); memory only.
+    @Published var deliveryRun: DeliveryRun?
+    var deliveryPlan: DeliveryQuietPlan?
+    var deliveryPlanTask: Task<Void, Never>?
+    /// Why the last delivery link was refused, until the driver taps OK.
+    @Published var deliveryRefusal: String?
+    @Published var restState = RestState.rested
+    @Published var mealTimingOn: Bool =
+        UserDefaults.standard.object(forKey: "flows.mealTimingOn") as? Bool ?? true
+    {
+        didSet { UserDefaults.standard.set(mealTimingOn, forKey: "flows.mealTimingOn") }
+    }
+    /// The voice slot (V4); the system identifier is looked up from it.
+    @Published var voiceSlot: Int =
+        UserDefaults.standard.object(forKey: "flows.voiceSlot") as? Int
+        ?? VoiceChoices.defaultFemaleSlotValue
+    {
+        didSet {
+            UserDefaults.standard.set(voiceSlot, forKey: "flows.voiceSlot")
+            applyVoiceSlot()
+        }
+    }
+    /// Fuel stops the driver added to this trip, as mile marks on the route.
+    var fuelStops: [FuelStop] = []
+    /// The road whose fuel plan is drawn while planning (Trip Options with
+    /// Fuel stations open); nil draws none before the drive.
+    var fuelPlanRouteID: UUID?
+    /// Miles from the end of a road to its nearest fuel station, set when the
+    /// Fuel stations list for that road is ready.
+    var fuelMilesPastEnd: (routeID: UUID, miles: Double)?
+    /// The roads the last stop change put on the screen, so Trip Options can
+    /// stay open on the new road instead of closing.
+    var stopReplanRouteIDs: Set<UUID> = []
     /// Where the question was last put: one question a station visit (the
     /// arrival at an added gas stop asks, and the stop that follows there
     /// must not ask again).
     private var refuelAskedAt: CLLocation?
     private var lastClockFix: Date?
-    private var stoppedSince: Date?
+    private var stoppedSince: Date? {
+        didSet {
+            let standing = stoppedSince != nil
+            if standing != standingStill { standingStill = standing }
+        }
+    }
+    /// The car stands still at a place. The rest window stops breathing
+    /// then (D4): the driver has done what it asked.
+    @Published private(set) var standingStill = false
     /// Where that stop began. A stop is a place: a clock that only ended
     /// above 3 m/s ran on through half an hour of crawling in a jam (and
     /// through fixes with no speed at all), and that read as a rest break.
@@ -3415,9 +3940,102 @@ final class AppModel: ObservableObject {
         return HOSRules.status(drivingSeconds: drivingSeconds)
     }
 
+    private var lastRestFix: CLLocation?
+    private var tooLongShown = RestState.TooLong.none
+    private var dueShown = false
+    static let tooLongText =
+        "Drive safely, consider pulling over for a break. You've been driving without a stop for longer than recommended. You are worth more than a 10-minute delay."
+
+    private func restLog(now: Date) -> DriveLogSummary {
+        let store = DriveClockStore.shared
+        return DriveLogSummary(
+            isTruck: truckerUI, drivingSecondsSinceBreak: drivingSeconds,
+            milesSinceBreak: store.milesSinceBreak,
+            drivingSecondsSinceTenHoursOff: drivingInWindowSeconds,
+            secondsSinceWindowOpened: store.windowAge(now: now),
+            onRoadSecondsToday: store.onRoadSeconds,
+            sliderIntervalSeconds: tripRestMinutes * 60)
+    }
+
+    /// A drive's first reading, so "Rest in X mi" is up before the first fix.
+    func primeRestClock() {
+        let state = RestClock.evaluate(
+            restLog(now: Date()), tripMeters: navigation.route?.distanceMeters ?? .nan,
+            tripSeconds: navigation.route?.eta ?? .nan)
+        if state != restState { restState = state }
+    }
+
+    /// The rest clock (D4): feeds the drive log to `RestClock` and says the
+    /// "too long" notice once per level.
+    private func updateRestClock(fix: CLLocation) {
+        let meters = lastRestFix.map { min(fix.distance(from: $0), 500) } ?? 0
+        lastRestFix = fix
+        let store = DriveClockStore.shared
+        store.record(
+            now: fix.timestamp, meters: meters, moving: fix.speed > 3,
+            breakTaken: drivingSeconds == 0, offDuty: drivingInWindowSeconds == 0)
+        let state = RestClock.evaluate(
+            restLog(now: fix.timestamp), tripMeters: navigation.route?.distanceMeters ?? .nan,
+            tripSeconds: navigation.route?.eta ?? .nan)
+        if state != restState { restState = state }
+        // D4: too long without a stop (the rest is due) or on the road near ten
+        // hours: the plan's words, once for each time it begins.
+        let tooLongNow = state.phase == .due || state.tooLong != .none
+        if !tooLongNow {
+            tooLongShown = .none
+            dueShown = false
+        } else if (state.phase == .due && !dueShown) || (state.tooLong != .none && state.tooLong != tooLongShown) {
+            dueShown = state.phase == .due
+            tooLongShown = state.tooLong
+            tooLongPrompt = Self.tooLongText
+        }
+    }
+
+    private var fuelLinesHandled: [Bool] = []
+    private var fuelLineMile: Double?
+    private var fillsRecorded = 0
+    private var fillsAtLastLine = 0
+
+    /// D1: a yellow or red line crossed with no fill recorded since the last
+    /// one asks how full the tank is. Each line is asked once; an unanswered
+    /// question leaves the estimate alone.
+    func updateFuelLines() {
+        guard navigation.route?.isWalk != true, let plan = fuelPlan, !plan.points.isEmpty,
+            let along = navigation.guidance?.alongMeters
+        else { return }
+        let mile = along / 1609.344
+        defer { fuelLineMile = mile }
+        guard let previous = fuelLineMile else { return }
+        if fuelLinesHandled.count != plan.points.count {
+            fuelLinesHandled = (0..<plan.points.count).map {
+                $0 < fuelLinesHandled.count ? fuelLinesHandled[$0] : false
+            }
+        }
+        guard
+            let i = FuelPoints.crossed(
+                previous: previous, current: mile, marks: plan.points.map(\.mile),
+                handled: fuelLinesHandled)
+        else { return }
+        fuelLinesHandled[i] = true
+        let filled = fillsRecorded > fillsAtLastLine
+        fillsAtLastLine = fillsRecorded
+        // A fill was written down since the last line: the tank is known.
+        guard !filled, vehicle.telemetry().fuelFraction == nil, notifyFuel else { return }
+        fuelPrompt = FuelPrompt(lineIndex: i, colour: plan.points[i].colour)
+    }
+
+    private func resetFuelLines() {
+        fuelLinesHandled = []
+        fuelLineMile = nil
+        fillsAtLastLine = fillsRecorded
+    }
+
     private func updateDrivingClocks(fix: CLLocation) {
         let now = fix.timestamp
-        defer { lastClockFix = now }
+        defer {
+            lastClockFix = now
+            updateRestClock(fix: fix)
+        }
         // The car answered for itself while the question was up.
         if refuelPrompt, vehicle.telemetry().fuelFraction != nil { refuelPrompt = false }
         // No fixes across a stop (the app closed or suspended) is the stop
@@ -3509,8 +4127,13 @@ final class AppModel: ObservableObject {
     /// changes nothing. There is no other way to close the question: closing
     /// it used to count as a full tank.
     func answerRefuelPrompt(didFill: Bool, levelNow: Double = 1) {
-        if didFill { vehicle.setFuelLevel(levelNow) }
+        if didFill {
+            vehicle.setFuelLevel(levelNow)
+            fillsRecorded += 1
+        }
         refuelPrompt = false
+        // The fill is what moves the fuel lines on the drive.
+        recomputeFuelPlan()
     }
 
     /// Arrived at a gas stop the driver added. The car's own reading says
@@ -3524,6 +4147,7 @@ final class AppModel: ObservableObject {
             refuelAskedAt = location.latest
         } else {
             vehicle.filledUp()
+            fillsRecorded += 1
         }
     }
 
@@ -3572,6 +4196,8 @@ final class AppModel: ObservableObject {
         EverydayPlaces.shared.erase()
         recents.erase()
         ChoiceLogStore.shared.erase()
+        ChargeAskStore.shared.erase()
+        DriveClockStore.shared.erase()
         vehicle.resetDrivingHabits()  // before the profile they were loaded from
         DrivingProfileStore.shared.erase()
         // Where the driver has actually BEEN: the breadcrumb trail, the
@@ -3591,8 +4217,16 @@ final class AppModel: ObservableObject {
         vehicle.eraseRefuelLearning()
         BufferMemory.shared.erase()
         AlertLengthMemory.shared.erase()  // which alerts were seen, and how long they ran
+        // The weather readings per ZIP stay (owner, 2026-11-17): the erase is
+        // for what FLOWS knows about the person, and those are weather
+        // numbers, not habits. They live in the records file (RiskRecords).
+        RadioHabits.shared.erase()  // which radio types, kinds and playlists were played
+        StopHabits.shared.erase()  // which stops were added from the lists, and their cost
         drivingInWindowSeconds = 0
         drivingSeconds = 0
+        restState = .rested
+        tooLongPrompt = nil
+        lastRestFix = nil
         UserDefaults.standard.removeObject(forKey: "flows.hos.window")
         UserDefaults.standard.removeObject(forKey: "flows.hos.windowAt")
         lastDrivingFix = nil
@@ -3967,8 +4601,12 @@ final class AppModel: ObservableObject {
         // and at 60 mph the Overpass round trip never fit inside a second,
         // so the lookup was killed and restarted the whole way in, and lane
         // guidance never appeared at all.
+        // A highway exit is looked up from farther out: its reminder to move
+        // over starts up to two miles before it, and the count of lanes to
+        // cross sets how soon (LaneTiming).
+        let isExit = LaneTiming.kindAndSide(instruction: g.instruction, speedMps: 29).kind == .exit
         guard upcomingLanes.isEmpty, g.stepIndex != laneLookupStepInFlight,
-            g.distanceToManeuver < 1_600,
+            g.distanceToManeuver < (isExit ? 4_000 : 1_600),
             let point = navigation.coordinateAhead(meters: g.distanceToManeuver)
         else { return }
         let step = g.stepIndex
@@ -3979,6 +4617,71 @@ final class AppModel: ObservableObject {
                 self.navigation.guidance?.stepIndex == step
             else { return }
             if self.upcomingLanes != lanes { self.upcomingLanes = lanes }
+        }
+    }
+
+    // MARK: lane reminders (owner, 2026-11-17)
+
+    /// "Start moving to the right lane for your exit." and then "Be in the
+    /// right lane for your exit.": shown under the directions, and said once
+    /// each. Only ever the side of the next exit or turn; FLOWS does not send
+    /// a driver to a fast lane.
+    @Published private(set) var laneReminder: String?
+    /// True through the "start moving over" phase: the lit lane arrow pulses.
+    @Published private(set) var laneMoving = false
+    private var laneTracker = LaneReminderTracker()
+    private var laneExitsTask: Task<Void, Never>?
+    private var laneExitsStepInFlight = -1
+    private var laneSpoken: (step: Int, phase: LaneTiming.Phase) = (-1, .none)
+
+    private func clearLaneReminder() {
+        if laneReminder != nil { laneReminder = nil }
+        if laneMoving { laneMoving = false }
+        laneTracker.reset()
+        laneExitsTask?.cancel()
+        laneExitsStepInFlight = -1
+        laneSpoken = (-1, .none)
+    }
+
+    private func updateLaneReminder(_ fix: CLLocation) {
+        guard mode == .navigating, !walkingMode, !isPassengerTransit,
+            let g = navigation.guidance, !g.isOffRoute
+        else {
+            clearLaneReminder()
+            return
+        }
+        let reminder = laneTracker.update(
+            step: g.stepIndex, instruction: g.instruction, distance: g.distanceToManeuver,
+            speedMps: fix.speed >= 0 ? fix.speed : .nan, lanes: upcomingLanes)
+        if laneReminder != reminder?.text { laneReminder = reminder?.text }
+        let moving = reminder?.phase == .move
+        if laneMoving != moving { laneMoving = moving }
+        // Said once per phase, and not on top of the turn itself: inside
+        // 200 m the direction is being spoken.
+        if let reminder, speakTurns, (reminder.step, reminder.phase) != laneSpoken,
+            g.distanceToManeuver > 200
+        {
+            laneSpoken = (reminder.step, reminder.phase)
+            VoiceAnnouncer.shared.announce(reminder.text, topic: SpeechTopic.lane)
+        }
+        // A highway exit inside four miles: count the exits between here and
+        // it, once, so the reminder shrinks where exits come close together.
+        // A failed lookup settles on the default two miles and one mile.
+        guard laneTracker.needsExits(step: g.stepIndex), laneExitsStepInFlight != g.stepIndex
+        else { return }
+        let step = g.stepIndex
+        laneExitsStepInFlight = step
+        let stretch = min(g.distanceToManeuver, LaneTiming.lookAheadMeters)
+        let reach = stretch + LaneTiming.ownExitSlackMeters
+        let route = navigation.pointsAhead(meters: reach)
+        laneExitsTask?.cancel()
+        laneExitsTask = Task { [weak self] in
+            let junctions = await LiveHazardFeedFetcher.shared.motorwayJunctions(around: route)
+            guard let self, !Task.isCancelled, self.mode == .navigating else { return }
+            let exits = junctions.map {
+                LaneTiming.exitsAhead(route: route, junctions: $0, withinMeters: reach)
+            }
+            self.laneTracker.settle(step: step, exits: exits, stretchMeters: stretch)
         }
     }
 
@@ -4191,7 +4894,7 @@ final class AppModel: ObservableObject {
         let routeAhead: [CLLocationCoordinate2D] =
             navigation.route.map { planned in
                 let parts = RouteService.corridorPartition(
-                    of: planned.route.polyline,
+                    of: planned.fullPolyline,
                     everyMeters: 4_000)
                 var sampleAlong = 0.0
                 var ahead: [CLLocationCoordinate2D] = []
@@ -4272,7 +4975,20 @@ final class AppModel: ObservableObject {
     /// usual area): a Mac without location showed "From: Home (no GPS)"
     /// and still refused every favorite chip.
     @discardableResult
-    func planToFavorite(_ fav: FavoriteAddress) async -> [PlannedRoute]? {
+    func planToFavorite(_ saved: FavoriteAddress) async -> [PlannedRoute]? {
+        var fav = saved
+        // Saved with words only: look the address up now, and keep the point
+        // when one is found.
+        if !fav.isLocated {
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = fav.address ?? fav.name
+            guard
+                let item = try? await MKLocalSearch(request: request).start().mapItems.first
+            else { return nil }
+            fav.latitude = item.placemark.coordinate.latitude
+            fav.longitude = item.placemark.coordinate.longitude
+            favorites.add(fav)
+        }
         guard
             let start = effectivePosition.map({ (coordinate: $0, label: "Current location") })
                 ?? bestKnownPosition
@@ -4317,7 +5033,8 @@ final class AppModel: ObservableObject {
         // the planner cleared it, so a trip planned by Siri, CarPlay or a
         // favourite showed the old stop and GO drove there first. (The same
         // trip replanned on foot or by car puts it back: replanForMode.)
-        plannedStop = nil
+        plannedStops = []
+        stopBaseRoute = nil
         // Apply the driver's learned pace to every ETA before anything reads
         // them — so the correction reaches the cards, the cost estimates
         // derived from ETA, the ranking, AND the arrival-time reasoning that
@@ -4325,6 +5042,7 @@ final class AppModel: ObservableObject {
         // estimates already carry their own override and are left alone.
         routeChoices = RouteService.applyPersonalPace(
             routes, multiplier: DrivingProfileStore.shared.etaMultiplier)
+        windSearch = nil
         heldChoiceFeeds = [:]
         // A trip planned while another is being driven (Siri's Start a trip,
         // CarPlay's Where to) must not take the drive screen down. Choosing
@@ -4340,8 +5058,6 @@ final class AppModel: ObservableObject {
             return
         }
         resetTransitTrip()
-        touristCountTask?.cancel()  // counts belong to the routes they swept
-        touristCounts = [:]
         restoreTransientPanels()  // fresh choices bring the trip menus back
         // The vehicle-limits card opens on its own only for a driver who
         // uses it (trucker mode, towing, or the limits on 3 of the last 10
@@ -4356,13 +5072,10 @@ final class AppModel: ObservableObject {
         {
             _ = collapsedPanels.insert("sliders")
         }
-        // mode BEFORE the highlight: highlightedRouteID's didSet re-searches
-        // tourist stops only while .choosing, and it used to run one line
-        // too early, while mode was still .planning.
         mode = .choosing
         highlightIsDriverChoice = false
         // The first route the filters leave on the list — at rush hour the
-        // fastest often fails Avoid traffic, and highlighting it framed and
+        // fastest often fails the traffic rule, and highlighting it framed and
         // coloured a route no card showed. Nothing passing keeps the old
         // first pick until scoring settles the list.
         // With nothing passing (No highways where every road touches one),
@@ -4370,7 +5083,6 @@ final class AppModel: ObservableObject {
         highlightedRouteID =
             filteredChoices.first?.id ?? closestChoice?.id
             ?? routeChoices.first?.id
-        if routeFilters.contains(.tourist) { refreshTouristCounts() }
         filterCardsHidden = false  // fresh choices bring the slider card back
         // A fresh plan invalidates any staged spoken yes. Without this, a
         // driver who asks Siri for one destination, dislikes it and plans
@@ -4575,6 +5287,9 @@ final class AppModel: ObservableObject {
 
     private func hydrateRouteRisk() async {
         await scoreRouteWeather(onlyUnscored: false, ladder: false)
+        // Its own task: a new road it finds restarts this pass, which would
+        // cancel the search from inside itself.
+        if !Task.isCancelled { Task { await self.searchPastWind() } }
         // The retry ladder runs BESIDE phase 2, not before it: one route
         // with a missing weather cell held every route's bridge, grade and
         // flood-zone checks back for up to two and a half minutes.
@@ -4763,6 +5478,12 @@ final class AppModel: ObservableObject {
         RouteFilter.closestMatch(in: passableChoices, filters: judgingFilters, limits: judgingLimits)
     }
 
+    /// Whether `id` is a road the driver is being offered right now (shown
+    /// under the filters, or the closest match when none fits).
+    func isOffered(_ id: PlannedRoute.ID) -> Bool {
+        RouteFilter.stillOffered(id, shown: filteredChoices.map(\.id), closest: closestChoice?.id)
+    }
+
     /// Full FLOWS scoring for ONE route — alerts, field blend, segments,
     /// summary numbers. Used by the choices hydration AND by every leg swap
     /// (added stop, escalation reroute, resume-to-destination) so the nav map
@@ -4891,7 +5612,7 @@ final class AppModel: ObservableObject {
         var r = input
         // Partition once: boundaries feed the weather scorer, the
         // between-boundary runs become map-drawable segments.
-        let part = RouteService.corridorPartition(of: r.route.polyline, everyMeters: everyMeters)
+        let part = RouteService.corridorPartition(of: r.fullPolyline, everyMeters: everyMeters)
 
         // Corridor bbox for the flood-evidence fetches.
         let sampleLats = part.samples.map(\.latitude)
@@ -5002,11 +5723,17 @@ final class AppModel: ObservableObject {
             .info, "plan",
             "scored \(score.samples.count) samples in \((Date().timeIntervalSince(blendStart) * 1000).fixed(0)) ms")
         r.familyPeaks = peaks
+        r.headwindMph = RouteWind.meanHeadwindMph(
+            samples: part.samples, forecasts: onDevice.mapValues { $0.0 })
+        r.peakGustMph = RouteWind.peakGustMph(forecasts: onDevice.mapValues { $0.0 })
+        let windy = RouteWind.windy(samples: part.samples, forecasts: onDevice.mapValues { $0.0 })
+        r.windySamples = windy.points
+        r.windyStretch = windy.stretch
         r.alertCoverage = score.coverage
         r.alertHeadlines = score.headlines
         r.alertEvents = score.events
         r.throughClosedRoad = HazardFeedScores.routeThroughClosure(
-            FasterRoutePolicy.coordinates(of: r.route.polyline), closures: corridorRoads)
+            FasterRoutePolicy.coordinates(of: r.fullPolyline), closures: corridorRoads)
         r.closuresChecked = closureAnswer.complete
         r.alertPolygons = score.alertPolygons
         r.riskSamples = blended
@@ -5096,7 +5823,7 @@ final class AppModel: ObservableObject {
     /// because Overpass and EPQS on a long corridor take 30 s+ and the GO
     /// gate keys on the SAFETY verdict — the weather band must not wait for
     /// bridge heights.
-    private func attributeScored(_ input: PlannedRoute) async -> PlannedRoute {
+    func attributeScored(_ input: PlannedRoute) async -> PlannedRoute {
         var r = input
         // The weather pass already partitioned this polyline at the same
         // 40 km spacing and its riskSamples sit ON those boundaries — reuse
@@ -5105,15 +5832,15 @@ final class AppModel: ObservableObject {
         // partitions.
         let corridorSamples =
             input.riskSamples.isEmpty
-            ? RouteService.corridorPartition(of: r.route.polyline, everyMeters: 40_000).samples
+            ? RouteService.corridorPartition(of: r.fullPolyline, everyMeters: 40_000).samples
             : input.riskSamples.map(\.coordinate)
         let routeLength = r.distanceMeters
         let gradeSpacing = max(10_000.0, routeLength / 60)
-        let gradeSamples = RouteService.samplePoints(of: r.route.polyline, everyMeters: gradeSpacing)
+        let gradeSamples = RouteService.samplePoints(of: r.fullPolyline, everyMeters: gradeSpacing)
         let femaSamples = corridorSamples.enumerated()
             .filter { $0.offset % 2 == 0 }.map(\.element)  // every ~80 km
             .prefix(25)
-        let boxes = Self.corridorBoxes(corridorSamples)
+        let boxes = RouteAttributes.corridorBoxes(line: FasterRoutePolicy.coordinates(of: r.fullPolyline))
 
         // One batched request for the whole coarse profile (was one EPQS
         // request per sample).
@@ -5126,7 +5853,7 @@ final class AppModel: ObservableObject {
             for await v in group { out.append(v) }
             return out
         }
-        async let restrictionList = RouteAttributeFetcher.shared.postedRestrictions(inBoxes: boxes)
+        async let restrictionList = RouteAttributeFetcher.shared.postedRestrictions(alongBoxes: boxes)
 
         // COARSE grade first (10 km spacing) — that alone smooths mountain
         // switchbacks into near-zero ("Appalachian routes showed null
@@ -5140,7 +5867,7 @@ final class AppModel: ObservableObject {
         // segments spliced in where the terrain has real relief.
         var table = GradeProfile.segments(elevations: coarseElevs, spacingMeters: gradeSpacing)
         let refined = await Self.refineGrade(
-            polyline: r.route.polyline, coarseElevations: coarseElevs,
+            polyline: r.fullPolyline, coarseElevations: coarseElevs,
             spacing: gradeSpacing)
         if let refined {
             r.maxGradePercent = max(coarse ?? 0, refined.maxPercent)
@@ -5150,19 +5877,28 @@ final class AppModel: ObservableObject {
         r.gradeProfile = table
         // Where the steep-grade signs stand, resolved here once — the map
         // used to walk the full polyline per frame.
-        r.steepMarkers = RouteService.steepMarkers(of: r.route.polyline, profile: table)
+        r.steepMarkers = RouteService.steepMarkers(of: r.fullPolyline, profile: table)
         let fema = (await femaHits).compactMap { $0 }
         r.femaFloodFraction =
             fema.isEmpty
             ? nil
             : Double(fema.filter { $0 }.count) / Double(fema.count)
+        // BRIDGES: the federal table on the device answers first and needs no
+        // network; the posted signs below add to it.
+        let bridges = BridgeTable.rows(steps: r.directionSteps)
+        // Where the records do not say whether the road goes over or under a
+        // bridge, the map's shape of that bridge does (owner, 2026-11-18:
+        // "fill the huge bridge information gap").
+        r.bridgeRows = await BridgeTable.settled(
+            rows: bridges.rows, line: FasterRoutePolicy.coordinates(of: r.fullPolyline))
+        r.bridgeCover = bridges.cover
         if let found = await restrictionList {
             // ON-ROUTE only: a posted limit restricts the route when it sits
             // on a public road the route drives along. Garages, driveways and
             // roads crossing under or over it don't count — the old rule
             // (within 60 m of a point every 250 m) read a 6 ft garage bar as
             // I-65's clearance and failed every route into downtown Milwaukee.
-            let line = FasterRoutePolicy.coordinates(of: r.route.polyline)
+            let line = FasterRoutePolicy.coordinates(of: r.fullPolyline)
             r.clearancesMeters = zip(
                 found.clearances,
                 RouteAttributes.onRoute(found.clearances, route: line)
@@ -5173,6 +5909,22 @@ final class AppModel: ObservableObject {
                 RouteAttributes.onRoute(found.weights, route: line)
             )
             .filter(\.1).map(\.0.value)
+            // TOLLS: the stretches of this road that run on a toll road, a
+            // rough dollar figure for them, and where each one starts (the
+            // map's blue marks). A road Apple calls tolled with no toll road
+            // found stays unknown: "Tolls" with no dollars, never "$0".
+            let toll = RouteAttributes.tollStretches(found.tolls, route: line)
+            if !toll.stretches.isEmpty {
+                r.tollEstimateUSD = toll.usd
+                r.tollMarks = toll.stretches.compactMap {
+                    r.point(atMile: $0.start / 1609.344)?.coordinate
+                }
+            } else if !r.hasTolls {
+                r.tollEstimateUSD = 0
+            }
+            // INSPECTIONS: where a border-control post stands on this road.
+            r.inspectionMarks = RouteAttributes.inspectionStops(found.posts, route: line)
+                .compactMap { r.point(atMile: $0 / 1609.344)?.coordinate }
         } else {
             r.clearanceDataUnavailable = true  // every endpoint failed
         }
@@ -5185,7 +5937,7 @@ final class AppModel: ObservableObject {
         {
             let intervalMeters = max(range * 0.6 * 1609.344, 40_000)
             let checkpoints = RouteService.samplePoints(
-                of: r.route.polyline, everyMeters: intervalMeters)
+                of: r.fullPolyline, everyMeters: intervalMeters)
             var gapAtMile: Double?
             var uncheckedAtMile: Double?
             for (i, pt) in checkpoints.enumerated().dropFirst() {
@@ -5276,29 +6028,6 @@ final class AppModel: ObservableObject {
         return (best, fineSegments)
     }
 
-    /// Corridor bounding boxes (~5 chunks, ±0.03° padding) for the Overpass
-    /// low-clearance sweep.
-    private static func corridorBoxes(
-        _ samples: [CLLocationCoordinate2D]
-    ) -> [(s: Double, w: Double, n: Double, e: Double)] {
-        guard !samples.isEmpty else { return [] }
-        let chunkSize = max(samples.count / 5, 1)
-        var boxes: [(s: Double, w: Double, n: Double, e: Double)] = []
-        var i = 0
-        while i < samples.count {
-            let chunk = samples[i..<min(i + chunkSize + 1, samples.count)]
-            let lats = chunk.map(\.latitude)
-            let lons = chunk.map(\.longitude)
-            boxes.append(
-                (
-                    s: lats.min()! - 0.03, w: lons.min()! - 0.03,
-                    n: lats.max()! + 0.03, e: lons.max()! + 0.03
-                ))
-            i += chunkSize
-        }
-        return boxes
-    }
-
     private static func pathLength(_ coords: [CLLocationCoordinate2D]) -> Double {
         guard coords.count > 1 else { return 0 }
         var total = 0.0
@@ -5318,7 +6047,7 @@ final class AppModel: ObservableObject {
         // This method used to clear `routeChoices` on the next line and keep
         // nothing — the comparison set, and with it the ability to learn any
         // time-versus-risk exchange rate, was thrown away every trip.
-        if routeChoices.count > 1 {
+        if routeChoices.count > 1, realDrive {
             let fastest = FastestRoute.eta(routeChoices.map(\.eta)) ?? route.eta
             ChoiceLogStore.shared.record(
                 kind: "route",
@@ -5372,6 +6101,8 @@ final class AppModel: ObservableObject {
         upcomingLeg = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
+        drivePins = []
         // …and so does its transit overlay. present() cancels these; select()
         // did not, so a rail itinerary still computing when the driver hit GO
         // could land mid-drive and flip an active drive into passenger mode,
@@ -5419,6 +6150,8 @@ final class AppModel: ObservableObject {
         tripLearningErased = false
         mode = .navigating
         startLeg(route, resetsNeeds: !drivingOn)
+        primeRestClock()
+        askChargeIfDue()
         // A round trip heads back from the destination once it is reached
         // ("Head back" on the arrival banner), to where this leg begins.
         roundTripHome =
@@ -5427,9 +6160,26 @@ final class AppModel: ObservableObject {
             : nil
         // A stop chosen on the route screen: drive there first, then on —
         // the same chaining as a stop added while driving.
-        if let stop = plannedStop {
-            plannedStop = nil
-            Task { [weak self] in _ = await self?.addStop(stop) }
+        // Every stop is driven in order: the first now, the rest queued.
+        let stops = plannedStops
+        plannedStops = []
+        stopBaseRoute = nil
+        drivePins = stops
+        if let first = stops.first {
+            stopQueue = stops.dropFirst().map { ($0.item.placemark.coordinate, $0.name, $0.isFuel) }
+            Task { [weak self] in
+                guard let self else { return }
+                if await self.addStop(first.item) == false {
+                    // The stops are not driven, so their pins go too.
+                    self.stopQueue = []
+                    self.drivePins = []
+                } else if first.isFuel, self.pendingStopName == first.name {
+                    // A station picked in Fuel stations is a fill-up even when
+                    // its map item carries no gas category: arriving asks the
+                    // fuel question.
+                    self.pendingStopKind = .gas
+                }
+            }
         }
         askForTripPermissionsIfNeeded()  // lock-screen warnings + crash reply, at the first GO
         maybeOfferTripShare()  // a 200+ mile route triggers right at GO
@@ -5445,7 +6195,7 @@ final class AppModel: ObservableObject {
     /// real between-towns run (CorridorRetention decides). A corridor to the
     /// same destination replaces the previous one rather than stacking.
     private func recordOfflineCorridor(for route: PlannedRoute) {
-        let poly = route.route.polyline
+        let poly = route.fullPolyline
         let n = poly.pointCount
         guard n > 1 else { return }
         let coords = poly.coordinateList
@@ -5453,6 +6203,70 @@ final class AppModel: ObservableObject {
             coordinates: coords,
             destinationName: route.destinationName,
             tripMeters: route.distanceMeters)
+    }
+
+    // MARK: D2 — was the electric car charged at Home?
+
+    /// Home, when the driver saved one.
+    private var homeCoordinate: CLLocationCoordinate2D? {
+        favorites.favorites.first(where: { $0.symbol == .home && $0.isLocated })?.coordinate
+    }
+
+    /// At Home, or at the place the last trip ended at when that place has no
+    /// business or point of interest (a long stay there counts too).
+    private func isAtChargeStay(_ here: CLLocationCoordinate2D?) -> Bool {
+        if isAtHome(here) { return true }
+        guard let here, let stay = ChargeAskStore.shared.stayCoordinate else { return false }
+        let at = CLLocationCoordinate2D(latitude: stay.latitude, longitude: stay.longitude)
+        return POIRanking.meters(here, at) <= ChargeAsk.homeRadiusMeters
+    }
+
+    private func isAtHome(_ here: CLLocationCoordinate2D?) -> Bool {
+        guard let here, let home = homeCoordinate else { return false }
+        return POIRanking.meters(here, home) <= ChargeAsk.homeRadiusMeters
+    }
+
+    /// A trip is starting: ask once if the car sat long at Home and its
+    /// charge cannot be read, then start the next stay fresh.
+    func askChargeIfDue() {
+        let store = ChargeAskStore.shared
+        let here = location.coordinate
+        guard isAtChargeStay(here) else {
+            store.leftHome()
+            return
+        }
+        let now = Date()
+        let fresh = smartcar.fuelReading.map { now.timeIntervalSince($0.at) < 900 } ?? false
+        let readable = fresh || vehicle.telemetry().fuelFraction != nil
+        let dwell = ChargeAsk.dwell(arrivedHomeAt: store.arrivedHomeAt, now: now, atHomeNow: true)
+        if ChargeAsk.shouldAsk(
+            isElectric: vehicle.profile?.fuelType == .electric, chargeReadable: readable,
+            homeDwellSeconds: dwell, alreadyAsked: store.asked), store.stayCounts
+        {
+            chargePrompt = true
+        }
+        store.leftHome()
+    }
+
+    /// Looks for a business or point of interest within 100 m of where the
+    /// trip ended; a failed search leaves the stay counting.
+    private func checkStayForPOI(_ here: CLLocationCoordinate2D) async {
+        let request = MKLocalPointsOfInterestRequest(center: here, radius: 100)
+        guard let reply = try? await MKLocalSearch(request: request).start() else { return }
+        ChargeAskStore.shared.setStayHasPOI(!reply.mapItems.isEmpty)
+    }
+
+    /// A trip ended: at Home the stay starts; anywhere else it is over.
+    private func noteTripEndForCharge() {
+        let store = ChargeAskStore.shared
+        if isAtHome(location.coordinate) {
+            store.arrivedHome(at: Date())
+        } else if let here = location.coordinate {
+            store.arrivedElsewhere(at: Date(), latitude: here.latitude, longitude: here.longitude)
+            Task { [weak self] in await self?.checkStayForPOI(here) }
+        } else {
+            store.leftHome()
+        }
     }
 
     func endNavigation() {
@@ -5464,6 +6278,7 @@ final class AppModel: ObservableObject {
         // this road takes 1.5x as long in CLEAR weather, and inflated every
         // future estimate for it.
         learnTripDuration()  // teach the delay model what this drive cost
+        noteTripEndForCharge()
         tripGeneration += 1
         Self.clearNotices()  // the trip's lock-screen warnings go with it
         tripClosures = []
@@ -5486,6 +6301,10 @@ final class AppModel: ObservableObject {
         walkingRefinedPath = []
         walkRefineAnchor = nil
         navigation.stop()
+        // The low-fuel lines and their pump marks belong to the drive; the
+        // plan was only rebuilt on a route change, so they stayed on the map.
+        fuelStops = []
+        recomputeFuelPlan()
         // Review finding: the corridor watch loop outlived navigation (its
         // Task kept polling NWS on the planning screen) — stop it here.
         alerts.endCorridorWatch()
@@ -5502,6 +6321,8 @@ final class AppModel: ObservableObject {
         finalDestination = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
+        drivePins = []
         upcomingLeg = nil
         roundTripHome = nil
         headingBack = false
@@ -5521,6 +6342,7 @@ final class AppModel: ObservableObject {
         upcomingLanes = []
         laneLookupStep = -1
         laneLookupStepInFlight = -1
+        clearLaneReminder()
         postedSpeedLimitMph = nil
         lastLimitPoint = nil
         lastLimitStep = nil
@@ -5536,6 +6358,11 @@ final class AppModel: ObservableObject {
         refuelPrompt = false
         refuelPromptShownAt = nil
         refuelAskedAt = nil
+        resetFuelLines()
+        lastRestFix = nil
+        tooLongPrompt = nil
+        tooLongShown = .none
+        dueShown = false
         upcomingSteepGrade = nil
         workZonesAhead = 0
         workZoneRoad = nil
@@ -5558,6 +6385,7 @@ final class AppModel: ObservableObject {
         roadEfficiency.flush()  // bank the last measured stretch
         mode = .planning
         watch.sendEnded()
+        deliveryDriveEnded()
     }
 
     // MARK: escalating-risk reroute (driver-approved)
@@ -5674,6 +6502,9 @@ final class AppModel: ObservableObject {
         // it feeds the seasonal model's predicted-vs-observed record.
         tripObservedPeak = max(tripObservedPeak, peakR)
         carryDismissals(score)
+        forceWeatherRadioIfInRed(
+            samples: score.samples.map(\.coordinate), alertIDs: score.samples.map(\.alertID),
+            risks: sampleRisks)
         if notifyImminent { updateImminentWarning(from: score) }
         // Reverse-geocode the current state on corridor updates — the
         // trucker radio retune AND the DOT work-zone feed both key off it.
@@ -5940,7 +6771,8 @@ final class AppModel: ObservableObject {
             incidentCoordinate: incident,
             onset: alert.onset,
             expires: alert.expires,
-            severityScore: alert.severityScore)
+            severityScore: alert.severityScore,
+            motion: alert.motion)
         warning.threatRank = hit.threatRank
         if let cached = reachSpeeds[alert.id] {
             warning.reachSpeedMph = cached
@@ -6141,6 +6973,8 @@ final class AppModel: ObservableObject {
         upcomingLeg = nil
         pendingStopName = nil
         pendingStopKind = nil
+        stopQueue = []
+        drivePins = []
         if let feeds = scored.first(where: { $0.route.id == best.id })?.feeds {
             adoptCorridorFeeds(feeds)
         }
@@ -6232,6 +7066,8 @@ final class AppModel: ObservableObject {
         // only a trip start or a stop (`resetsNeeds`) restarts them
         // (TripNeeds.milesSinceStop). Read before the engine takes the leg.
         let stopped = resetsNeeds || navigation.route == nil
+        if navigation.route == nil { fuelStops = [] }
+        Task { @MainActor [weak self] in self?.recomputeFuelPlan() }
         tripNeedsMilesBeforeLeg = TripNeeds.milesSinceStop(
             beforeLeg: tripNeedsMilesBeforeLeg,
             drivenOnLastLegMeters: navigation.guidance?.alongMeters ?? 0, stopped: stopped)
@@ -6241,13 +7077,16 @@ final class AppModel: ObservableObject {
                 leg.eta > 0
                 ? (leg.distanceMeters / 1609.344) / (leg.eta / 3600) : 55
         }
-        lastRouteRect = leg.route.polyline.boundingMapRect
+        lastRouteRect = leg.fullPolyline.boundingMapRect
         legStartedAt = Date()
         legStoppedBefore = stoppedSoFar
         // The learner corrects the router's time; it must be trained on the
         // router's time, not on its own last correction — otherwise every
         // arrival compounds the multiplier that produced the prediction.
-        legPredictedSeconds = leg.isWalkingEstimate ? leg.eta : leg.route.expectedTravelTime
+        legPredictedSeconds =
+            leg.isWalkingEstimate
+            ? leg.eta
+            : leg.route.expectedTravelTime + leg.tails.reduce(0) { $0 + $1.route.expectedTravelTime }
         // A fresh leg has no spoken turns yet.
         lastSpokenTurnStep = -1
         turnNearSpoken = false
@@ -6328,7 +7167,7 @@ final class AppModel: ObservableObject {
                 let horizon = min(remaining, 160_934.0)
                 let target =
                     TrafficCadence.pointAlong(
-                        polyline: leg.route.polyline,
+                        polyline: leg.fullPolyline,
                         from: self.navigation.guidance?.alongMeters ?? 0,
                         meters: horizon) ?? Self.lastCoordinate(of: leg) ?? fix
                 let scaledBaseline = remaining > 0 ? baseline * horizon / remaining : baseline
@@ -6359,6 +7198,54 @@ final class AppModel: ObservableObject {
                 // own (owner item 9). Gating it here left a driver who hid
                 // the chips sitting in a jam with an equally safe way round.
                 let newDelay = delay >= 8 ? Int(delay.rounded()) : nil
+                // The jam is read on every check while it lasts: the map's
+                // slow stretch follows it whatever the notice switch says;
+                // the switch gates only what is said and shown.
+                if newDelay != nil,
+                    let jam = TrafficAhead.jam(
+                        expectedSeconds: eta.expectedTravelTime, typicalSeconds: scaledBaseline,
+                        routeMeters: horizon, learnedDelaySeconds: learned * 60)
+                {
+                    let fresh = self.trafficDelayMinutes == nil
+                    // Where the slowdown starts is read from the road ahead,
+                    // leg by leg. When it cannot be placed FLOWS is not sure
+                    // enough to say anything (D3): no pop-up, no voice, no
+                    // coloured stretch.
+                    let toJam = await self.minutesToJamStart(
+                        from: fix, leg: leg, horizon: horizon, scaledBaseline: scaledBaseline)
+                    if Task.isCancelled { return }
+                    let typical = TrafficAhead.typicalMph(
+                        typicalSeconds: scaledBaseline, routeMeters: horizon)
+                    // The map colours the slow part: it starts where the jam
+                    // does and is as long as its delay says.
+                    if let toJam, let typical, self.navigation.route?.id == leg.id,
+                        let length = TrafficAhead.stretchMeters(
+                            delaySeconds: jam.delayMinutes * 60, jamMph: jam.mph,
+                            typicalMph: typical)
+                    {
+                        let start = (self.navigation.guidance?.alongMeters ?? 0) + toJam.meters
+                        self.trafficStretch = TrafficStretch(
+                            startMeters: start, endMeters: start + length,
+                            jamMph: jam.mph, typicalMph: typical)
+                    } else {
+                        self.trafficStretch = nil
+                    }
+                    if fresh, self.notifyTraffic, let toJam {
+                        let area = TrafficArea(fix)
+                        let steps = stride(from: 0.0, through: 120.0, by: 15.0).map { minutesAhead in
+                            Double(
+                                self.trafficModel.predictedDelayMinutes(
+                                    routerSeconds: scaledBaseline, area: area,
+                                    roadClass: self.currentRoadClass,
+                                    weather: self.currentTrafficWeather,
+                                    at: Date().addingTimeInterval(minutesAhead * 60))) * 60
+                        }
+                        self.raiseTrafficAhead(
+                            mph: jam.mph, delayMinutes: jam.delayMinutes,
+                            clearMinutes: TrafficAhead.clearMinutes(predictedDelaysSeconds: steps),
+                            toJamMinutes: toJam.minutes)
+                    }
+                }
                 // A FRESH jam is weighed once (not every re-measure of the
                 // same jam): a faster road is taken, offered or refused, and
                 // an offer is spoken once. A jam with nothing to take, an
@@ -6381,6 +7268,78 @@ final class AppModel: ObservableObject {
                 self.trafficDelayMinutes = newDelay
             }
         }
+    }
+
+    /// True on an iPhone: the phone says a jam out loud and shows no pop-up.
+    static var isPhoneIdiom: Bool {
+        #if os(macOS)
+            return false
+        #else
+            return UIDevice.current.userInterfaceIdiom == .phone
+        #endif
+    }
+
+    /// A jam is ahead. An iPhone speaks "Traffic ahead, expect to slow down
+    /// to 8 miles per hour in three minutes." and shows nothing; every other
+    /// device shows the five-second notice and reads it. The faster-route
+    /// offer is weighed after this either way.
+    func raiseTrafficAhead(
+        mph: Double, delayMinutes: Double, clearMinutes: Double?, toJamMinutes: Double
+    ) {
+        if Self.isPhoneIdiom {
+            trafficAheadPrompt = nil
+            if voiceAlerts {
+                DriveVoice.shared.speak(
+                    TrafficAhead.spokenNotice(jamMph: mph, minutesToJam: toJamMinutes))
+            }
+            return
+        }
+        trafficAheadPrompt = TrafficAhead.prompt(
+            mph: mph, delayMinutes: delayMinutes, clearMinutes: clearMinutes,
+            toJamMinutes: toJamMinutes)
+        if voiceAlerts, let said = trafficAheadPrompt?.text {
+            DriveVoice.shared.speak(said)
+        }
+    }
+
+    /// Minutes until the slowdown ahead starts (D3), from the map's expected
+    /// drive time to points 3, 10, 20, 35, 50, 70 and 100 miles ahead (never
+    /// past the probed stretch), stopping at the first slow leg. nil when no
+    /// leg shows it or a probe fails.
+    private func minutesToJamStart(
+        from fix: CLLocationCoordinate2D, leg: PlannedRoute, horizon: Double,
+        scaledBaseline: Double
+    ) async -> (minutes: Double, meters: Double)? {
+        guard horizon > 0, scaledBaseline > 0 else { return nil }
+        let along = navigation.guidance?.alongMeters ?? 0
+        let marks =
+            [3.0, 10, 20, 35, 50, 70, 100].map { $0 * 1609.344 }.filter { $0 < horizon }
+            + [horizon]
+        var distances: [Double] = []
+        var seconds: [Double] = []
+        for meters in marks {
+            guard
+                let point = TrafficCadence.pointAlong(
+                    polyline: leg.fullPolyline, from: along, meters: meters)
+            else { return nil }
+            let request = MKDirections.Request()
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: fix))
+            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: point))
+            request.transportType = .automobile
+            request.departureDate = Date()
+            guard let eta = try? await MKDirections(request: request).calculateETA(),
+                !Task.isCancelled
+            else { return nil }
+            distances.append(meters)
+            seconds.append(eta.expectedTravelTime)
+            if let found = TrafficAhead.jamStart(
+                distances: distances, expectedSeconds: seconds,
+                typicalSecondsPerMeter: scaledBaseline / horizon)
+            {
+                return found
+            }
+        }
+        return nil
     }
 
     /// Measure what this stretch of road actually cost: the fuel burned
@@ -6516,7 +7475,10 @@ final class AppModel: ObservableObject {
     /// over, and no safety prompt on screen (a warning, a rising-risk prompt
     /// or a crash check-in comes first).
     private func fasterRouteEligible(_ leg: PlannedRoute) -> Bool {
-        leg.route.transportType == .automobile && !leg.isWalkingEstimate
+        // Not on a road joined from parts (through planned stops, around or
+        // through wind): a faster road to its end would drop what the parts
+        // were joined for.
+        leg.route.transportType == .automobile && !leg.isWalkingEstimate && leg.tails.isEmpty
             && !walkingMode && !isPassengerTransit
             && navigation.guidance?.isOffRoute != true && !navigation.isRerouting
             && !addingStop && arrivedAt == nil && driverReroutesInFlight == 0
@@ -6577,7 +7539,7 @@ final class AppModel: ObservableObject {
             raw, multiplier: DrivingProfileStore.shared.etaMultiplier)
         // The current road is the plan that never leaves the leg's line; the
         // rest are where each one leaves it and comes back.
-        let legLine = FasterRoutePolicy.coordinates(of: leg.route.polyline)
+        let legLine = FasterRoutePolicy.coordinates(of: leg.fullPolyline)
         let lines = planned.map { FasterRoutePolicy.coordinates(of: $0.route.polyline) }
         let spans = lines.map { FasterRoutePolicy.offLineSpans(candidate: $0, road: legLine) }
         let sameRoad = planned.indices.first { spans[$0].isEmpty }.map { planned[$0] }
@@ -6672,6 +7634,7 @@ final class AppModel: ObservableObject {
                         candidateRisk: weighed.familyPeaks["wind"],
                         aheadRisk: current.familyPeaks["wind"],
                         limitsUnchecked: false) == .riskier
+                    || (weighed.peakGustMph ?? 0) > (current.peakGustMph ?? 0)
                 {
                     verdict = .riskier
                 }
@@ -7130,6 +8093,15 @@ final class AppModel: ObservableObject {
         // and live feeds to the trip: the continuation leg scored them for
         // the rest of the drive.
         let toFinal = upcomingLeg == nil && pendingStopName == nil
+        scoreLiveLeg(leg, generation: gen, adoptTripFeeds: toFinal)
+        return true
+    }
+
+    /// Check the weather on a leg that started unchecked (a reroute, the
+    /// short road to a stop added while driving) and hand the score to the
+    /// leg being driven, so its line shows its risk colours and not the dark
+    /// "not checked" one for its whole length.
+    private func scoreLiveLeg(_ leg: PlannedRoute, generation gen: Int, adoptTripFeeds: Bool) {
         Task { [weak self] in
             // Retried with backoff while a weather fetch keeps failing, as the
             // route cards are: nothing else re-scores a leg once it is driven.
@@ -7138,7 +8110,7 @@ final class AppModel: ObservableObject {
                 guard let self, self.mode == .navigating, gen == self.tripGeneration,
                     self.navigation.route?.id == leg.id
                 else { return }
-                let scored = await self.scoredBurst(leg, adoptTripFeeds: toFinal)
+                let scored = await self.scoredBurst(leg, adoptTripFeeds: adoptTripFeeds)
                 guard self.mode == .navigating, gen == self.tripGeneration,
                     var live = self.navigation.route, live.id == leg.id
                 else { return }
@@ -7158,7 +8130,6 @@ final class AppModel: ObservableObject {
                 if scored.weatherScored { return }
             }
         }
-        return true
     }
 
     // MARK: POI stop chaining
@@ -7191,7 +8162,7 @@ final class AppModel: ObservableObject {
     /// typed start.
     var bestKnownPosition: (coordinate: CLLocationCoordinate2D, label: String)? {
         if let fix = location.coordinate { return (fix, "Current location") }
-        if let home = favorites.favorites.first(where: { $0.symbol == .home }) {
+        if let home = favorites.favorites.first(where: { $0.symbol == .home && $0.isLocated }) {
             return (home.coordinate, "Home")
         }
         if let anchor = EverydayPlaces.shared.homeAnchor { return (anchor, "Your usual area") }
@@ -7208,13 +8179,152 @@ final class AppModel: ObservableObject {
     /// check could fail on a stop that had in fact been added.
     @discardableResult
     func addStop(_ item: MKMapItem) async -> Bool {
+        let result = await addStopCore(
+            name: item.name ?? "Stop", coordinate: item.placemark.coordinate, item: item)
+        // A stop that could not be added says so on the drive screen: it
+        // used to vanish, and a stop planned before GO was dropped unseen.
+        if case .noLegalRoute(let why) = result {
+            noteStopNotAdded("\(BrandMark.displayName(item.name ?? "That stop")) was not added. \(why)")
+        }
+        // A stop that was added says so too: "Add stop" in the drive list
+        // closed the list and showed nothing (seen on the phone, 2026-11-16).
+        if result == .added {
+            showPlaceNote("\(BrandMark.displayName(item.name ?? "That place")) added. The route now stops there first.")
+        }
+        return result == .added
+    }
+
+    /// Why the last stop was not added, shown under the directions for a
+    /// short while.
+    @Published var stopFailNote: String?
+    private var stopFailNoteSerial = 0
+
+    private func noteStopNotAdded(_ words: String) {
+        stopFailNote = words
+        stopFailNoteSerial += 1
+        let serial = stopFailNoteSerial
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard let self, self.stopFailNoteSerial == serial else { return }
+            self.stopFailNote = nil
+        }
+    }
+
+    /// What adding a tapped map place did, shown in the top band for a few
+    /// seconds (every pop-up sits top centre: owner, 2026-11-16).
+    @Published var placeNote: String?
+    private var placeNoteSerial = 0
+
+    func showPlaceNote(_ words: String) {
+        placeNote = words
+        placeNoteSerial += 1
+        let serial = placeNoteSerial
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, self.placeNoteSerial == serial else { return }
+            self.placeNote = nil
+        }
+    }
+
+    /// Add a stop the planner screen picked. A stop with no legal road to it
+    /// says so and changes nothing.
+    func addStop(_ pick: PlannerPick) async -> AddStopResult {
+        await addStopCore(name: pick.name, coordinate: pick.coordinate, item: nil)
+    }
+
+    /// Take a stop off the trip being driven (the "Remove" on its list row:
+    /// owner 2026-11-15, Add turns into Remove and a second press takes the
+    /// place off the route again).
+    ///
+    /// The stop being driven to: the road is planned again from here to the
+    /// next stop still queued, else to the destination, and only then does
+    /// the stop go. A plan that fails leaves the trip as it was and says so.
+    /// A stop further on leaves the queue and the road on is planned again.
+    /// A stop already visited only loses its pin.
+    @discardableResult
+    func removeDriveStop(name: String, coordinate: CLLocationCoordinate2D) async -> Bool {
+        guard mode == .navigating, !addingStop,
+            let pin = drivePins.first(where: { pin in
+                let c = pin.item.placemark.coordinate
+                return pin.name == name && abs(c.latitude - coordinate.latitude) < 0.0005
+                    && abs(c.longitude - coordinate.longitude) < 0.0005
+            })
+        else { return false }
+        let shown = BrandMark.displayName(name)
+        let at = pin.item.placemark.coordinate
+        func forget() {
+            drivePins.removeAll { $0.id == pin.id }
+            let before = fuelStops.count
+            fuelStops.removeAll { stop in
+                guard let c = stop.coordinate else { return false }
+                return abs(c.latitude - at.latitude) < 0.0005
+                    && abs(c.longitude - at.longitude) < 0.0005
+            }
+            if fuelStops.count != before { recomputeFuelPlan() }
+        }
+        // A stop further on: out of the queue. When it was the next one, the
+        // road on from the stop being driven to is planned again.
+        if let queued = stopQueue.firstIndex(where: {
+            $0.name == name && abs($0.coordinate.latitude - at.latitude) < 0.0005
+                && abs($0.coordinate.longitude - at.longitude) < 0.0005
+        }) {
+            stopQueue.remove(at: queued)
+            forget()
+            if queued == 0, let current = pendingStopName, let leg = navigation.route,
+                let from = drivePins.first(where: { $0.name == current })?.item.placemark.coordinate
+            {
+                upcomingLeg = nil
+                planContinuation(from: from, name: current, like: leg)
+            }
+            showPlaceNote("\(shown) removed from the trip.")
+            return true
+        }
+        // Not the stop being driven to: it was visited already.
+        guard pendingStopName == name else {
+            forget()
+            return true
+        }
+        guard let fix = effectivePosition, let dest = finalDestination, let leg = navigation.route
+        else { return false }
+        addingStop = true
+        defer { addingStop = false }
+        let gen = tripGeneration
+        let next = stopQueue.first
+        let onward = await withAttributesIfFiltered(
+            await routes(
+                like: leg, from: fix, fromName: "Current location",
+                to: next?.coordinate ?? dest.coordinate, toName: next?.name ?? dest.name))
+        guard mode == .navigating, gen == tripGeneration, pendingStopName == name else { return false }
+        guard
+            var way = FasterRoutePolicy.swapPick(
+                onward, leg: leg, filters: routeFilters, limits: filterLimits, calmest: false)
+        else {
+            noteStopNotAdded("\(shown) is still on the trip. No other road was found. Try again.")
+            return false
+        }
+        way.planKind = leg.planKind
+        pendingStopName = nil
+        pendingStopKind = nil
+        upcomingLeg = nil
+        forget()
+        startLeg(way)
+        // Started unchecked so the driver is not kept waiting; its weather is
+        // checked on the move, and it scores the rest of the trip.
+        scoreLiveLeg(way, generation: gen, adoptTripFeeds: next == nil)
+        if next != nil { beginQueuedStop(leg: way) }
+        showPlaceNote("\(shown) removed. The route no longer stops there.")
+        return true
+    }
+
+    private func addStopCore(
+        name: String, coordinate stopCoordinate: CLLocationCoordinate2D, item: MKMapItem?
+    ) async -> AddStopResult {
         // The old guard returned SILENTLY without a GPS fix — on a Mac in
         // preview mode that read as "add stop freezes". Fall back to the
         // route-start position and always show progress.
-        guard let fix = effectivePosition, let dest = finalDestination,
+        guard let fix = effectivePosition, finalDestination != nil,
             let leg = navigation.route
-        else { return false }
-        let name = item.name ?? "Stop"
+        else { return .notReady }
         // A stop that fails to plan leaves the one already being driven to
         // as it was. Only the name was cleared: an offline try at a gas
         // station while heading to a coffee stop left "gas" behind (arriving
@@ -7234,9 +8344,9 @@ final class AppModel: ObservableObject {
         // the range pessimistic, which the at-pump prompt and "Mark tank
         // full" both recover. A false reset hides a real empty tank.
         let addedFuel =
-            item.pointOfInterestCategory == .gasStation
-            || item.pointOfInterestCategory == .evCharger
-            || (poi.activeKind == .gas && poi.results.contains { $0.item === item })
+            item?.pointOfInterestCategory == .gasStation
+            || item?.pointOfInterestCategory == .evCharger
+            || (poi.activeKind == .gas && item.map { it in poi.results.contains { $0.item === it } } ?? false)
         pendingStopKind = addedFuel ? .gas : nil
         poi.clearResults()
         addingStop = true
@@ -7253,7 +8363,7 @@ final class AppModel: ObservableObject {
         let hop = await withAttributesIfFiltered(
             await routes(
                 like: leg, from: fix, fromName: "Current location",
-                to: item.placemark.coordinate, toName: name))
+                to: stopCoordinate, toName: name))
         guard
             var leg1 = FasterRoutePolicy.swapPick(
                 hop, leg: leg, filters: routeFilters,
@@ -7263,7 +8373,10 @@ final class AppModel: ObservableObject {
                 pendingStopName = stopBefore
                 pendingStopKind = kindBefore
             }
-            return false
+            return .noLegalRoute(
+                hop.isEmpty
+                    ? "No road to that stop was found. Check your connection and try again."
+                    : "No road to that stop fits your trip settings.")
         }
         // Driver may have ended/finished the trip while leg1 planned: that
         // trip's stop is gone with it, and a new trip's is its own.
@@ -7272,16 +8385,35 @@ final class AppModel: ObservableObject {
                 pendingStopName = nil
                 pendingStopKind = nil
             }
-            return false
+            return .notReady
         }
         leg1.planKind = leg.planKind  // later replans keep the driver's choice
         startLeg(leg1)
+        // The hop starts unchecked so the driver is not kept waiting; its
+        // weather is checked now, on the move. The road on from the stop
+        // scores the rest of the trip, so this small box keeps its feeds to
+        // itself.
+        scoreLiveLeg(leg1, generation: gen, adoptTripFeeds: false)
+        noteFuelStop(addedFuel: addedFuel, leg1: leg1, coordinate: stopCoordinate)
+        pinOnDrive(name: name, coordinate: stopCoordinate, item: item, fuel: addedFuel)
+        planContinuation(from: stopCoordinate, name: name, like: leg)
+        return .added
+    }
+
+    /// The road on from a stop: to the next stop still queued, else to the
+    /// final destination. Planned while the driver is already moving.
+    private func planContinuation(
+        from stopCoordinate: CLLocationCoordinate2D, name: String, like leg: PlannedRoute
+    ) {
+        guard let dest = finalDestination else { return }
+        let gen = tripGeneration
+        let target = stopQueue.first.map { ($0.coordinate, $0.name) } ?? (dest.coordinate, dest.name)
         Task { [weak self] in
             guard let self else { return }
             let onward = await self.withAttributesIfFiltered(
                 await self.routes(
-                    like: leg, from: item.placemark.coordinate, fromName: name,
-                    to: dest.coordinate, toName: dest.name))
+                    like: leg, from: stopCoordinate, fromName: name,
+                    to: target.0, toName: target.1))
             guard
                 var leg2 = FasterRoutePolicy.swapPick(
                     onward, leg: leg, filters: self.routeFilters,
@@ -7295,8 +8427,19 @@ final class AppModel: ObservableObject {
                 gen == self.tripGeneration
             else { return }
             self.upcomingLeg = scored
+            self.recomputeFuelPlan()  // the lines run on along it
         }
-        return true
+    }
+
+    /// A leg was just started that ends at the next queued stop: that stop
+    /// is now the one being driven to, and the road on from it is planned.
+    private func beginQueuedStop(leg: PlannedRoute) {
+        guard let next = stopQueue.first else { return }
+        stopQueue.removeFirst()
+        pendingStopName = next.name
+        // A station picked in Fuel stations asks the fuel question on arrival.
+        pendingStopKind = next.isFuel ? .gas : nil
+        planContinuation(from: next.coordinate, name: next.name, like: leg)
     }
 
     /// Arrival at an added stop rolls into the pre-planned continuation leg;
@@ -7306,8 +8449,10 @@ final class AppModel: ObservableObject {
             if pendingStopKind == .gas { arrivedAtGasStop() }
             pendingStopKind = nil
             upcomingLeg = nil
+            fuelStops = []  // their miles were along the leg just finished
             pendingStopName = nil
             startLeg(next, resetsNeeds: true)  // a stop: the food/rest clocks restart
+            beginQueuedStop(leg: next)  // that leg ends at the next queued stop, if any
             return
         }
         // Arrived at an ADDED STOP whose continuation leg isn't ready (the
@@ -7322,6 +8467,7 @@ final class AppModel: ObservableObject {
             if pendingStopKind == .gas { arrivedAtGasStop() }
             pendingStopKind = nil
             pendingStopName = nil
+            fuelStops = []  // their miles were along the leg just finished
             // The leg to the stop is done: a faster-route check still in
             // flight for it must not start a new leg to the stop just reached
             // (its arrival would read as the final one). The continuation's
@@ -7330,13 +8476,15 @@ final class AppModel: ObservableObject {
             trafficDelayMinutes = nil
             clearTrafficOffer()
             let gen = tripGeneration
+            let queued = stopQueue.first
             Task { [weak self] in
                 guard let self else { return }
                 let from = self.effectivePosition ?? dest.coordinate
                 let onward = await self.withAttributesIfFiltered(
                     await self.routes(
                         like: arrivedLeg, from: from, fromName: stopName,
-                        to: dest.coordinate, toName: dest.name))
+                        to: queued?.coordinate ?? dest.coordinate,
+                        toName: queued?.name ?? dest.name))
                 if var leg = FasterRoutePolicy.swapPick(
                     onward, leg: arrivedLeg,
                     filters: self.routeFilters,
@@ -7351,6 +8499,7 @@ final class AppModel: ObservableObject {
                         self.pendingStopName == nil
                     else { return }
                     self.startLeg(scored, resetsNeeds: true)
+                    if queued != nil { self.beginQueuedStop(leg: scored) }
                 } else if self.mode == .navigating {
                     // Honest state: at the stop, continuation unavailable.
                     // (Mode guard: if the driver ended navigation during the
@@ -7372,7 +8521,7 @@ final class AppModel: ObservableObject {
             let dest = finalDestination?.coordinate ?? Self.lastCoordinate(of: route)
         {
             let hubs = RouteService.corridorPartition(
-                of: route.route.polyline, everyMeters: 3000
+                of: route.fullPolyline, everyMeters: 3000
             ).samples
             SeasonalRiskModel.shared.recordTrip(
                 origin: origin, dest: dest,
@@ -7412,10 +8561,12 @@ final class AppModel: ObservableObject {
         fasterRouteSavedMinutes = nil
         alerts.endCorridorWatch()
         watch.sendArrived()
+        deliveryArrived(at: finalDestination?.coordinate)
     }
 
     private static func lastCoordinate(of route: PlannedRoute) -> CLLocationCoordinate2D? {
-        let poly = route.route.polyline
+        // The end of the whole road: the last tail when stops lie on the way.
+        let poly = route.tails.last?.route.polyline ?? route.route.polyline
         let n = poly.pointCount
         guard n > 0 else { return nil }
         return poly.coordinate(at: n - 1)
@@ -7431,16 +8582,15 @@ final class AppModel: ObservableObject {
     /// → yes): a stop on the trip being driven, the first stop of the route
     /// being chosen (GO drives there first), or — with no trip yet — the
     /// destination to plan to. Says what happened, in plain words.
-    func addToTrip(_ item: MKMapItem) async -> String {
-        let name = item.name ?? "That place"
+    func addToTrip(_ item: MKMapItem, fuel: Bool = false, symbol: String = "mappin") async -> String {
+        let name = BrandMark.displayName(item.name ?? "That place")
         switch mode {
         case .navigating:
             return await addStop(item)
-                ? "\(name) added — the route now stops there first."
+                ? "\(name) added. The route now stops there first."
                 : "Couldn't add \(name) to the route from here."
         case .choosing:
-            plannedStop = item
-            return "\(name) added — GO drives there first, then on."
+            return await addPlannedStop(item, fuel: fuel, symbol: symbol)
         case .planning:
             plannerDestination = name
             plannerDestinationPick = PlannerPick(
@@ -7449,6 +8599,126 @@ final class AppModel: ObservableObject {
             collapsedPanels.remove("planner")
             return "\(name) is your destination — press Plan route."
         }
+    }
+
+    /// "Stop near La Crosse" for a point tapped on the map (reverse geocoded).
+    func stopName(near coordinate: CLLocationCoordinate2D) async -> String {
+        await router.stopName(near: coordinate)
+    }
+
+    /// A stop added on the route screen: it falls where it lies on the road
+    /// among the stops already added, the roads are planned again through
+    /// all of them, and the routes shown are replaced by the result. Says
+    /// what happened in plain words; nothing changes when no road fits.
+    private func addPlannedStop(_ item: MKMapItem, fuel: Bool = false, symbol: String = "mappin") async -> String {
+        let name = BrandMark.displayName(item.name ?? "That place")
+        guard plannedStops.count < RouteService.maxPlannedStops else {
+            return "FLOWS plans up to \(RouteService.maxPlannedStops) stops. Remove one first."
+        }
+        let base =
+            stopBaseRoute ?? routeChoices.first(where: { $0.id == highlightedRouteID })
+            ?? routeChoices.first
+        let miles =
+            base.flatMap { PlacesAlongRoute.milesAlong(of: item.placemark.coordinate, route: $0) }
+            ?? .infinity
+        var next = plannedStops
+        next.insert(
+            PlannedStop(item: item, milesAlong: miles, isFuel: fuel, symbol: symbol),
+            at: StopOrder.insertIndex(existing: next.map(\.milesAlong), miles: miles))
+        switch await replanThroughStops(next, base: base) {
+        case .added:
+            return "\(name) added. The route now goes through your \(next.count == 1 ? "stop" : "\(next.count) stops")."
+        case .noLegalRoute(let why): return why
+        case .notReady: return "Plan a drive first, then add the stop."
+        }
+    }
+
+    /// Take a stop off and plan the roads again through the rest.
+    func removePlannedStop(at index: Int) async {
+        guard plannedStops.indices.contains(index) else { return }
+        var next = plannedStops
+        next.remove(at: index)
+        _ = await replanThroughStops(next, base: stopBaseRoute)
+    }
+
+    /// Where a place sits among the stops added on the route screen, or nil
+    /// when it was not added. The same name within about 60 yards is the
+    /// same place.
+    func plannedStopIndex(name: String, coordinate: CLLocationCoordinate2D) -> Int? {
+        plannedStops.firstIndex { stop in
+            let c = stop.item.placemark.coordinate
+            return stop.name == name
+                && abs(c.latitude - coordinate.latitude) < 0.0005
+                && abs(c.longitude - coordinate.longitude) < 0.0005
+        }
+    }
+
+    /// Take a place added from a list off the trip again. Says what happened.
+    func removeFromTrip(name: String, coordinate: CLLocationCoordinate2D) async -> String {
+        let shown = BrandMark.displayName(name)
+        guard let index = plannedStopIndex(name: name, coordinate: coordinate) else {
+            return "\(shown) is not on the trip."
+        }
+        await removePlannedStop(at: index)
+        return plannedStopIndex(name: name, coordinate: coordinate) == nil
+            ? "\(shown) removed." : "Couldn't take \(shown) off the trip."
+    }
+
+    /// The planned roads through `stops` replace the routes on the screen,
+    /// under the same limits and filters as a stop added while driving. With
+    /// no road that fits, the screen is left as it was and the answer says why.
+    func replanThroughStops(_ stops: [PlannedStop], base: PlannedRoute?) async -> AddStopResult {
+        guard mode == .choosing, !walkingMode, let ep = lastPlanEndpoints else { return .notReady }
+        stopReplanToken += 1
+        let token = stopReplanToken
+        stopsPlanning = true
+        defer { if token == stopReplanToken { stopsPlanning = false } }
+        let routes: [PlannedRoute]
+        do {
+            if stops.isEmpty {
+                routes = try await plan(
+                    from: ep.from, fromName: ep.fromName, to: ep.to, toName: ep.toName)
+            } else {
+                let joined = try await router.planThrough(
+                    from: ep.from, fromName: ep.fromName,
+                    via: stops.map { ($0.item.placemark.coordinate, $0.name) },
+                    to: ep.to, toName: ep.toName)
+                routes = await withAttributesIfFiltered(joined)
+            }
+        } catch {
+            return .noLegalRoute(
+                "No road through "
+                    + (stops.count == 1 ? "that stop" : "those stops") + " was found. "
+                    + RouteError.plainMessage(for: error))
+        }
+        // Something newer was asked, or the screen moved on.
+        guard token == stopReplanToken, mode == .choosing else { return .notReady }
+        // Only roads that obey every limit and filter may replace the ones shown.
+        let passable = routes.filter { !$0.throughClosedRoad }
+        // When no road on the screen fits the limits either (the list is
+        // already showing its closest matches, marked in red), a stop is not
+        // refused for the same reason: every Add was dead on such a trip.
+        let shownFit = !RouteFilter.listed(
+            routeChoices.filter { !$0.throughClosedRoad }, judged: judgingFilters,
+            limits: judgingLimits
+        ).isEmpty
+        guard
+            !RouteFilter.listed(passable, judged: judgingFilters, limits: judgingLimits).isEmpty
+                || (!shownFit && !passable.isEmpty)
+        else {
+            return .noLegalRoute(
+                "No road through "
+                    + (stops.count == 1 ? "that stop" : "those stops")
+                    + " fits your trip settings.")
+        }
+        let chosenMode = activeTransitModes
+        present(routes: routes)  // clears the stops; they are put back below
+        guard mode == .choosing else { return .notReady }
+        activeTransitModes = chosenMode
+        stopReplanRouteIDs = Set(routeChoices.map(\.id))
+        plannedStops = stops
+        stopBaseRoute = stops.isEmpty ? nil : base
+        return .added
     }
 
     /// What the way back of a round trip is called: the start's own name,
@@ -7503,6 +8773,7 @@ struct FLOWSApp: App {
     init() {
         // Before anything reads the Keychain (AppModel is built after this).
         FreshInstall.clearLeftoversIfFresh()
+        DemoKeys.importIfPresent()
         #if os(macOS)
             // Every text input in FLOWS is a place name, ZIP, or vehicle spec —
             // macOS inline predictions only ever "correct" those, and the gray
@@ -7541,6 +8812,15 @@ struct FLOWSApp: App {
         #endif
     }
 
+    /// The window's shorter side with the safe-area bands counted back in,
+    /// so the keyboard coming up (it grows the bottom band and shrinks the
+    /// height by the same amount) never moves the text-size cap.
+    private static func shortSide(_ geometry: GeometryProxy) -> Double {
+        let insets = geometry.safeAreaInsets
+        let height = geometry.size.height + insets.top + insets.bottom
+        return Double(min(geometry.size.width, height))
+    }
+
     var body: some Scene {
         WindowGroup {
             // Text size is applied (and CLAMPED) at the root: the window's
@@ -7563,20 +8843,29 @@ struct FLOWSApp: App {
                             maxIndex: model.textSizeMaxIndex)
                     )
                     .onAppear {
-                        let idx = TextScale.maxStepIndex(forWidthPoints: geometry.size.width)
+                        let idx = TextScale.maxStepIndex(
+                            forWidthPoints: Self.shortSide(geometry))
                         if idx != model.textSizeMaxIndex { model.textSizeMaxIndex = idx }
                     }
-                    .onChange(of: geometry.size.width) { _, width in
+                    .onChange(of: geometry.size) { _, _ in
                         // Every width change (keyboard, rotation, split view)
                         // republished the whole model even when the step
                         // index had not moved.
-                        let idx = TextScale.maxStepIndex(forWidthPoints: width)
+                        let idx = TextScale.maxStepIndex(
+                            forWidthPoints: Self.shortSide(geometry))
                         if idx != model.textSizeMaxIndex { model.textSizeMaxIndex = idx }
                     }
                     .onOpenURL { url in
                         // flows://smartcar?code=… — the OAuth callback.
-                        if url.host == "smartcar" || url.absoluteString.contains("smartcar") {
+                        if url.host == "spotify" {
+                            // flows://spotify?code=… — Spotify's sign-in answer.
+                            Task { await SpotifyRemote.shared.handleCallback(url: url) }
+                        } else if url.host == "smartcar" || url.absoluteString.contains("smartcar") {
                             Task { await model.smartcar.handleCallback(url: url) }
+                        } else if url.host == "plan" {
+                            model.openSharedLink(url)
+                        } else if url.host == "delivery" {
+                            model.openDeliveryLink(url)
                         }
                     }
             }
@@ -7584,7 +8873,7 @@ struct FLOWSApp: App {
                 // On the reader itself: a GeometryReader reports no minimum of
                 // its own, so a minimum set inside it never reached the window
                 // and the window could still be dragged smaller than this.
-                .frame(minWidth: 900, minHeight: 620)
+                .goldenFrame(minWidth: 900, minHeight: 620)
             #endif
         }
         #if os(macOS)

@@ -382,7 +382,7 @@ final class CrashDetectionService: ObservableObject {
                 .playAndRecord, mode: .voiceChat,
                 options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
             try? AVAudioSession.sharedInstance().setActive(true)
-            let utterance = AVSpeechUtterance(string: text)
+            let utterance = SpokenText.utterance(text)
             utterance.rate = 0.5
             synthesizer.speak(utterance)
         }
@@ -514,7 +514,8 @@ final class CrashDetectionService: ObservableObject {
         func end() {}
         func stopWatching() {}
         func requestAssistance() {}
-        func standDown() {}
+        /// "I'm OK" on the layout demo's card (showCheckInForLayoutDemo).
+        func standDown() { state = .idle }
         var isSpeaking: Bool { false }
         func resolveAddress() {}
         func emergencyReport() -> String { "" }

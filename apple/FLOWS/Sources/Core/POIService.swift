@@ -161,6 +161,10 @@ final class POIService: ObservableObject {
         var showers: ShowerAvailability = .unknown
         /// Open right now (Yelp hours, when a key is configured).
         var isOpenNow: Bool? = nil
+        /// Open or closed and until when; nil with no hours on file.
+        var openStatus: OpenStatus? = nil
+        /// The place's phone number as written, when one is known.
+        var phone: String? = nil
         /// The provider's business page (Yelp requires the link).
         var businessURL: URL? = nil
         /// Who supplied the stars or $ (`RatingsProvider.credit`) — nil
@@ -291,6 +295,8 @@ final class POIService: ObservableObject {
     func reset() {
         corridor = []
         routePath = nil
+        aheadTask?.cancel()
+        warm = []
         clearResults()
     }
 
@@ -317,6 +323,8 @@ final class POIService: ObservableObject {
         selected = nil
         touristDetail = nil
         emptyResultMessage = nil
+        // A list the driver opened never waits behind one started on a guess.
+        aheadTask?.cancel()
         switch kind {
         case .food:
             activeKind = kind
@@ -324,68 +332,168 @@ final class POIService: ObservableObject {
         case .stores:
             activeKind = kind
             pendingStoreChoice = true
-        case .tourist:
-            // Notable stops along the way: parks, monuments, museums —
-            // Mammoth Cave shows up on the Louisville→Nashville corridor.
-            await search(kind, queries: Self.touristQueries, aheadOf: position)
-        case .gas:
+        default:
             activeKind = kind
-            if let fuel = fuelType {
-                await search(kind, queries: fuelQueries(fuel), fuel: fuel, aheadOf: position)
+            if let words = searchWords(for: kind) {
+                await search(kind, queries: words.queries, fuel: words.fuel, aheadOf: position)
             } else {
                 pendingFuelChoice = true  // first run only; persisted after
             }
+        }
+    }
+
+    /// The words one kind is searched by, and its fuel. nil for a kind that
+    /// asks the driver first: Food and Stores open their pickers, and Fuel
+    /// asks once which fuel.
+    private func searchWords(for kind: Kind) -> (queries: [String], fuel: FuelType?)? {
+        switch kind {
+        case .food, .stores:
+            return nil
+        case .tourist:
+            // Notable stops along the way: parks, monuments, museums —
+            // Mammoth Cave shows up on the Louisville→Nashville corridor.
+            return (Self.touristQueries, nil)
+        case .gas:
+            return fuelType.map { (fuelQueries($0), $0) }
         case .rest:
             // State/county rest areas AND commercial stops: MKLocalSearch
             // names official areas "rest area" / "welcome center" / "service
             // plaza" depending on the state — search all three.
             // (Trucker parking/scales have their own buttons — mixing
             // "truck parking" here surfaced CAT Scales as rest areas.)
-            await search(
-                kind, queries: ["rest area", "welcome center", "service plaza"],
-                aheadOf: position)
+            // Owner 2026-11-13: official State rest areas, public roadside
+            // restrooms, and known public places where an RV, a truck or a
+            // family can stop and stretch (restrooms and/or overnight
+            // parking); Buc-ee's and Love's are examples. No Amtrak, no
+            // paid parking.
+            return (
+                [
+                    "rest area", "welcome center", "service plaza", "public restroom",
+                    "Buc-ee's", "Love's Travel Stop",
+                ], nil
+            )
         case .hotel:
             // Plain lodging queries — the category filter guarantees hotels;
             // truck-friendliness comes from ranking bias, not the query (the
             // old "motel truck parking" phrasing conflicted with the
             // hotel-only filter and returned NOTHING).
-            await search(kind, queries: ["hotel", "motel"], aheadOf: position)
+            return (["hotel", "motel"], nil)
         case .medical:
             // Emergencies don't care about direction of travel: the list
             // leads with the ABSOLUTE nearest ER, wide radius.
-            await search(
-                kind, queries: ["emergency room hospital", "urgent care"],
-                aheadOf: position)
+            return (["emergency room hospital", "urgent care"], nil)
         case .shelter:
             // Government-recognized public refuge only: the alert-specific
             // Whatever the hazard actually calls for (ShelterPolicy), each
             // term its own search — MKLocalSearch matches a query as a
             // PHRASE, so a string of them finds nothing. Private noise
             // (animal shelters, service offices) is name-filtered after.
-            await search(kind, queries: shelterQueries(), aheadOf: position)
+            return (shelterQueries(), nil)
         case .gyms:
-            await search(kind, queries: ["gym", "fitness center"], aheadOf: position)
+            return (["gym", "fitness center"], nil)
         case .shower:
-            await search(
-                kind,
-                queries: [
+            return (
+                [
                     "truck stop", "travel center",
                     "Love's Travel Stop", "Pilot Travel Center",
                     "Flying J", "TA Travel Center", "Petro",
-                ],
-                aheadOf: position)
+                ], nil
+            )
         case .truckParking:
             // Legal overnight parking: truck stops, official rest areas, and
             // the signed ramp/weigh-station lots states allow.
-            await search(
-                kind, queries: ["truck parking", "rest area truck parking"],
-                aheadOf: position)
+            // "truck parking" alone found nothing between Madison and
+            // Milwaukee (2026-11-16) while two truck stops stood on the way:
+            // the stops and rest areas are asked for by name as well.
+            return (["truck parking", "rest area truck parking", "truck stop", "rest area"], nil)
         case .parking:
-            await search(kind, queries: ["parking", "free parking"], aheadOf: position)
+            return (["parking", "free parking"], nil)
         case .weighStation:
-            await search(
-                kind, queries: ["weigh station", "truck scales CAT scale"],
-                aheadOf: position)
+            return (["weigh station", "truck scales CAT scale"], nil)
+        }
+    }
+
+    // MARK: - Loading ahead
+
+    /// The kind the stop-button presses are kept under in the choice log (one
+    /// of the stores the erase button empties).
+    static let buttonPickKind = "driveStop"
+
+    /// A stop button was pressed by the driver (not by Siri or by the app
+    /// itself): counted, so the button pressed most can be loaded ahead.
+    func noteButtonPress(_ kind: Kind) {
+        guard let rank = Kind.allCases.firstIndex(of: kind) else { return }
+        ChoiceLogStore.shared.record(
+            kind: Self.buttonPickKind, options: [.init(shownRank: rank, chosen: true)])
+    }
+
+    /// One answer kept from a search started ahead.
+    private struct Warm {
+        var query: String
+        var kind: Kind
+        var fuel: FuelType?
+        var center: CLLocationCoordinate2D
+        var at: Date
+        var items: [MKMapItem]
+    }
+
+    private var warm: [Warm] = []
+    private var aheadTask: Task<Void, Never>?
+    /// An answer started ahead is used for this long and this near. The
+    /// search box is tens of miles wide, so a mile or two off changes
+    /// nothing the driver would see.
+    private static let warmSeconds = 300.0
+    private static let warmMeters = 3_000.0
+    /// At most this many searches are spent on a guess: the map allows only
+    /// so many a minute, and the list the driver does open needs them.
+    private static let aheadQueries = 3
+
+    private func warmHits(
+        _ query: String, kind: Kind, fuel: FuelType?, center: CLLocationCoordinate2D
+    ) -> [MKMapItem]? {
+        let now = Date()
+        warm.removeAll { now.timeIntervalSince($0.at) > Self.warmSeconds }
+        return warm.first {
+            $0.query == query && $0.kind == kind && $0.fuel == fuel
+                && POIRanking.meters($0.center, center) <= Self.warmMeters
+        }?.items
+    }
+
+    /// The stop list this driver opens most starts loading before its button
+    /// is pressed (owner, 2026-11-15): the searches nearest the vehicle are
+    /// asked now and kept for a few minutes, so the first rows are there at
+    /// the press. Nothing starts unless one button passes the confidence
+    /// rule (rust/flows-core/src/preload.rs), a drive is on, no list is
+    /// open, and Low Data is off. A kind that asks first has nothing to load.
+    func loadLikelyAhead(of position: CLLocationCoordinate2D?) {
+        guard routePath != nil, activeKind == nil, !NetworkPath.shared.isLowData,
+            let center = position ?? corridor.first,
+            let rank = ChoiceLogStore.shared.log.likelyRank(
+                kind: Self.buttonPickKind, of: Kind.allCases.count),
+            let words = searchWords(for: Kind.allCases[rank])
+        else { return }
+        let kind = Kind.allCases[rank]
+        let regionMeters = kind.policy.region_meters
+        aheadTask?.cancel()
+        aheadTask = Task(priority: .utility) { [weak self] in
+            for query in words.queries.prefix(Self.aheadQueries) {
+                guard let self, !Task.isCancelled else { return }
+                if self.warmHits(query, kind: kind, fuel: words.fuel, center: center) != nil { continue }
+                let request = MKLocalSearch.Request()
+                request.naturalLanguageQuery = query
+                request.resultTypes = .pointOfInterest
+                request.pointOfInterestFilter = Self.poiFilter(for: kind, fuel: words.fuel)
+                request.region = MKCoordinateRegion(
+                    center: center,
+                    latitudinalMeters: regionMeters, longitudinalMeters: regionMeters)
+                guard let hits = await Self.pacedLocalSearchResult(request), !Task.isCancelled else {
+                    return
+                }
+                self.warm.append(
+                    Warm(
+                        query: query, kind: kind, fuel: words.fuel, center: center, at: Date(),
+                        items: hits))
+            }
         }
     }
 
@@ -400,14 +508,21 @@ final class POIService: ObservableObject {
     /// museum, zoo, aquarium, amusement park, national park, landmark or
     /// monument — or a park its name says is a state or national one (city
     /// parks and playgrounds share the park category).
-    static func isAttraction(_ item: MKMapItem) -> Bool {
+    nonisolated static func isAttraction(_ item: MKMapItem) -> Bool {
         let name = (item.name ?? "").lowercased()
-        let namedAttraction = [
-            "state park", "state forest", "state natural area",
-            "national", "historic", "monument", "museum", "zoo",
-            "aquarium", "landmark", "memorial",
-        ]
-        .contains { name.contains($0) }
+        let namedAttraction =
+            [
+                "state park", "state forest", "state natural area",
+                "national", "historic", "monument", "museum", "zoo",
+                "aquarium", "landmark", "memorial",
+                "lighthouse", "falls", "waterfall", "cave", "cavern", "battlefield",
+                "garden", "botanical", "arboretum", "castle", "observatory", "recreation area",
+                "provincial park", "county park", "natural area", "nature preserve", "nature center",
+                "scenic", "overlook", "historic site", "historic district", "gorge", "canyon",
+                "dunes", "lake park",
+            ]
+            .contains { name.contains($0) }
+            || " \(name) ".contains(" fort ")
         guard let category = item.pointOfInterestCategory else { return namedAttraction }
         switch category {
         case .museum, .zoo, .aquarium, .amusementPark, .nationalPark:
@@ -609,6 +724,7 @@ final class POIService: ObservableObject {
             category.map { cat in
                 EverydayPlaces.shared.instantResults(in: cat, near: position)
                     .filter { kind != .truckParking || Self.truckCanPark(named: $0.name) }
+                    .filter { kind != .shower || Self.showerStop(named: $0.name) }
                     .prefix(SearchLimits.instantRows).map { Self.instantRow(for: $0, from: position) }
             } ?? []
         if !everyday.isEmpty {
@@ -647,6 +763,13 @@ final class POIService: ObservableObject {
         let regionMeters = policy.region_meters
         var asked = 0
         var unanswered = 0
+        var sweep = Sweep(
+            kind: kind, queries: queries, fuel: fuel, position: position, gen: gen,
+            everyday: everyday, category: category, centers: centers, centerCap: centerCap)
+        // Nearest first (owner, 2026-11-15): the vehicle's own surroundings
+        // are searched first, and their rows show as soon as they answer.
+        // The stretches farther on, then hours and live prices, fill in after.
+        var shownFirst = false
         searchLoop: for center in centers.prefix(centerCap) {
             for query in queries {
                 let request = MKLocalSearch.Request()
@@ -658,7 +781,11 @@ final class POIService: ObservableObject {
                     latitudinalMeters: regionMeters, longitudinalMeters: regionMeters)
                 // nil is a search that could not be done, not an empty one.
                 asked += 1
-                if let hits = await Self.pacedLocalSearchResult(request) {
+                // An answer started ahead for this spot is used as it is.
+                let kept = warmHits(query, kind: kind, fuel: fuel, center: center)
+                let answer: [MKMapItem]?
+                if let kept { answer = kept } else { answer = await Self.pacedLocalSearchResult(request) }
+                if let hits = answer {
                     found.append(contentsOf: hits)
                 } else {
                     unanswered += 1
@@ -668,6 +795,11 @@ final class POIService: ObservableObject {
                 // (not for tourist stops, where later centers are the point).
                 if !wholeCorridor, found.count >= SearchLimits.enoughHits { break searchLoop }
                 if gen != searchGeneration { return }  // superseded mid-sweep
+                if !shownFirst, !found.isEmpty {
+                    shownFirst = true
+                    await publish(sweep, found: found, early: true)
+                    if gen != searchGeneration { return }
+                }
             }
         }
         // OFFLINE-FIRST supplement: FLOWS's own FSQ OS Places shards (7.5M US
@@ -692,6 +824,57 @@ final class POIService: ObservableObject {
             }
         }
 
+        if gen != searchGeneration { return }
+        // Everything the searches found, before the slower hours and prices.
+        await publish(sweep, found: found, early: true)
+        if gen != searchGeneration { return }
+        sweep.asked = asked
+        sweep.unanswered = unanswered
+        let lateBefore = await OSMHoursLink.shared.lateAnswers
+        await publish(sweep, found: found, early: false)
+        // The map's hours can come after a row stopped waiting for them.
+        // When they do, the same rows are shown once more with the hours.
+        // The list is whole by now: the button's spinner stops here, not
+        // after the wait (it turned for up to a minute over a full list).
+        if gen == searchGeneration { isSearching = false }
+        let lateAfter = await OSMHoursLink.shared.settledLateAnswers()
+        if lateAfter > lateBefore, gen == searchGeneration {
+            await publish(sweep, found: found, early: false)
+        }
+    }
+
+    /// What one search sweep carries to each showing of its rows.
+    private struct Sweep {
+        var kind: Kind
+        var queries: [String]
+        var fuel: FuelType?
+        var position: CLLocationCoordinate2D?
+        var gen: Int
+        var everyday: [RankedPOI]
+        var category: EverydayCategory?
+        var centers: [CLLocationCoordinate2D]
+        var centerCap: Int
+        var asked = 0
+        var unanswered = 0
+    }
+
+    /// Ranks what a sweep has found so far and shows it. An `early` showing
+    /// asks no provider for hours or live prices, remembers nothing, and
+    /// never blanks the list or says "none found": only the last one may.
+    private func publish(_ sweep: Sweep, found: [MKMapItem], early: Bool) async {
+        let kind = sweep.kind
+        let queries = sweep.queries
+        let fuel = sweep.fuel
+        let position = sweep.position
+        let gen = sweep.gen
+        let everyday = sweep.everyday
+        let category = sweep.category
+        let centers = sweep.centers
+        let centerCap = sweep.centerCap
+        let asked = sweep.asked
+        let unanswered = sweep.unanswered
+        let policy = kind.policy
+        let regionMeters = policy.region_meters
         // Dedup by name+proximity. Weigh stations dedup by LOCATION alone
         // (~1 km): the same CAT Scale arrives from both queries under name
         // variants ("CAT Scale" / "CAT Scale Company") and showed as
@@ -701,6 +884,20 @@ final class POIService: ObservableObject {
         // shelters and service offices no storm-warned driver can use.
         if kind == .shelter {
             unique = unique.filter { !BrandKnowledge.isShelterNoise(name: $0.name ?? "") }
+        }
+        // Rest stops: the searches are broad. A parking garage led the list
+        // in Madison (2026-11-16), and "public restroom" brought a campus
+        // hall and a veterans post. A row stays when its name says rest
+        // stop or the map files it as a stopping place.
+        if kind == .rest {
+            let stops: [MKPointOfInterestCategory] = [
+                .restroom, .park, .nationalPark, .campground, .gasStation,
+            ]
+            unique = unique.filter { item in
+                BrandKnowledge.isRestStop(
+                    name: item.name ?? "",
+                    stopCategory: item.pointOfInterestCategory.map(stops.contains) ?? false)
+            }
         }
         // Tourist stops: the searches are broad, so only real attractions
         // stay (a county park or a museum café is not one).
@@ -721,6 +918,11 @@ final class POIService: ObservableObject {
         if kind == .truckParking {
             unique = unique.filter { Self.truckCanPark(named: $0.name ?? "") }
         }
+        // Showers: a "travel center" search also finds every travel agent
+        // nearby, and a driver sent there finds no shower.
+        if kind == .shower {
+            unique = unique.filter { Self.showerStop(named: $0.name ?? "") }
+        }
 
         // Prices/ratings come from main-actor state; the O(items × vertices)
         // ranking hops off the main actor (review finding: it ran during
@@ -732,6 +934,23 @@ final class POIService: ObservableObject {
         var openFlags: [Bool?] = unique.map { _ in nil }
         var businessURLs: [URL?] = unique.map { _ in nil }
         var credits: [String?] = unique.map { _ in nil }
+        // Hours and phone for EVERY kind (owner, 2026-11-14: fuel and the
+        // rest had none). All asked at once; the request gate bounds them.
+        // One after another, a list of twenty waited twenty round trips.
+        let infoAsks = (early ? [] : unique).map { item in
+            let at = item.placemark.coordinate
+            let name = item.name ?? ""
+            // The place's own clock: a trip can cross a time zone.
+            let zone = item.timeZone?.secondsFromGMT()
+            return Task {
+                await RatingsProvider.info(
+                    name: name, latitude: at.latitude, longitude: at.longitude,
+                    secondsFromGMT: zone)
+            }
+        }
+        var infos: [YelpLink.BusinessInfo?] = early ? unique.map { _ in nil } : []
+        for ask in infoAsks { infos.append(await ask.value) }
+        openFlags = infos.map { $0?.isOpenNow }
         if policy.ratings_lookup {
             // Public reviews + cost: Yelp Fusion when a key is configured
             // (Settings → Keys for extra info); stars/$ hide otherwise.
@@ -742,12 +961,8 @@ final class POIService: ObservableObject {
             var open: [Bool?] = []
             var urls: [URL?] = []
             var credit: [String?] = []
-            for item in unique {
-                let c = item.placemark.coordinate
-                // Provider ladder: Google Places (bigger free quota) → Yelp.
-                if let info = await RatingsProvider.info(
-                    name: item.name ?? "", latitude: c.latitude, longitude: c.longitude)
-                {
+            for info in infos {
+                if let info {
                     r.append(info.rating)
                     t.append(
                         info.price.map {
@@ -784,7 +999,7 @@ final class POIService: ObservableObject {
             // gate still bounds them): one after another, the list waited
             // a round trip per station before it showed.
             var live: [Int: Double] = [:]
-            if let fuel {
+            if let fuel, !early {
                 // One task per station, all started before any is awaited.
                 let asks = unique.map { item in
                     let at = item.placemark.coordinate
@@ -840,6 +1055,17 @@ final class POIService: ObservableObject {
             var r = row
             r.costTier = tierByName[ObjectIdentifier(row.item)] ?? nil
             r.isOpenNow = openByName[ObjectIdentifier(row.item)] ?? nil
+            if let at = unique.firstIndex(where: { $0 === row.item }) {
+                r.openStatus = infos[at]?.status
+            }
+            // The map's own number first: it belongs to this very place. A
+            // provider finds the place by name, and a namesake down the road
+            // has another number (the number changed under the driver's eye).
+            if let own = row.item.phoneNumber, !own.isEmpty {
+                r.phone = own
+            } else if let at = unique.firstIndex(where: { $0 === row.item }) {
+                r.phone = infos[at]?.phone
+            }
             r.businessURL = urlByName[ObjectIdentifier(row.item)] ?? nil
             r.ratingCredit = creditByName[ObjectIdentifier(row.item)] ?? nil
             r.isLivePrice = liveIDs.contains(ObjectIdentifier(row.item))
@@ -982,7 +1208,7 @@ final class POIService: ObservableObject {
         // store ignores everything outside it), then merge: remembered stops
         // stay pinned first, most-used first — except Medical, where the
         // nearest ER must lead and habit never outranks an emergency.
-        if let category {
+        if let category, !early {
             EverydayPlaces.shared.remember(
                 unique.map {
                     let c = $0.placemark.coordinate
@@ -1003,6 +1229,7 @@ final class POIService: ObservableObject {
         // Unconfirmed remembered stops drop off rather than sit above the
         // ranking with straight-line distances — on a long trip away from
         // home they could be hundreds of miles BEHIND the vehicle.
+        if early, finalRanked.isEmpty { return }
         let pinned = Self.pinned(
             policy.habit_pins ? everyday : [], closedKeys: closedKeys,
             rankedKeys: finalRanked.map(Self.rowKey))
@@ -1017,7 +1244,7 @@ final class POIService: ObservableObject {
         } else if selected == nil {
             selected = results.first
         }
-        if results.isEmpty {
+        if results.isEmpty, !early {
             // Fail closed: when no search got an answer (offline, throttled),
             // "none found" would say there is no shelter or ER ahead.
             emptyResultMessage =
@@ -1218,6 +1445,12 @@ final class POIService: ObservableObject {
         !name.isEmpty && flows_places_truck_parking_admissible(name)
     }
 
+    /// Somewhere a driver can shower: a truck stop or travel center, never a
+    /// travel agent (rust/flows-core places.rs `shower_stop_admissible`).
+    nonisolated static func showerStop(named name: String) -> Bool {
+        !name.isEmpty && flows_places_shower_stop_admissible(name)
+    }
+
     func clearResults() {
         searchGeneration += 1  // invalidate any in-flight search
         isSearching = false  // ...which no longer clears it (see request)
@@ -1272,13 +1505,37 @@ private func dedupIndices(_ items: [MKMapItem], locationOnly: Bool) -> [Int] {
     let coords = items.map(\.placemark.coordinate)
     let lats = coords.map(\.latitude)
     let lons = coords.map(\.longitude)
-    return names.with { joined, lens, present in
+    let kept = names.with { joined, lens, present in
         lats.lent { la in
             lons.lent { lo in
                 flows_places_dedup(locationOnly, joined, lens, present, la, lo)
             }
         }
     }.map { Int($0) }
+    // One place the map lists under two names (a station and the brand on
+    // its pumps) answers one phone at one spot: one row stays, where the
+    // first was, under the name every list keeps (`twinNameWins`).
+    var out: [Int] = []
+    var seen: [(digits: String, lat: Double, lon: Double, slot: Int)] = []
+    for i in kept {
+        let digits = (items[i].phoneNumber ?? "").filter(\.isNumber)
+        guard digits.count >= 7 else {
+            out.append(i)
+            continue
+        }
+        let twin = seen.first {
+            $0.digits == digits && abs($0.lat - lats[i]) < 0.003 && abs($0.lon - lons[i]) < 0.003
+        }
+        if let twin {
+            if PlacesAlongRoute.twinNameWins(items[i].name, over: items[out[twin.slot]].name) {
+                out[twin.slot] = i
+            }
+        } else {
+            seen.append((digits, lats[i], lons[i], out.count))
+            out.append(i)
+        }
+    }
+    return out
 }
 
 /// Which POI button a scheduled trip need presses (kept out of

@@ -64,6 +64,63 @@ enum TowingLimits {
             gcwrLbs: rating(slots[2]), estimated: slots[3] != 0)
     }
 
+    /// An estimated empty weight from the most loaded weight, for a vehicle
+    /// with no table row (2,000 lb with no rating). Computed in Rust.
+    static func estimatedEmptyWeightLbs(gvwrLbs: Double?) -> Double {
+        flows_trip_vehicle_estimated_empty_weight_lbs(gvwrLbs ?? 0)
+    }
+
+    /// The most one towing slider may read before a rating is passed, given
+    /// the other slider's weight: the smaller of its own rating and what the
+    /// vehicle plus trailer rating leaves. nil with neither rating known.
+    static func sliderMost(
+        ownRatingLbs: Double?, combinedRatingLbs: Double?, otherWeightLbs: Double
+    ) -> Double? {
+        let most = flows_trip_vehicle_towing_slider_most(
+            ownRatingLbs ?? 0, ownRatingLbs != nil,
+            combinedRatingLbs ?? 0, combinedRatingLbs != nil, otherWeightLbs)
+        return most.isNaN ? nil : most
+    }
+
+    /// One rental box truck size: its box length, how tall it stands, its
+    /// weight empty and its most loaded weight. The table lives in Rust.
+    struct BoxTruckSize: Equatable, Identifiable, Sendable {
+        let lengthFeet: Double
+        let clearanceFeet: Double
+        let emptyLbs: Double
+        let gvwrLbs: Double
+        var id: Double { lengthFeet }
+    }
+
+    static let boxTruckSizes: [BoxTruckSize] = {
+        let n = Array(flows_trip_vehicle_box_truck_sizes())
+        guard n.count % 4 == 0 else { return [] }
+        return stride(from: 0, to: n.count, by: 4).map {
+            BoxTruckSize(
+                lengthFeet: n[$0], clearanceFeet: n[$0 + 1], emptyLbs: n[$0 + 2],
+                gvwrLbs: n[$0 + 3])
+        }
+    }()
+
+    /// The size a box of this length is checked as: the smallest rental size
+    /// at least that long. Nil for no length. Looked up in Rust.
+    static func boxTruckSize(lengthFeet: Double) -> BoxTruckSize? {
+        let n = Array(flows_trip_vehicle_box_truck_size_for(lengthFeet))
+        guard n.count == 4 else { return nil }
+        return BoxTruckSize(lengthFeet: n[0], clearanceFeet: n[1], emptyLbs: n[2], gvwrLbs: n[3])
+    }
+
+    /// The box lengths the size slider runs between, in feet.
+    static var boxLengthRangeFeet: ClosedRange<Double> {
+        (boxTruckSizes.first?.lengthFeet ?? 10)...(boxTruckSizes.last?.lengthFeet ?? 26)
+    }
+
+    /// The height the low-bridge check uses: the vehicle, or a taller trailer
+    /// while towing. Computed in Rust.
+    static func rigHeightFeet(vehicleFeet: Double, trailerFeet: Double, towing: Bool) -> Double {
+        flows_trip_vehicle_rig_height_feet(vehicleFeet, trailerFeet, towing)
+    }
+
     enum Violation: Equatable {
         case overGVWR(by: Double)
         case overTowCapacity(by: Double)
