@@ -1,0 +1,24 @@
+[package]
+name = "stdcheck"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Checks the tool-enforceable rules of the local coding standards on commit, in CI and after AI edits."
+publish = false
+
+# Keeps a vendored copy out of any workspace of the repository that holds it.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stdcheck"
+path = "src/main.rs"
+
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"
+
+[profile.release]
+overflow-checks = true
