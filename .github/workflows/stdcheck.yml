@@ -1,0 +1,28 @@
+name: stdcheck
+on:
+  push:
+  pull_request:
+jobs:
+  stdcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build stdcheck
+        run: cargo build --release --locked --manifest-path .stdcheck/Cargo.toml
+      - name: Check the changes against their base
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base="$BEFORE"
+          else
+            base="origin/$DEFAULT_BRANCH"
+          fi
+          .stdcheck/target/release/stdcheck check --since "$base"
